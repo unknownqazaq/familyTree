@@ -74,7 +74,13 @@ func (r *treeTestRepo) GetAllPublic() ([]models.Person, error) {
 }
 
 func (r *treeTestRepo) GetAllForUser(uid int) ([]models.Person, error) {
-	return r.allPersons, nil
+	var out []models.Person
+	for _, p := range r.allPersons {
+		if p.Access == "public" || (p.CreatedBy != nil && *p.CreatedBy == uid) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // ─── GetTree ─────────────────────────────────────────────────────────────────
@@ -141,7 +147,7 @@ func TestGetTree_NotFound(t *testing.T) {
 
 func TestFindPath_DirectParentChild(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	path, err := svc.FindPath(1, 2)
+	path, err := svc.FindPath(1, 2, 1)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -155,7 +161,7 @@ func TestFindPath_DirectParentChild(t *testing.T) {
 
 func TestFindPath_GrandparentToGrandchild(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	path, err := svc.FindPath(1, 3) // Alice → Bob → Carol
+	path, err := svc.FindPath(1, 3, 2) // Alice → Bob → Carol
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -169,7 +175,7 @@ func TestFindPath_GrandparentToGrandchild(t *testing.T) {
 
 func TestFindPath_SiblingToSibling(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	path, err := svc.FindPath(2, 4) // Bob → Alice → Dave
+	path, err := svc.FindPath(2, 4, 1) // Bob → Alice → Dave
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,7 +186,7 @@ func TestFindPath_SiblingToSibling(t *testing.T) {
 
 func TestFindPath_SourceNotFound(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	_, err := svc.FindPath(999, 1)
+	_, err := svc.FindPath(999, 1, 1)
 	if err == nil || err.Error() != "source person not found" {
 		t.Fatalf("expected source not found, got %v", err)
 	}
@@ -188,7 +194,7 @@ func TestFindPath_SourceNotFound(t *testing.T) {
 
 func TestFindPath_TargetNotFound(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	_, err := svc.FindPath(1, 999)
+	_, err := svc.FindPath(1, 999, 1)
 	if err == nil || err.Error() != "target person not found" {
 		t.Fatalf("expected target not found, got %v", err)
 	}
@@ -196,12 +202,34 @@ func TestFindPath_TargetNotFound(t *testing.T) {
 
 func TestFindPath_SameNode(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	path, err := svc.FindPath(1, 1)
+	path, err := svc.FindPath(1, 1, 1)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(path) != 1 {
 		t.Fatalf("expected path of length 1, got %d", len(path))
+	}
+}
+
+func TestFindPath_AnonymousCannotReachPrivate(t *testing.T) {
+	svc := NewTreeService(newTreeTestRepo())
+	// Carol (id 3) is private, created by user 2. An anonymous caller (userID 0)
+	// must NOT be able to resolve a path that ends on her — her name must not leak.
+	_, err := svc.FindPath(1, 3, 0)
+	if err == nil || err.Error() != "target person not found" {
+		t.Fatalf("expected target not found for anonymous caller, got %v", err)
+	}
+}
+
+func TestFindPath_OwnerCanReachPrivate(t *testing.T) {
+	svc := NewTreeService(newTreeTestRepo())
+	// User 2 created Carol, so the path Alice→Bob→Carol resolves for them.
+	path, err := svc.FindPath(1, 3, 2)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(path) != 3 || path[2].Name != "Carol" {
+		t.Fatalf("expected Alice→Bob→Carol, got %v", path)
 	}
 }
 
@@ -232,7 +260,8 @@ func TestGetFullTree_Anonymous(t *testing.T) {
 
 func TestGetFullTree_Authenticated(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	persons, err := svc.GetFullTree(1)
+	// user 2 created Carol, so their view includes her private record too.
+	persons, err := svc.GetFullTree(2)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

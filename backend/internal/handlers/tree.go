@@ -67,7 +67,7 @@ func (h *TreeHandler) FindPath(c *gin.Context) {
 		return
 	}
 
-	path, err := h.treeService.FindPath(fromID, toID)
+	path, err := h.treeService.FindPath(fromID, toID, middleware.GetUserID(c))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
