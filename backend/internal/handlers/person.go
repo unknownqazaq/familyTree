@@ -145,7 +145,7 @@ func (h *PersonHandler) GetChildren(c *gin.Context) {
 		return
 	}
 
-	children, err := h.personService.GetChildren(id)
+	children, err := h.personService.GetChildren(id, middleware.GetUserID(c), middleware.GetRole(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get children"})
 		return

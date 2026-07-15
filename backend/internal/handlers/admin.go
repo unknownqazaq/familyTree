@@ -46,6 +46,21 @@ func (h *AdminHandler) Publish(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "person published"})
 }
 
+func (h *AdminHandler) Reject(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+
+	if err := h.personService.Reject(id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to reject person"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "person rejected"})
+}
+
 func (h *AdminHandler) CreateBackup(c *gin.Context) {
 	backup, err := h.backupService.CreateBackup()
 	if err != nil {

@@ -1,4 +1,3 @@
--- +migrate Up
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
@@ -33,7 +32,7 @@ CREATE TABLE IF NOT EXISTS person_editors (
     PRIMARY KEY (person_id, user_id)
 );
 
-CREATE INDEX idx_persons_parent_id ON persons(parent_id);
-CREATE INDEX idx_persons_created_by ON persons(created_by);
-CREATE INDEX idx_persons_name ON persons(name);
-CREATE INDEX idx_persons_access ON persons(access);
+CREATE INDEX IF NOT EXISTS idx_persons_parent_id ON persons(parent_id);
+CREATE INDEX IF NOT EXISTS idx_persons_created_by ON persons(created_by);
+CREATE INDEX IF NOT EXISTS idx_persons_name ON persons(name);
+CREATE INDEX IF NOT EXISTS idx_persons_access ON persons(access);

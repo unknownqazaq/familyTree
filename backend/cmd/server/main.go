@@ -1,13 +1,12 @@
 package main
 
 import (
-	"fmt"
 	"log"
-	"os"
 
 	"family-tree/internal/config"
 	"family-tree/internal/handlers"
 	"family-tree/internal/middleware"
+	"family-tree/internal/migrate"
 	"family-tree/internal/repository"
 	"family-tree/internal/services"
 
@@ -28,7 +27,7 @@ func main() {
 	}
 	defer db.Close()
 
-	if err := runMigrations(db); err != nil {
+	if err := migrate.Run(db, "migrations"); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
@@ -105,6 +104,7 @@ func main() {
 		{
 			admin.GET("/pending", adminHandler.GetPending)
 			admin.PUT("/publish/:id", adminHandler.Publish)
+			admin.PUT("/reject/:id", adminHandler.Reject)
 			admin.GET("/recent-persons", adminHandler.GetRecentPersons)
 			admin.POST("/backup", adminHandler.CreateBackup)
 			admin.GET("/backups", adminHandler.ListBackups)
@@ -117,21 +117,4 @@ func main() {
 	if err := r.Run(":" + port); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
-}
-
-func runMigrations(db *sqlx.DB) error {
-	migrationFile := "migrations/001_init.sql"
-	content, err := os.ReadFile(migrationFile)
-	if err != nil {
-		return fmt.Errorf("failed to read migration file: %w", err)
-	}
-
-	_, err = db.Exec(string(content))
-	if err != nil {
-		// Tables might already exist, that's ok
-		log.Printf("Migration note: %v", err)
-	}
-
-	log.Println("Migrations applied successfully")
-	return nil
 }

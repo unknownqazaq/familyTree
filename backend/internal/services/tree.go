@@ -14,10 +14,20 @@ func NewTreeService(personRepo PersonRepository) *TreeService {
 	return &TreeService{personRepo: personRepo}
 }
 
-func (s *TreeService) GetTree(rootID int, userID int) (*models.TreeNode, error) {
+func (s *TreeService) GetTree(rootID int, userID int, role string) (*models.TreeNode, error) {
 	root, err := s.personRepo.GetByID(rootID)
 	if err != nil {
 		return nil, errors.New("person not found")
+	}
+
+	if !(root.Access == AccessPublic && root.Status == StatusPublished) {
+		if userID == 0 {
+			return nil, errors.New("access denied")
+		}
+		canAccess, _ := s.personRepo.CanAccess(root.ID, userID)
+		if !canAccess && role != "admin" && role != "staff" {
+			return nil, errors.New("access denied")
+		}
 	}
 
 	node := &models.TreeNode{
@@ -41,7 +51,7 @@ func (s *TreeService) buildTree(node *models.TreeNode, depth int, userID int) {
 	}
 
 	for _, child := range children {
-		if child.Access == "public" || (child.CreatedBy != nil && *child.CreatedBy == userID) {
+		if (child.Access == "public" && child.Status == "published") || (child.CreatedBy != nil && *child.CreatedBy == userID) {
 			childNode := &models.TreeNode{
 				ID:       child.ID,
 				Name:     child.Name,
@@ -67,8 +77,8 @@ func (s *TreeService) GetFullTree(userID int) ([]models.Person, error) {
 	return s.personRepo.GetAllPublic()
 }
 
-func (s *TreeService) FindPath(fromID, toID int) ([]models.PathNode, error) {
-	allPersons, err := s.personRepo.GetAll()
+func (s *TreeService) FindPath(fromID, toID, userID int) ([]models.PathNode, error) {
+	allPersons, err := s.GetFullTree(userID)
 	if err != nil {
 		return nil, err
 	}

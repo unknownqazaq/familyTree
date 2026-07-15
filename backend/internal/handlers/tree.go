@@ -25,9 +25,13 @@ func (h *TreeHandler) GetTree(c *gin.Context) {
 		return
 	}
 
-	tree, err := h.treeService.GetTree(id, middleware.GetUserID(c))
+	tree, err := h.treeService.GetTree(id, middleware.GetUserID(c), middleware.GetRole(c))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		status := http.StatusNotFound
+		if err.Error() == "access denied" {
+			status = http.StatusForbidden
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -67,7 +71,7 @@ func (h *TreeHandler) FindPath(c *gin.Context) {
 		return
 	}
 
-	path, err := h.treeService.FindPath(fromID, toID)
+	path, err := h.treeService.FindPath(fromID, toID, middleware.GetUserID(c))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
