@@ -356,7 +356,12 @@ func TestUpdate_FlippingPublicRequeues(t *testing.T) {
 func TestUpdate_FlippingPrivateAutoPublishes(t *testing.T) {
 	repo := newMockRepo()
 	svc := NewPersonService(repo)
-	// Alice (id 1) is public+published, owned by user 1. Owner flips to private → auto-published.
+	// Alice (id 1) is public+pending (awaiting moderation), owned by user 1.
+	// Start her at a non-published status so the assertion below actually
+	// proves the auto-publish transition, rather than trivially passing
+	// because she was already published.
+	repo.persons[1].Status = StatusPending
+	// Owner flips to private → auto-published.
 	priv := "private"
 	p, err := svc.Update(1, &models.UpdatePersonParams{Access: &priv}, 1, "user")
 	if err != nil {
@@ -364,6 +369,21 @@ func TestUpdate_FlippingPrivateAutoPublishes(t *testing.T) {
 	}
 	if p.Status != StatusPublished {
 		t.Fatalf("expected auto-published, got %s", p.Status)
+	}
+}
+
+func TestUpdate_UnrelatedFieldDoesNotRequeue(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewPersonService(repo)
+	// Alice (id 1) is public+published, owned by user 1. Editing an unrelated
+	// field (not Access) must not trigger status re-derivation.
+	ref := "some-reference"
+	p, err := svc.Update(1, &models.UpdatePersonParams{Reference: &ref}, 1, "user")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p.Status != StatusPublished {
+		t.Fatalf("expected unrelated edit to leave status published, got %s", p.Status)
 	}
 }
 
