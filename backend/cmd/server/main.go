@@ -104,6 +104,7 @@ func main() {
 		{
 			admin.GET("/pending", adminHandler.GetPending)
 			admin.PUT("/publish/:id", adminHandler.Publish)
+			admin.PUT("/reject/:id", adminHandler.Reject)
 			admin.GET("/recent-persons", adminHandler.GetRecentPersons)
 			admin.POST("/backup", adminHandler.CreateBackup)
 			admin.GET("/backups", adminHandler.ListBackups)
