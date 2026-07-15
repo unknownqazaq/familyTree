@@ -215,6 +215,8 @@ const messages = {
       empty: 'No pending entries to moderate.',
       loadFailed: 'Failed to load pending entries',
       publishFailed: 'Failed to publish',
+      reject: 'Reject',
+      rejectFailed: 'Failed to reject',
     },
     common: {
       create: 'Create',
@@ -450,6 +452,8 @@ const messages = {
       empty: 'Нет записей для модерации.',
       loadFailed: 'Не удалось загрузить записи',
       publishFailed: 'Не удалось опубликовать',
+      reject: 'Отклонить',
+      rejectFailed: 'Не удалось отклонить',
     },
     common: {
       create: 'Создать',
@@ -685,6 +689,8 @@ const messages = {
       empty: 'Модерацияға жазбалар жоқ.',
       loadFailed: 'Жазбаларды жүктеу мүмкін болмады',
       publishFailed: 'Жариялау мүмкін болмады',
+      reject: 'Қабылдамау',
+      rejectFailed: 'Қабылдамау сәтсіз аяқталды',
     },
     common: {
       create: 'Жасау',

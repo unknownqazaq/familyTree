@@ -25,6 +25,7 @@
 
         <div class="pending-actions">
           <button class="btn-success" @click="publish(person.id)">{{ t('moderation.publish') }}</button>
+          <button class="btn-danger" @click="reject(person.id)">{{ t('moderation.reject') }}</button>
           <router-link :to="`/person/${person.id}/edit`" class="btn-primary action-link">
             {{ t('common.edit') }}
           </router-link>
@@ -72,6 +73,15 @@ async function publish(id) {
     persons.value = persons.value.filter((p) => p.id !== id)
   } catch (e) {
     error.value = e.response?.data?.error || t('moderation.publishFailed')
+  }
+}
+
+async function reject(id) {
+  try {
+    await api.put(`/admin/reject/${id}`)
+    persons.value = persons.value.filter((p) => p.id !== id)
+  } catch (e) {
+    error.value = e.response?.data?.error || t('moderation.rejectFailed')
   }
 }
 </script>
@@ -127,6 +137,11 @@ async function publish(id) {
   color: white;
   text-decoration: none;
   border-radius: 4px;
+}
+
+.btn-danger {
+  background: var(--c-red);
+  color: #fff;
 }
 
 .loading {
