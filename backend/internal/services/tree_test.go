@@ -17,6 +17,7 @@ type treeTestRepo struct {
 func newTreeTestRepo() *treeTestRepo {
 	uid := 1
 	otherUID := 2
+	eveOwnerUID := 3
 	parentID1 := 1
 	parentID2 := 2
 
@@ -24,19 +25,20 @@ func newTreeTestRepo() *treeTestRepo {
 	bob := models.Person{ID: 2, Name: "Bob", ParentID: &parentID1, Access: "public", Status: "published", CreatedBy: &uid}
 	carol := models.Person{ID: 3, Name: "Carol", ParentID: &parentID2, Access: "private", Status: "published", CreatedBy: &otherUID}
 	dave := models.Person{ID: 4, Name: "Dave", ParentID: &parentID1, Access: "public", Status: "published", CreatedBy: &uid}
+	eve := models.Person{ID: 5, Name: "Eve", ParentID: &parentID1, Access: "public", Status: "pending", CreatedBy: &eveOwnerUID}
 
 	repo := &treeTestRepo{
 		mockPersonRepo: mockPersonRepo{
 			persons: map[int]*models.Person{
-				1: &alice, 2: &bob, 3: &carol, 4: &dave,
+				1: &alice, 2: &bob, 3: &carol, 4: &dave, 5: &eve,
 			},
 			editors: make(map[[2]int]bool),
 		},
 		childrenMap: map[int][]models.Person{
-			1: {bob, dave},
+			1: {bob, dave, eve},
 			2: {carol},
 		},
-		allPersons: []models.Person{alice, bob, carol, dave},
+		allPersons: []models.Person{alice, bob, carol, dave, eve},
 	}
 	return repo
 }
@@ -128,6 +130,39 @@ func TestGetTree_OwnerSeesPrivateChildren(t *testing.T) {
 	}
 	if tree.Children[0].Name != "Carol" {
 		t.Fatalf("expected Carol, got %s", tree.Children[0].Name)
+	}
+}
+
+func TestGetTree_FiltersPublicPendingChildren(t *testing.T) {
+	svc := NewTreeService(newTreeTestRepo())
+	// Eve (id 5) is public+pending under Alice, created by user 3.
+	// A non-owner (user 99) must not see her among Alice's children.
+	tree, err := svc.GetTree(1, 99)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, c := range tree.Children {
+		if c.Name == "Eve" {
+			t.Fatalf("expected Eve (public+pending) to be filtered out for non-owner, got %v", tree.Children)
+		}
+	}
+}
+
+func TestGetTree_OwnerSeesOwnPublicPendingChild(t *testing.T) {
+	svc := NewTreeService(newTreeTestRepo())
+	// Eve's creator (user 3) must still see her even though she's pending.
+	tree, err := svc.GetTree(1, 3)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	found := false
+	for _, c := range tree.Children {
+		if c.Name == "Eve" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected Eve's owner to see her, got %v", tree.Children)
 	}
 }
 

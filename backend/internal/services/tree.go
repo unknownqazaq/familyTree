@@ -41,7 +41,7 @@ func (s *TreeService) buildTree(node *models.TreeNode, depth int, userID int) {
 	}
 
 	for _, child := range children {
-		if child.Access == "public" || (child.CreatedBy != nil && *child.CreatedBy == userID) {
+		if (child.Access == "public" && child.Status == "published") || (child.CreatedBy != nil && *child.CreatedBy == userID) {
 			childNode := &models.TreeNode{
 				ID:       child.ID,
 				Name:     child.Name,
@@ -68,7 +68,7 @@ func (s *TreeService) GetFullTree(userID int) ([]models.Person, error) {
 }
 
 func (s *TreeService) FindPath(fromID, toID, userID int) ([]models.PathNode, error) {
-	allPersons, err := s.visiblePersons(userID)
+	allPersons, err := s.GetFullTree(userID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,14 +132,4 @@ func (s *TreeService) FindPath(fromID, toID, userID int) ([]models.PathNode, err
 	}
 
 	return path, nil
-}
-
-// visiblePersons returns every person the caller is allowed to see:
-// public rows for anonymous callers, and public + owned + editable rows
-// for authenticated ones. Mirrors GetFullTree's access scoping.
-func (s *TreeService) visiblePersons(userID int) ([]models.Person, error) {
-	if userID > 0 {
-		return s.personRepo.GetAllForUser(userID)
-	}
-	return s.personRepo.GetAllPublic()
 }

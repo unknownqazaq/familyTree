@@ -154,6 +154,26 @@ func TestGet_NotFound(t *testing.T) {
 	}
 }
 
+func TestGet_PublicPendingHiddenFromAnon(t *testing.T) {
+	repo := newMockRepo()
+	someUID := 7
+	repo.persons[3] = &models.Person{ID: 3, Name: "Draft", Access: "public", Status: "pending", CreatedBy: &someUID}
+	svc := NewPersonService(repo)
+
+	_, err := svc.Get(3, 0, "")
+	if err == nil || err.Error() != "access denied" {
+		t.Fatalf("expected access denied for anon on public+pending, got %v", err)
+	}
+
+	p, err := svc.Get(3, someUID, "user")
+	if err != nil {
+		t.Fatalf("expected owner to see public+pending person, got error %v", err)
+	}
+	if p.Name != "Draft" {
+		t.Fatalf("expected Draft, got %s", p.Name)
+	}
+}
+
 // ─── Create ──────────────────────────────────────────────────────────────────
 
 func TestCreate_DefaultsToPrivate(t *testing.T) {

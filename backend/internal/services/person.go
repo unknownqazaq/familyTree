@@ -61,7 +61,7 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		return nil, errors.New("person not found")
 	}
 
-	if person.Access != AccessPublic {
+	if !(person.Access == AccessPublic && person.Status == StatusPublished) {
 		if userID == 0 {
 			return nil, errors.New("access denied")
 		}
