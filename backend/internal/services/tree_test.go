@@ -85,7 +85,7 @@ func (r *treeTestRepo) GetAllForUser(uid int) ([]models.Person, error) {
 
 func TestGetTree_ReturnsRoot(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	tree, err := svc.GetTree(1, 1)
+	tree, err := svc.GetTree(1, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestGetTree_ReturnsRoot(t *testing.T) {
 
 func TestGetTree_IncludesPublicChildren(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	tree, err := svc.GetTree(1, 1)
+	tree, err := svc.GetTree(1, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestGetTree_IncludesPublicChildren(t *testing.T) {
 func TestGetTree_FiltersPrivateChildren(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
 	// user 1 is not carol's creator (uid=2), so carol should be filtered
-	tree, err := svc.GetTree(2, 1)
+	tree, err := svc.GetTree(2, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestGetTree_FiltersPrivateChildren(t *testing.T) {
 
 func TestGetTree_OwnerSeesPrivateChildren(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	tree, err := svc.GetTree(2, 2) // user 2 is carol's creator
+	tree, err := svc.GetTree(2, 2, "user") // user 2 is carol's creator
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestGetTree_FiltersPublicPendingChildren(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
 	// Eve (id 5) is public+pending under Alice, created by user 3.
 	// A non-owner (user 99) must not see her among Alice's children.
-	tree, err := svc.GetTree(1, 99)
+	tree, err := svc.GetTree(1, 99, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestGetTree_FiltersPublicPendingChildren(t *testing.T) {
 func TestGetTree_OwnerSeesOwnPublicPendingChild(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
 	// Eve's creator (user 3) must still see her even though she's pending.
-	tree, err := svc.GetTree(1, 3)
+	tree, err := svc.GetTree(1, 3, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -168,9 +168,27 @@ func TestGetTree_OwnerSeesOwnPublicPendingChild(t *testing.T) {
 
 func TestGetTree_NotFound(t *testing.T) {
 	svc := NewTreeService(newTreeTestRepo())
-	_, err := svc.GetTree(999, 0)
+	_, err := svc.GetTree(999, 0, "")
 	if err == nil || err.Error() != "person not found" {
 		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestGetTree_PrivateRootDeniedToAnon(t *testing.T) {
+	repo := newTreeTestRepo()
+	// Carol (id 3) is private+published, owned by user 2.
+	svc := NewTreeService(repo)
+
+	if _, err := svc.GetTree(3, 0, ""); err == nil || err.Error() != "access denied" {
+		t.Fatalf("expected access denied for anon on private root, got %v", err)
+	}
+
+	if _, err := svc.GetTree(3, 2, "user"); err != nil {
+		t.Fatalf("expected owner to access private root, got %v", err)
+	}
+
+	if _, err := svc.GetTree(3, 999, "admin"); err != nil {
+		t.Fatalf("expected admin to access private root, got %v", err)
 	}
 }
 

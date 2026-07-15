@@ -15,6 +15,7 @@ type PersonRepository interface {
 	Search(query string, limit int) ([]models.Person, error)
 	SearchForUser(query string, userID int, limit int) ([]models.Person, error)
 	GetChildren(parentID int) ([]models.Person, error)
+	GetChildrenForUser(parentID, userID int) ([]models.Person, error)
 	GetRootsPublic() ([]models.Person, error)
 	GetRootsForUser(userID int) ([]models.Person, error)
 	GetAllPublic() ([]models.Person, error)
@@ -181,9 +182,12 @@ func (s *PersonService) Search(query string, userID int, limit int) ([]models.Pe
 	return s.repo.Search(query, limit)
 }
 
-// GetChildren returns children of a person.
-func (s *PersonService) GetChildren(parentID int) ([]models.Person, error) {
-	return s.repo.GetChildren(parentID)
+// GetChildren returns children of a person, enforcing access control for non-admins.
+func (s *PersonService) GetChildren(parentID, userID int, role string) ([]models.Person, error) {
+	if role == "admin" || role == "staff" {
+		return s.repo.GetChildren(parentID)
+	}
+	return s.repo.GetChildrenForUser(parentID, userID)
 }
 
 // GetPending returns persons awaiting moderation.

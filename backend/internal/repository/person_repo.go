@@ -114,6 +114,21 @@ func (r *PersonRepository) GetChildren(parentID int) ([]models.Person, error) {
 	return children, nil
 }
 
+func (r *PersonRepository) GetChildrenForUser(parentID, userID int) ([]models.Person, error) {
+	children := []models.Person{}
+	err := r.db.Select(&children,
+		`SELECT * FROM persons
+		WHERE parent_id = $1
+		AND ((access = 'public' AND status = 'published') OR created_by = $2
+			OR id IN (SELECT person_id FROM person_editors WHERE user_id = $2))
+		ORDER BY name`, parentID, userID)
+	if err != nil {
+		return nil, err
+	}
+	r.setHasChildren(children)
+	return children, nil
+}
+
 func (r *PersonRepository) GetRootsPublic() ([]models.Person, error) {
 	persons := []models.Person{}
 	err := r.db.Select(&persons,

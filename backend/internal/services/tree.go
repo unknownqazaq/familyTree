@@ -14,10 +14,20 @@ func NewTreeService(personRepo PersonRepository) *TreeService {
 	return &TreeService{personRepo: personRepo}
 }
 
-func (s *TreeService) GetTree(rootID int, userID int) (*models.TreeNode, error) {
+func (s *TreeService) GetTree(rootID int, userID int, role string) (*models.TreeNode, error) {
 	root, err := s.personRepo.GetByID(rootID)
 	if err != nil {
 		return nil, errors.New("person not found")
+	}
+
+	if !(root.Access == AccessPublic && root.Status == StatusPublished) {
+		if userID == 0 {
+			return nil, errors.New("access denied")
+		}
+		canAccess, _ := s.personRepo.CanAccess(root.ID, userID)
+		if !canAccess && role != "admin" && role != "staff" {
+			return nil, errors.New("access denied")
+		}
 	}
 
 	node := &models.TreeNode{

@@ -75,7 +75,35 @@ func (m *mockPersonRepo) Search(q string, limit int) ([]models.Person, error) { 
 func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.Person, error) {
 	return nil, nil
 }
-func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error)     { return nil, nil }
+func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
+	var out []models.Person
+	for _, p := range m.persons {
+		if p.ParentID != nil && *p.ParentID == pid {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
+}
+func (m *mockPersonRepo) GetChildrenForUser(parentID, userID int) ([]models.Person, error) {
+	var out []models.Person
+	for _, p := range m.persons {
+		if p.ParentID == nil || *p.ParentID != parentID {
+			continue
+		}
+		if p.Access == "public" && p.Status == "published" {
+			out = append(out, *p)
+			continue
+		}
+		if p.CreatedBy != nil && *p.CreatedBy == userID {
+			out = append(out, *p)
+			continue
+		}
+		if m.editors[[2]int{p.ID, userID}] {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
+}
 func (m *mockPersonRepo) GetRootsPublic() ([]models.Person, error)         { return nil, nil }
 func (m *mockPersonRepo) GetRootsForUser(uid int) ([]models.Person, error) { return nil, nil }
 func (m *mockPersonRepo) GetAllPublic() ([]models.Person, error)           { return nil, nil }
@@ -332,6 +360,53 @@ func TestSearch_AuthenticatedUsesUserSearch(t *testing.T) {
 	_, err := svc.Search("test", 1, 10)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// ─── GetChildren ─────────────────────────────────────────────────────────────
+
+func seedChildren(repo *mockPersonRepo, ownerX int) {
+	parentID := 1
+	repo.persons[10] = &models.Person{ID: 10, Name: "PublicChild", ParentID: &parentID, Access: "public", Status: "published", CreatedBy: &ownerX}
+	repo.persons[11] = &models.Person{ID: 11, Name: "PrivateChild", ParentID: &parentID, Access: "private", Status: "published", CreatedBy: &ownerX}
+}
+
+func TestGetChildren_AnonSeesOnlyPublicPublished(t *testing.T) {
+	repo := newMockRepo()
+	seedChildren(repo, 5)
+	svc := NewPersonService(repo)
+	children, err := svc.GetChildren(1, 0, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(children) != 1 || children[0].Name != "PublicChild" {
+		t.Fatalf("expected only PublicChild, got %v", children)
+	}
+}
+
+func TestGetChildren_OwnerSeesPrivate(t *testing.T) {
+	repo := newMockRepo()
+	seedChildren(repo, 5)
+	svc := NewPersonService(repo)
+	children, err := svc.GetChildren(1, 5, "user")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(children) != 2 {
+		t.Fatalf("expected 2 children for owner, got %v", children)
+	}
+}
+
+func TestGetChildren_AdminSeesAll(t *testing.T) {
+	repo := newMockRepo()
+	seedChildren(repo, 5)
+	svc := NewPersonService(repo)
+	children, err := svc.GetChildren(1, 999, "admin")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(children) != 2 {
+		t.Fatalf("expected admin to see both children, got %v", children)
 	}
 }
 
