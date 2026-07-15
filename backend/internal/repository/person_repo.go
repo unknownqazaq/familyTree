@@ -16,12 +16,12 @@ func NewPersonRepository(db *sqlx.DB) *PersonRepository {
 
 func (r *PersonRepository) Create(person *models.Person) error {
 	query := `
-		INSERT INTO persons (name, parent_id, reference, designation, history, access, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, created_at, updated_at`
 	return r.db.QueryRow(query,
 		person.Name, person.ParentID, person.Reference,
-		person.Designation, person.History, person.Access, person.CreatedBy,
+		person.Designation, person.History, person.Access, person.Status, person.CreatedBy,
 	).Scan(&person.ID, &person.CreatedAt, &person.UpdatedAt)
 }
 
@@ -42,12 +42,12 @@ func (r *PersonRepository) Update(person *models.Person) error {
 	query := `
 		UPDATE persons SET
 			name = $1, parent_id = $2, reference = $3,
-			designation = $4, history = $5, access = $6,
+			designation = $4, history = $5, access = $6, status = $7,
 			updated_at = NOW()
-		WHERE id = $7`
+		WHERE id = $8`
 	_, err := r.db.Exec(query,
 		person.Name, person.ParentID, person.Reference,
-		person.Designation, person.History, person.Access, person.ID)
+		person.Designation, person.History, person.Access, person.Status, person.ID)
 	return err
 }
 
@@ -59,7 +59,7 @@ func (r *PersonRepository) Delete(id int) error {
 func (r *PersonRepository) Search(query string, limit int) ([]models.Person, error) {
 	persons := []models.Person{}
 	err := r.db.Select(&persons,
-		"SELECT * FROM persons WHERE LOWER(name) LIKE LOWER($1) AND access = 'public' ORDER BY name LIMIT $2",
+		"SELECT * FROM persons WHERE LOWER(name) LIKE LOWER($1) AND access = 'public' AND status = 'published' ORDER BY name LIMIT $2",
 		"%"+query+"%", limit)
 	return persons, err
 }
@@ -69,7 +69,7 @@ func (r *PersonRepository) SearchForUser(query string, userID int, limit int) ([
 	err := r.db.Select(&persons,
 		`SELECT * FROM persons
 		WHERE LOWER(name) LIKE LOWER($1)
-		AND (access = 'public' OR created_by = $2
+		AND ((access = 'public' AND status = 'published') OR created_by = $2
 			OR id IN (SELECT person_id FROM person_editors WHERE user_id = $2))
 		ORDER BY name LIMIT $3`,
 		"%"+query+"%", userID, limit)
@@ -117,7 +117,7 @@ func (r *PersonRepository) GetChildren(parentID int) ([]models.Person, error) {
 func (r *PersonRepository) GetRootsPublic() ([]models.Person, error) {
 	persons := []models.Person{}
 	err := r.db.Select(&persons,
-		"SELECT * FROM persons WHERE parent_id IS NULL AND access = 'public' ORDER BY id")
+		"SELECT * FROM persons WHERE parent_id IS NULL AND access = 'public' AND status = 'published' ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func (r *PersonRepository) GetRootsForUser(userID int) ([]models.Person, error) 
 	err := r.db.Select(&persons,
 		`SELECT * FROM persons
 		WHERE parent_id IS NULL
-		AND (access = 'public' OR created_by = $1
+		AND ((access = 'public' AND status = 'published') OR created_by = $1
 			OR id IN (SELECT person_id FROM person_editors WHERE user_id = $1))
 		ORDER BY id`, userID)
 	if err != nil {
@@ -142,7 +142,7 @@ func (r *PersonRepository) GetRootsForUser(userID int) ([]models.Person, error) 
 
 func (r *PersonRepository) GetAllPublic() ([]models.Person, error) {
 	persons := []models.Person{}
-	err := r.db.Select(&persons, "SELECT * FROM persons WHERE access = 'public' ORDER BY id")
+	err := r.db.Select(&persons, "SELECT * FROM persons WHERE access = 'public' AND status = 'published' ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (r *PersonRepository) GetAllForUser(userID int) ([]models.Person, error) {
 	persons := []models.Person{}
 	err := r.db.Select(&persons,
 		`SELECT * FROM persons
-		WHERE access = 'public' OR created_by = $1
+		WHERE (access = 'public' AND status = 'published') OR created_by = $1
 			OR id IN (SELECT person_id FROM person_editors WHERE user_id = $1)
 		ORDER BY id`, userID)
 	if err != nil {
@@ -166,12 +166,17 @@ func (r *PersonRepository) GetAllForUser(userID int) ([]models.Person, error) {
 
 func (r *PersonRepository) GetPending() ([]models.Person, error) {
 	persons := []models.Person{}
-	err := r.db.Select(&persons, "SELECT * FROM persons WHERE access = 'private' ORDER BY created_at DESC")
+	err := r.db.Select(&persons, "SELECT * FROM persons WHERE status = 'pending' ORDER BY created_at DESC")
 	return persons, err
 }
 
 func (r *PersonRepository) Publish(id int) error {
-	_, err := r.db.Exec("UPDATE persons SET access = 'public', updated_at = NOW() WHERE id = $1", id)
+	_, err := r.db.Exec("UPDATE persons SET status = 'published', access = 'public', updated_at = NOW() WHERE id = $1", id)
+	return err
+}
+
+func (r *PersonRepository) Reject(id int) error {
+	_, err := r.db.Exec("UPDATE persons SET status = 'rejected', updated_at = NOW() WHERE id = $1", id)
 	return err
 }
 
@@ -187,7 +192,7 @@ func (r *PersonRepository) CanAccess(personID, userID int) (bool, error) {
 	var count int
 	err := r.db.Get(&count,
 		`SELECT COUNT(*) FROM persons
-		WHERE id = $1 AND (access = 'public' OR created_by = $2
+		WHERE id = $1 AND ((access = 'public' AND status = 'published') OR created_by = $2
 			OR id IN (SELECT person_id FROM person_editors WHERE user_id = $2))`,
 		personID, userID)
 	return count > 0, err

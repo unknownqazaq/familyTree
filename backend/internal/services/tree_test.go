@@ -20,10 +20,10 @@ func newTreeTestRepo() *treeTestRepo {
 	parentID1 := 1
 	parentID2 := 2
 
-	alice := models.Person{ID: 1, Name: "Alice", Access: "public", CreatedBy: &uid}
-	bob := models.Person{ID: 2, Name: "Bob", ParentID: &parentID1, Access: "public", CreatedBy: &uid}
-	carol := models.Person{ID: 3, Name: "Carol", ParentID: &parentID2, Access: "private", CreatedBy: &otherUID}
-	dave := models.Person{ID: 4, Name: "Dave", ParentID: &parentID1, Access: "public", CreatedBy: &uid}
+	alice := models.Person{ID: 1, Name: "Alice", Access: "public", Status: "published", CreatedBy: &uid}
+	bob := models.Person{ID: 2, Name: "Bob", ParentID: &parentID1, Access: "public", Status: "published", CreatedBy: &uid}
+	carol := models.Person{ID: 3, Name: "Carol", ParentID: &parentID2, Access: "private", Status: "published", CreatedBy: &otherUID}
+	dave := models.Person{ID: 4, Name: "Dave", ParentID: &parentID1, Access: "public", Status: "published", CreatedBy: &uid}
 
 	repo := &treeTestRepo{
 		mockPersonRepo: mockPersonRepo{
@@ -48,7 +48,7 @@ func (r *treeTestRepo) GetChildren(parentID int) ([]models.Person, error) {
 func (r *treeTestRepo) GetRootsPublic() ([]models.Person, error) {
 	var roots []models.Person
 	for _, p := range r.allPersons {
-		if p.ParentID == nil && p.Access == "public" {
+		if p.ParentID == nil && p.Access == "public" && p.Status == "published" {
 			roots = append(roots, p)
 		}
 	}
@@ -62,7 +62,7 @@ func (r *treeTestRepo) GetRootsForUser(uid int) ([]models.Person, error) {
 func (r *treeTestRepo) GetAllPublic() ([]models.Person, error) {
 	var out []models.Person
 	for _, p := range r.allPersons {
-		if p.Access == "public" {
+		if p.Access == "public" && p.Status == "published" {
 			out = append(out, p)
 		}
 	}
@@ -72,7 +72,7 @@ func (r *treeTestRepo) GetAllPublic() ([]models.Person, error) {
 func (r *treeTestRepo) GetAllForUser(uid int) ([]models.Person, error) {
 	var out []models.Person
 	for _, p := range r.allPersons {
-		if p.Access == "public" || (p.CreatedBy != nil && *p.CreatedBy == uid) {
+		if (p.Access == "public" && p.Status == "published") || (p.CreatedBy != nil && *p.CreatedBy == uid) {
 			out = append(out, p)
 		}
 	}
