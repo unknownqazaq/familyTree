@@ -19,7 +19,6 @@ type PersonRepository interface {
 	GetRootsForUser(userID int) ([]models.Person, error)
 	GetAllPublic() ([]models.Person, error)
 	GetAllForUser(userID int) ([]models.Person, error)
-	GetAll() ([]models.Person, error)
 	GetPending() ([]models.Person, error)
 	GetRecent(limit int) ([]models.Person, error)
 	Publish(id int) error

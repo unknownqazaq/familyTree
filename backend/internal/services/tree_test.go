@@ -45,10 +45,6 @@ func (r *treeTestRepo) GetChildren(parentID int) ([]models.Person, error) {
 	return r.childrenMap[parentID], nil
 }
 
-func (r *treeTestRepo) GetAll() ([]models.Person, error) {
-	return r.allPersons, nil
-}
-
 func (r *treeTestRepo) GetRootsPublic() ([]models.Person, error) {
 	var roots []models.Person
 	for _, p := range r.allPersons {
