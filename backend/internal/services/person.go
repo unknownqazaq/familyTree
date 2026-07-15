@@ -22,6 +22,7 @@ type PersonRepository interface {
 	GetPending() ([]models.Person, error)
 	GetRecent(limit int) ([]models.Person, error)
 	Publish(id int) error
+	Reject(id int) error
 	IsEditor(personID, userID int) (bool, error)
 	CanAccess(personID, userID int) (bool, error)
 }
@@ -47,6 +48,10 @@ func NewPersonService(repo PersonRepository) *PersonService {
 const (
 	AccessPublic  = "public"
 	AccessPrivate = "private"
+
+	StatusPending   = "pending"
+	StatusPublished = "published"
+	StatusRejected  = "rejected"
 )
 
 // Get retrieves a person, enforcing access control.
@@ -70,10 +75,17 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 }
 
 // Create creates a new person owned by the given user.
+// Public-intended persons enter moderation (pending); private persons — which are
+// owner-only regardless — are published immediately and never queued.
 func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*models.Person, error) {
 	access := AccessPrivate
 	if req.Access != "" {
 		access = req.Access
+	}
+
+	status := StatusPublished
+	if access == AccessPublic {
+		status = StatusPending
 	}
 
 	person := &models.Person{
@@ -83,6 +95,7 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 		Designation: req.Designation,
 		History:     req.History,
 		Access:      access,
+		Status:      status,
 		CreatedBy:   &userID,
 	}
 
@@ -94,6 +107,8 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 }
 
 // Update applies a partial update, enforcing ownership/editor checks.
+// When a non-admin changes visibility, moderation status is re-derived so
+// public content is always (re)reviewed and private content is auto-published.
 func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID int, role string) (*models.Person, error) {
 	person, err := s.repo.GetByID(id)
 	if err != nil {
@@ -103,6 +118,8 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	if !s.canEdit(person, userID, role) {
 		return nil, errors.New("not authorized to edit this person")
 	}
+
+	oldAccess := person.Access
 
 	if req.Name != nil {
 		person.Name = *req.Name
@@ -121,6 +138,14 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	}
 	if req.Access != nil {
 		person.Access = *req.Access
+	}
+
+	if person.Access != oldAccess && role != "admin" && role != "staff" {
+		if person.Access == AccessPublic {
+			person.Status = StatusPending
+		} else {
+			person.Status = StatusPublished
+		}
 	}
 
 	if err := s.repo.Update(person); err != nil {
@@ -177,6 +202,11 @@ func (s *PersonService) GetRecent(limit int) ([]models.Person, error) {
 // Publish makes a person public.
 func (s *PersonService) Publish(id int) error {
 	return s.repo.Publish(id)
+}
+
+// Reject declines a pending person, marking it rejected (not publicly visible).
+func (s *PersonService) Reject(id int) error {
+	return s.repo.Reject(id)
 }
 
 func (s *PersonService) canEdit(person *models.Person, userID int, role string) bool {

@@ -10,6 +10,7 @@ type Person struct {
 	Designation *string   `json:"designation" db:"designation"`
 	History     *string   `json:"history" db:"history"`
 	Access      string    `json:"access" db:"access"`
+	Status      string    `json:"status" db:"status"`
 	CreatedBy   *int      `json:"created_by" db:"created_by"`
 	CreatedAt   time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at" db:"updated_at"`

@@ -19,8 +19,8 @@ func newMockRepo() *mockPersonRepo {
 	uid := 1
 	return &mockPersonRepo{
 		persons: map[int]*models.Person{
-			1: {ID: 1, Name: "Alice", Access: "public", CreatedBy: &uid},
-			2: {ID: 2, Name: "Bob", Access: "private", CreatedBy: &uid},
+			1: {ID: 1, Name: "Alice", Access: "public", Status: "published", CreatedBy: &uid},
+			2: {ID: 2, Name: "Bob", Access: "private", Status: "published", CreatedBy: &uid},
 		},
 		editors: make(map[[2]int]bool),
 	}
@@ -58,7 +58,7 @@ func (m *mockPersonRepo) CanAccess(personID, userID int) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	if p.Access == "public" {
+	if p.Access == "public" && p.Status == "published" {
 		return true, nil
 	}
 	if p.CreatedBy != nil && *p.CreatedBy == userID {
@@ -71,16 +71,29 @@ func (m *mockPersonRepo) IsEditor(personID, userID int) (bool, error) {
 	return m.editors[[2]int{personID, userID}], nil
 }
 
-func (m *mockPersonRepo) Search(q string, limit int) ([]models.Person, error)                { return nil, nil }
-func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.Person, error) { return nil, nil }
-func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error)                        { return nil, nil }
-func (m *mockPersonRepo) GetRootsPublic() ([]models.Person, error)                            { return nil, nil }
-func (m *mockPersonRepo) GetRootsForUser(uid int) ([]models.Person, error)                    { return nil, nil }
-func (m *mockPersonRepo) GetAllPublic() ([]models.Person, error)                              { return nil, nil }
-func (m *mockPersonRepo) GetAllForUser(uid int) ([]models.Person, error)                      { return nil, nil }
-func (m *mockPersonRepo) GetPending() ([]models.Person, error)                                { return nil, nil }
-func (m *mockPersonRepo) GetRecent(limit int) ([]models.Person, error)                        { return nil, nil }
-func (m *mockPersonRepo) Publish(id int) error                                                { return nil }
+func (m *mockPersonRepo) Search(q string, limit int) ([]models.Person, error) { return nil, nil }
+func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.Person, error) {
+	return nil, nil
+}
+func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error)     { return nil, nil }
+func (m *mockPersonRepo) GetRootsPublic() ([]models.Person, error)         { return nil, nil }
+func (m *mockPersonRepo) GetRootsForUser(uid int) ([]models.Person, error) { return nil, nil }
+func (m *mockPersonRepo) GetAllPublic() ([]models.Person, error)           { return nil, nil }
+func (m *mockPersonRepo) GetAllForUser(uid int) ([]models.Person, error)   { return nil, nil }
+func (m *mockPersonRepo) GetPending() ([]models.Person, error)             { return nil, nil }
+func (m *mockPersonRepo) GetRecent(limit int) ([]models.Person, error)     { return nil, nil }
+func (m *mockPersonRepo) Publish(id int) error {
+	if p, ok := m.persons[id]; ok {
+		p.Status = "published"
+	}
+	return nil
+}
+func (m *mockPersonRepo) Reject(id int) error {
+	if p, ok := m.persons[id]; ok {
+		p.Status = "rejected"
+	}
+	return nil
+}
 
 // ─── Get ─────────────────────────────────────────────────────────────────────
 
@@ -299,5 +312,82 @@ func TestSearch_AuthenticatedUsesUserSearch(t *testing.T) {
 	_, err := svc.Search("test", 1, 10)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// ─── Status derivation ─────────────────────────────────────────────────────────
+
+func TestCreate_PublicIsPending(t *testing.T) {
+	svc := NewPersonService(newMockRepo())
+	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "public"}, 1)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p.Status != StatusPending {
+		t.Fatalf("expected public create to be pending, got %s", p.Status)
+	}
+}
+
+func TestCreate_PrivateIsPublished(t *testing.T) {
+	svc := NewPersonService(newMockRepo())
+	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "private"}, 1)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p.Status != StatusPublished {
+		t.Fatalf("expected private create to be published, got %s", p.Status)
+	}
+}
+
+func TestUpdate_FlippingPublicRequeues(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewPersonService(repo)
+	// Bob (id 2) is private+published, owned by user 1. Owner flips to public → must re-queue.
+	pub := "public"
+	p, err := svc.Update(2, &models.UpdatePersonParams{Access: &pub}, 1, "user")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p.Status != StatusPending {
+		t.Fatalf("expected re-queued to pending, got %s", p.Status)
+	}
+}
+
+func TestUpdate_FlippingPrivateAutoPublishes(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewPersonService(repo)
+	// Alice (id 1) is public+published, owned by user 1. Owner flips to private → auto-published.
+	priv := "private"
+	p, err := svc.Update(1, &models.UpdatePersonParams{Access: &priv}, 1, "user")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p.Status != StatusPublished {
+		t.Fatalf("expected auto-published, got %s", p.Status)
+	}
+}
+
+func TestUpdate_AdminAccessChangeDoesNotRequeue(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewPersonService(repo)
+	// Admin edits should not trigger re-moderation; admins use publish/reject.
+	pub := "public"
+	p, err := svc.Update(2, &models.UpdatePersonParams{Access: &pub}, 999, "admin")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if p.Status != "published" {
+		t.Fatalf("expected admin edit to keep status published, got %s", p.Status)
+	}
+}
+
+func TestReject_SetsRejected(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewPersonService(repo)
+	if err := svc.Reject(1); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.persons[1].Status != StatusRejected {
+		t.Fatalf("expected rejected, got %s", repo.persons[1].Status)
 	}
 }
