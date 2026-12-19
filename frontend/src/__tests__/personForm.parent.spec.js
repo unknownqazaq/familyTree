@@ -27,3 +27,67 @@ describe('PersonForm initialParent', () => {
     expect(w.find('.selected-parent').text()).toContain('Сақаба')
   })
 })
+
+describe('PersonForm alt name and «Жена — мать ветки»', () => {
+  const wifeBox = (w) => w.find('#person-is-wife')
+  const submitted = (w) => w.emitted('submit').at(-1)[0]
+
+  it('the checkbox is disabled without a parent', () => {
+    const w = mountForm({ isEdit: true })
+    expect(wifeBox(w).attributes('disabled')).toBeDefined()
+    expect(w.text()).toContain('Wife — branch mother')
+  })
+
+  it('the checkbox is disabled when the parent is a wife', () => {
+    const w = mountForm({ isEdit: true, initialParent: { id: 103, name: 'Күнбөпе', kind: 'wife' } })
+    expect(wifeBox(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('checked with «Шаңия» → kind wife and alt_name sent', async () => {
+    const w = mountForm({ isEdit: true, initialParent: { id: 96, name: '18.Жанжігіт', kind: 'person' } })
+    expect(wifeBox(w).attributes('disabled')).toBeUndefined()
+    await w.find('#person-name').setValue('Күнбөпе')
+    await w.find('#person-alt-name').setValue('  Шаңия ')
+    await wifeBox(w).setValue(true)
+    await w.find('form').trigger('submit')
+    expect(submitted(w)).toMatchObject({ name: 'Күнбөпе', parent_id: 96, kind: 'wife', alt_name: 'Шаңия' })
+  })
+
+  it('an empty alt name is sent as null, an unchecked box as kind person', async () => {
+    const w = mountForm({ isEdit: true, initialParent: { id: 96, name: '18.Жанжігіт' } })
+    await w.find('#person-name').setValue('Сайболат')
+    await w.find('#person-alt-name').setValue('   ')
+    await w.find('form').trigger('submit')
+    expect(submitted(w)).toMatchObject({ kind: 'person', alt_name: null })
+  })
+
+  it('edit: a wife record comes in checked with her alt name; clearing the parent unchecks', async () => {
+    const w = mountForm({
+      isEdit: true,
+      initialData: { id: 107, name: 'Жүзбике', parent_id: 96, kind: 'wife', alt_name: 'Жүзке' },
+      initialParent: { id: 96, name: '18.Жанжігіт', kind: 'person' },
+    })
+    expect(wifeBox(w).element.checked).toBe(true)
+    expect(w.find('#person-alt-name').element.value).toBe('Жүзке')
+    await w.find('.btn-remove').trigger('click')
+    expect(wifeBox(w).attributes('disabled')).toBeDefined()
+    expect(wifeBox(w).element.checked).toBe(false)
+    await w.find('form').trigger('submit')
+    expect(submitted(w)).toMatchObject({ kind: 'person', parent_id: null, alt_name: 'Жүзке' })
+  })
+
+  it('create wizard: alt name on the name step, the checkbox on the relations step', async () => {
+    const w = mountForm({ isEdit: false, initialParent: { id: 96, name: '18.Жанжігіт', kind: 'person' } })
+    await w.find('#s-name').setValue('Бейбіт')
+    await w.find('#s-alt-name').setValue('Бейбітжан')
+    const next = () => w.findAll('.step-nav .btn-primary').at(-1).trigger('click')
+    await next()
+    await w.find('#person-is-wife').setValue(true)
+    await next()
+    await next()
+    expect(w.find('.review-card').text()).toContain('Бейбітжан')
+    expect(w.find('.review-card').text()).toContain('Wife — branch mother')
+    await w.findAll('.step-nav .btn-primary').at(-1).trigger('click')
+    expect(submitted(w)).toMatchObject({ name: 'Бейбіт', parent_id: 96, kind: 'wife', alt_name: 'Бейбітжан' })
+  })
+})

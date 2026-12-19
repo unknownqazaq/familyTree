@@ -351,6 +351,47 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   /**
+   * Save the birth order of parentId's children (ids: eldest first). On
+   * success the server's answer (the visible children, in the new order, with
+   * sort_order) replaces those children in `persons`, where the first of them
+   * was; children not yet in the store are added only when the parent's
+   * children are loaded. On failure resolves false and the store is unchanged.
+   * An answer arriving after a reset (user change) is saved on the server but
+   * not written here.
+   * @returns {Promise<boolean>}
+   */
+  async function saveChildOrder(parentId, ids) {
+    const mine = epoch.value
+    let data
+    try {
+      ;({ data } = await api.put(`/persons/${parentId}/children/order`, { ids }))
+    } catch {
+      return false
+    }
+    if (!stale(mine)) applyChildOrder(parentId, Array.isArray(data) ? data : [])
+    return true
+  }
+
+  function applyChildOrder(parentId, ordered) {
+    const fresh = new Map(ordered.map((c) => [c.id, c]))
+    const old = persons.value
+    const byId = new Map(old.map((p) => [p.id, p]))
+    const loaded = loadedParentIds.value.has(parentId)
+    const merged = ordered
+      .filter((c) => byId.has(c.id) || loaded)
+      .map((c) => {
+        const prev = byId.get(c.id)
+        return prev ? { ...prev, ...c, has_children: c.has_children ?? prev.has_children } : c
+      })
+    if (!merged.length) return
+    const first = old.findIndex((p) => fresh.has(p.id))
+    const rest = old.filter((p) => !fresh.has(p.id))
+    // Nothing before `first` is one of them, so it is the same index in `rest`.
+    rest.splice(first === -1 ? rest.length : first, 0, ...merged)
+    persons.value = rest
+  }
+
+  /**
    * Forget everything loaded so far. What a user may see depends on who is
    * signed in, so this runs on every login/logout (below): records, the
    * hidden/error markers of cut chains, search results, the loaded and
@@ -402,5 +443,6 @@ export const useTreeStore = defineStore('tree', () => {
     loadFocus,
     searchPersons,
     getChildren,
+    saveChildOrder,
   }
 })

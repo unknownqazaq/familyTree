@@ -8,7 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }))
 import api from '../api'
 import i18n from '../i18n'
 import { useAuthStore } from '../stores/auth'
@@ -103,6 +103,7 @@ beforeEach(() => {
   overrides = new Map()
   api.get.mockReset()
   api.post.mockReset()
+  api.put.mockReset()
   api.post.mockResolvedValue({ data: { access_token: 'a', refresh_token: 'r' } })
   overrides.set('/auth/me', async () => ({ data: { id: 1, role: 'user' } }))
   mockApi()
@@ -579,5 +580,86 @@ describe('PersonProfile with branch mothers (wives)', () => {
     // A direct son of the husband: his only «siblings» would be wives → none.
     await mountAt('/person/150')
     expect(section('siblings').exists()).toBe(false)
+  })
+
+  describe('«⋯ → Порядок детей»', () => {
+    const signIn = (role = 'user') => {
+      const auth = useAuthStore()
+      auth.token = 'token'
+      auth.user = { id: 1, role }
+    }
+    const menuButtons = () => wrapper.findAll('[role="menu"] button').map((b) => b.text())
+    const openOrder = async () => {
+      await moreBtn().trigger('click')
+      await wrapper.findAll('[role="menu"] button').find((b) => b.text() === 'Порядок детей').trigger('click')
+    }
+
+    it('an editor gets it with ≥ 2 children; an anonymous visitor has no menu', async () => {
+      await mountAt('/person/100')
+      expect(moreBtn().exists()).toBe(false)
+      wrapper.unmount()
+      signIn()
+      await mountAt('/person/100')
+      await moreBtn().trigger('click')
+      expect(menuButtons()).toEqual(['Порядок детей'])
+    })
+
+    it('not offered with fewer than 2 children, nor to a non-editor', async () => {
+      signIn()
+      await mountAt('/person/89') // Абақ: one child
+      await moreBtn().trigger('click')
+      expect(menuButtons()).toEqual([])
+      wrapper.unmount()
+      useAuthStore().user = { id: 2, role: 'user' }
+      await mountAt('/person/100')
+      await moreBtn().trigger('click')
+      expect(menuButtons()).toEqual([])
+    })
+
+    it('the panel: the husband\'s own children as one list, then each wife\'s sons', async () => {
+      signIn()
+      await mountAt('/person/100')
+      await openOrder()
+      const lists = wrapper.findAll('.order__list')
+      expect(lists).toHaveLength(5)
+      expect(lists[0].findAll('.order__name').map((n) => n.text())).toEqual([
+        'Сайболат',
+        'Күнбөпе',
+        'Жүзбике',
+        'Бейбіт',
+        'Ешіге',
+      ])
+      expect(wrapper.findAll('.order__group-title').map((h) => h.text())).toEqual([
+        'Дети',
+        'Күнбөпе: дети',
+        'Жүзбике: дети',
+        'Бейбіт: дети',
+        'Ешіге: дети',
+      ])
+    })
+
+    it('saving sends the changed list, closes, reloads the children and returns focus', async () => {
+      signIn('staff')
+      api.put.mockImplementation(async () => ({ data: [] }))
+      await mountAt('/person/100')
+      const before = urlCalls('/persons/100/children')
+      await openOrder()
+      await wrapper.findAll('.order__list')[0].find('button[aria-label="Ниже"]').trigger('click')
+      await wrapper.find('.order__save').trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith('/persons/100/children/order', { ids: [103, 150, 104, 105, 106] })
+      expect(wrapper.find('.order__list').exists()).toBe(false)
+      expect(urlCalls('/persons/100/children')).toBe(before + 1)
+      expect(document.activeElement).toBe(moreBtn().element)
+    })
+
+    it('a wife profile orders her sons', async () => {
+      signIn()
+      await mountAt('/person/103')
+      await openOrder()
+      const lists = wrapper.findAll('.order__list')
+      expect(lists).toHaveLength(1)
+      expect(lists[0].findAll('.order__name').map((n) => n.text())).toEqual(['Байғазы', 'Барғана', 'Елқазы'])
+    })
   })
 })

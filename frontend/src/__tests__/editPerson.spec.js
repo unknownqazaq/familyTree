@@ -11,9 +11,15 @@ import { useTreeStore } from '../stores/tree'
 import EditPerson from '../views/EditPerson.vue'
 
 const Blank = { template: '<div />' }
-const PersonFormStub = { name: 'PersonForm', template: '<form />', emits: ['submit', 'cancel'] }
+const PersonFormStub = {
+  name: 'PersonForm',
+  template: '<form />',
+  props: ['initialData', 'initialParent', 'isEdit', 'loading', 'error'],
+  emits: ['submit', 'cancel'],
+}
 
 let wrapper
+let locale = 'en'
 let router
 let treeStore
 
@@ -31,7 +37,7 @@ async function mountAt(path) {
   await router.isReady()
   wrapper = mount(EditPerson, {
     global: {
-      plugins: [router, createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })],
+      plugins: [router, createI18n({ legacy: false, locale, fallbackLocale: 'en', messages })],
       stubs: { PersonForm: PersonFormStub },
     },
   })
@@ -47,11 +53,13 @@ beforeEach(() => {
   setActivePinia(createPinia())
   treeStore = useTreeStore()
   treeStore.fetchPerson = vi.fn(async (id) => ({ id, name: 'P', parent_id: null }))
+  treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { id, name: 'Parent', kind: 'person' } }))
   treeStore.updatePerson = vi.fn(async (id, data) => ({ id, ...data }))
   treeStore.createPerson = vi.fn(async (data) => ({ id: 50, ...data }))
 })
 
 afterEach(() => {
+  locale = 'en'
   wrapper?.unmount()
   wrapper = null
 })
@@ -74,5 +82,34 @@ describe('EditPerson after save', () => {
     await mountAt('/person/new')
     await submit()
     expect(router.currentRoute.value.fullPath).toBe('/tree')
+  })
+})
+
+describe('EditPerson parent and server errors', () => {
+  const form = () => wrapper.findComponent(PersonFormStub)
+
+  it('edit mode loads the current parent (its kind) for the form', async () => {
+    treeStore.fetchPerson = vi.fn(async (id) => ({ id, name: 'Күнбөпе', parent_id: 96, kind: 'wife' }))
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { id, name: '18.Жанжігіт', kind: 'person' } }))
+    await mountAt('/person/103/edit')
+    expect(treeStore.fetchPersonResult).toHaveBeenCalledWith(96)
+    expect(form().props('initialParent')).toMatchObject({ id: 96, kind: 'person' })
+  })
+
+  it.each([
+    ['wife cannot have wives', 'Среди детей этой записи есть жёны, поэтому она не может быть женой'],
+    ['parent cannot be a wife', 'Выбранный родитель — жена; жену нельзя записать под женой'],
+    ['wife must have a parent', 'У жены должен быть родитель: выберите мужа'],
+    ['alt_name too long', 'Другое имя слишком длинное (до 255 символов)'],
+    ['invalid kind', 'Не удалось сохранить человека'],
+  ])('a 400 «%s» is shown in words', async (msg, text) => {
+    treeStore.updatePerson = vi.fn(async () => {
+      throw Object.assign(new Error('400'), { response: { status: 400, data: { error: msg } } })
+    })
+    locale = 'ru'
+    await mountAt('/person/6/edit')
+    await submit()
+    expect(form().props('error')).toBe(text)
+    expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
   })
 })

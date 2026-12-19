@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } from './fixtures/shejireTree'
 
-vi.mock('../api', () => ({ default: { get: vi.fn() } }))
+vi.mock('../api', () => ({ default: { get: vi.fn(), put: vi.fn() } }))
 import api from '../api'
 import { useTreeStore } from '../stores/tree'
 import { computeVisibleNodes } from '../utils/treeAccordion'
@@ -12,6 +12,7 @@ let store
 beforeEach(() => {
   setActivePinia(createPinia())
   api.get.mockReset()
+  api.put.mockReset()
   store = useTreeStore()
 })
 
@@ -217,5 +218,61 @@ describe('fetchNodeChildren with wives', () => {
     await load.catch(() => {})
     expect(store.persons).toEqual([])
     expect(store.loadedParentIds.size).toBe(0)
+  })
+})
+
+describe('saveChildOrder', () => {
+  // 18.Жанжігіт (96) with a direct son and two wives, no order set yet;
+  // another parent's children must stay as they are.
+  const family = () => [
+    { id: 95, name: 'Бөрте', parent_id: null, has_children: true },
+    { id: 96, name: '18.Жанжігіт', parent_id: 95, has_children: true },
+    { id: 103, name: 'Күнбөпе', parent_id: 96, kind: 'wife', has_children: true },
+    { id: 107, name: 'Жүзбике', parent_id: 96, kind: 'wife', has_children: true },
+    { id: 130, name: 'Ұлы', parent_id: 96, has_children: false },
+    { id: 201, name: 'Байғазы', parent_id: 103, has_children: true },
+  ]
+  const kidsOf = (id) => buildChildrenByParentId(store.persons).get(id)
+
+  beforeEach(() => {
+    store.persons = family()
+    store.loadedParentIds = new Set([95, 96, 103])
+  })
+
+  it('PUTs the ids and the children follow the server order', async () => {
+    expect(kidsOf(96)).toEqual([107, 103, 130]) // by name before
+    api.put.mockResolvedValue({
+      data: [
+        { id: 103, name: 'Күнбөпе', parent_id: 96, kind: 'wife', has_children: true, sort_order: 1 },
+        { id: 130, name: 'Ұлы', parent_id: 96, has_children: false, sort_order: 2 },
+        { id: 107, name: 'Жүзбике', parent_id: 96, kind: 'wife', has_children: true, sort_order: 3 },
+      ],
+    })
+    await expect(store.saveChildOrder(96, [103, 130, 107])).resolves.toBe(true)
+    expect(api.put).toHaveBeenCalledWith('/persons/96/children/order', { ids: [103, 130, 107] })
+    expect(kidsOf(96)).toEqual([103, 130, 107])
+    expect(store.persons.find((p) => p.id === 107).sort_order).toBe(3)
+    // Nothing else is touched or duplicated.
+    expect(store.persons).toHaveLength(6)
+    expect(kidsOf(103)).toEqual([201])
+    expect(store.persons.find((p) => p.id === 103).has_children).toBe(true)
+  })
+
+  it('on failure resolves false and leaves the store as it was', async () => {
+    const before = store.persons
+    api.put.mockRejectedValue(Object.assign(new Error('403'), { response: { status: 403 } }))
+    await expect(store.saveChildOrder(96, [103, 130, 107])).resolves.toBe(false)
+    expect(store.persons).toBe(before)
+    expect(kidsOf(96)).toEqual([107, 103, 130])
+  })
+
+  it('an answer arriving after a reset (user change) is not written', async () => {
+    let release
+    api.put.mockImplementation(() => new Promise((r) => (release = r)))
+    const saving = store.saveChildOrder(96, [130, 103, 107])
+    store.reset()
+    release({ data: [{ id: 130, name: 'Ұлы', parent_id: 96, sort_order: 1 }] })
+    await saving
+    expect(store.persons).toEqual([])
   })
 })

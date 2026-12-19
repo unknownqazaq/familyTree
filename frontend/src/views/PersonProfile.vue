@@ -66,6 +66,11 @@
                 {{ t('profile.addChild') }}
               </router-link>
             </li>
+            <li v-if="orderGroups.length" role="none">
+              <button type="button" class="profile__menu-item" role="menuitem" @click="openOrder">
+                {{ t('profile.childOrder') }}
+              </button>
+            </li>
           </ul>
         </div>
       </div>
@@ -141,6 +146,8 @@
       </section>
     </div>
 
+    <ChildOrderPanel v-if="orderOpen" :parent="person" :groups="orderGroups" @close="onOrderClose" />
+
     <div class="profile__toast-region" role="status" aria-live="polite">
       <p v-if="toast" class="profile__toast">{{ toast }}</p>
     </div>
@@ -168,6 +175,7 @@ import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'
 import PersonChips from '../components/profile/PersonChips.vue'
+import ChildOrderPanel from '../components/profile/ChildOrderPanel.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
 const TOAST_MS = 2000
@@ -183,10 +191,11 @@ const { t } = useI18n()
 const pageState = ref('loading')
 const person = ref(null)
 /**
+ * all: every visible child in server order (wives and direct sons mixed);
  * items: children that are not wives (a husband's direct sons, or everyone);
  * groups: one per wife among the children, in server order, with her sons.
  */
-const kids = reactive({ state: 'loading', items: [], groups: [] })
+const kids = reactive({ state: 'loading', all: [], items: [], groups: [] })
 /** state 'none': no parent. A hidden parent is told by the line (showSiblings). */
 const sibs = reactive({ state: 'none', items: [] })
 /** 'loading' | 'root' | 'hidden' | 'error' */
@@ -203,11 +212,13 @@ async function load(id) {
   bumpAll()
   const mine = seq.page
   closeMenu(false)
+  orderOpen.value = false
   pageState.value = 'loading'
   person.value = null
   lineExpanded.value = false
   lineStatus.value = 'loading'
   kids.state = 'loading'
+  kids.all = []
   kids.items = []
   kids.groups = []
   sibs.state = 'none'
@@ -250,6 +261,7 @@ async function loadChildren(id) {
       wives.map((w) => (w.has_children === false ? [] : treeStore.getChildren(w.id))),
     )
     if (mine !== seq.children) return
+    kids.all = list
     kids.items = list.filter((c) => !isWife(c))
     kids.groups = wives.map((mother, i) => ({
       mother,
@@ -346,6 +358,43 @@ const childrenTitle = computed(() => {
 const badge = computed(() => visibilityBadge(person.value))
 const canEdit = computed(() => canEditPerson(person.value, authStore.user))
 const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
+
+// ─── «Порядок детей» ─────────────────────────────────────────────────────────
+/**
+ * The lists the order panel offers, each with ≥ 2 children (a single child
+ * has no order): the person's own children as one list (for a husband: his
+ * wives and direct sons together, so the request keeps the sons' order), then
+ * each wife's sons — for a wife the viewer may edit. Only what the profile
+ * loaded, i.e. what the viewer can see; the server leaves hidden ones alone.
+ */
+const orderGroups = computed(() => {
+  if (!canEdit.value || kids.state !== 'ready') return []
+  const user = authStore.user
+  const wives = kids.groups.filter((g) => canEditPerson(g.mother, user))
+  const lists = [
+    { title: kids.groups.length ? t('profile.childrenTitle') : null, parentId: person.value.id, children: kids.all },
+    ...wives.map((g) => ({
+      title: t('profile.childrenOfMother', { name: g.mother.name }),
+      parentId: g.mother.id,
+      children: g.items,
+    })),
+  ]
+  return lists.filter((g) => g.children.length >= 2)
+})
+const orderOpen = ref(false)
+
+function openOrder() {
+  closeMenu(false)
+  orderOpen.value = true
+}
+
+/** Back to «⋯»; after a save the children are reloaded in their new order. */
+async function onOrderClose({ saved } = {}) {
+  orderOpen.value = false
+  if (saved && person.value) loadChildren(person.value.id)
+  await nextTick()
+  moreBtn.value?.focus()
+}
 
 // ─── «⋯» menu ────────────────────────────────────────────────────────────────
 const menuId = `profile-menu-${useId()}`
@@ -556,7 +605,14 @@ onBeforeUnmount(() => {
 }
 .profile__menu-item {
   display: block;
+  width: 100%;
   padding: 8px 12px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
   border-radius: 6px;
   color: var(--text);
   font-size: 14px;
