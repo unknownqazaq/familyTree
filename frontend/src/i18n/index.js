@@ -93,6 +93,14 @@ export const messages = {
       addFirst: 'Add First Person',
       familyGraph: 'Family Graph',
       expandHint: 'Click a node to expand or collapse branches.',
+      generation: 'Generation {n}',
+      childrenCount: 'Children: {n}',
+      badge: {
+        pending: 'pending',
+        rejected: 'rejected',
+        private: 'private',
+      },
+      showAncestors: 'Show ancestors',
     },
     treeMap: {
       title: 'Family Mind Map',
@@ -337,6 +345,14 @@ export const messages = {
       addFirst: 'Добавить первого человека',
       familyGraph: 'Семейный граф',
       expandHint: 'Нажмите на узел, чтобы раскрыть или свернуть ветки.',
+      generation: '{n} колено',
+      childrenCount: 'Детей: {n}',
+      badge: {
+        pending: 'на проверке',
+        rejected: 'отклонено',
+        private: 'личное',
+      },
+      showAncestors: 'Показать предков',
     },
     treeMap: {
       title: 'Mind Map семьи',
@@ -581,6 +597,14 @@ export const messages = {
       addFirst: 'Бірінші адамды қосу',
       familyGraph: 'Отбасы графы',
       expandHint: 'Бұтақтарды ашу немесе жабу үшін түйінді басыңыз.',
+      generation: '{n}-буын',
+      childrenCount: 'Балалары: {n}',
+      badge: {
+        pending: 'тексерілуде',
+        rejected: 'қабылданбады',
+        private: 'жеке',
+      },
+      showAncestors: 'Ата-бабаларды көрсету',
     },
     treeMap: {
       title: 'Отбасы Mind Map',

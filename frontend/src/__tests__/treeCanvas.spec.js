@@ -1,0 +1,191 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { messages } from '../i18n/index.js'
+import TreeCanvas from '../components/tree/TreeCanvas.vue'
+import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
+import { computeVisibleNodes } from '../utils/treeAccordion.js'
+import { fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
+import { persons, loadedParentIds } from './fixtures/shejireTree.js'
+
+const personById = buildPersonById(persons)
+const childrenByParentId = buildChildrenByParentId(persons)
+const rootIds = buildRootIds(persons, personById)
+
+const layoutFor = (selectedId, collapseBeforeDepth = 0) =>
+  layoutAccordion(
+    computeVisibleNodes({ personById, childrenByParentId, rootIds, loadedParentIds, selectedId, collapseBeforeDepth }).nodes,
+  )
+
+const i18n = () => createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
+const INSETS = { top: 10, right: 20, bottom: 30, left: 40 }
+
+let wrapper
+const mountCanvas = (props) => {
+  wrapper = mount(TreeCanvas, {
+    props: { insets: INSETS, ...props },
+    global: { plugins: [i18n()] },
+    attachTo: document.body,
+  })
+  return wrapper
+}
+
+const pill = (w, id) => w.find(`[data-node-id="${id}"]`)
+const sceneTransform = (w) => w.find('.tree-canvas__scene').attributes('style')
+
+function stubViewportSize(w, width, height) {
+  const el = w.find('.tree-canvas').element
+  el.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  wrapper?.unmount()
+  wrapper = null
+})
+
+describe('TreeCanvas rendering', () => {
+  it('renders one pill per node, one path per edge and a generation label per column', () => {
+    const layout = layoutFor(4)
+    const w = mountCanvas({ layout, selectedId: 4 })
+    expect(w.findAll('button.pill')).toHaveLength(layout.nodes.length)
+    expect(w.findAll('svg path')).toHaveLength(layout.edges.length)
+    expect(w.findAll('.tree-canvas__generation').map((l) => l.text())).toEqual(
+      layout.columns.map((c) => `Generation ${c.depth + 1}`),
+    )
+  })
+
+  it('positions pills absolutely at left = x, top = y - h/2', () => {
+    const layout = layoutFor(4)
+    const n = layout.nodes.find((x) => x.id === 6)
+    const style = pill(mountCanvas({ layout, selectedId: 4 }), 6).attributes('style')
+    expect(style).toContain(`left: ${n.x}px`)
+    expect(style).toContain(`top: ${n.y - n.h / 2}px`)
+  })
+})
+
+describe('TreeCanvas clicks', () => {
+  it('emits select for a normal node', async () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    await pill(w, 6).trigger('click')
+    expect(w.emitted('select')).toEqual([[6]])
+    expect(w.emitted('expand-collapsed')).toBeUndefined()
+  })
+
+  it('emits expand-collapsed with collapsedIds for the collapsed node', async () => {
+    const w = mountCanvas({ layout: layoutFor(6, 2), selectedId: 6 })
+    await pill(w, 'collapsed').trigger('click')
+    expect(w.emitted('expand-collapsed')).toEqual([[[1, 2]]])
+    expect(w.emitted('select')).toBeUndefined()
+  })
+
+  it('ignores a click right after a drag, accepts it once the window passes', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    const vp = w.find('.tree-canvas')
+    vp.element.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 60, clientY: 40 }))
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    await nextTick()
+
+    await pill(w, 6).trigger('click')
+    expect(w.emitted('select')).toBeUndefined()
+
+    now.mockReturnValue(1_000_000 + 1000)
+    await pill(w, 6).trigger('click')
+    expect(w.emitted('select')).toEqual([[6]])
+  })
+})
+
+describe('TreeCanvas keyboard', () => {
+  const tabStops = (w) => w.findAll('button.pill').filter((b) => b.attributes('tabindex') === '0')
+
+  it('has exactly one tab stop, the selected node', () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    expect(tabStops(w)).toHaveLength(1)
+    expect(tabStops(w)[0].attributes('data-node-id')).toBe('4')
+  })
+
+  it('falls back to the first node as tab stop without a selection', () => {
+    const layout = layoutFor(null)
+    const w = mountCanvas({ layout, selectedId: null })
+    expect(tabStops(w)).toHaveLength(1)
+    expect(tabStops(w)[0].attributes('data-node-id')).toBe(String(layout.nodes[0].id))
+  })
+
+  it('ArrowRight moves focus to the first child, ArrowLeft back to the parent', async () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    await pill(w, 4).trigger('keydown', { key: 'ArrowRight' })
+    await nextTick()
+    expect(tabStops(w).map((b) => b.attributes('data-node-id'))).toEqual(['6'])
+    expect(document.activeElement).toBe(pill(w, 6).element)
+
+    await pill(w, 6).trigger('keydown', { key: 'ArrowLeft' })
+    await nextTick()
+    await pill(w, 4).trigger('keydown', { key: 'ArrowLeft' })
+    await nextTick()
+    expect(tabStops(w).map((b) => b.attributes('data-node-id'))).toEqual(['2'])
+    expect(document.activeElement).toBe(pill(w, 2).element)
+  })
+
+  it('keeps focus when there is nowhere to go', async () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    await pill(w, 1).trigger('keydown', { key: 'ArrowLeft' })
+    await nextTick()
+    expect(tabStops(w).map((b) => b.attributes('data-node-id'))).toEqual(['4'])
+  })
+
+  it('resets the tab stop to the new selection', async () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    await w.setProps({ layout: layoutFor(6), selectedId: 6 })
+    expect(tabStops(w).map((b) => b.attributes('data-node-id'))).toEqual(['6'])
+  })
+})
+
+describe('TreeCanvas fit', () => {
+  it('fits the focus box anchored at the selected node into the viewport', () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    w.vm.fit()
+    return nextTick().then(() => {
+      const sel = layout.nodes.find((n) => n.id === 6)
+      const exp = fitToBox(focusBox(layout, 6), { width: 800, height: 600 }, INSETS, undefined, {
+        x: sel.x + sel.w / 2,
+        y: sel.y,
+      })
+      expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
+      expect(w.find('.tree-canvas__scene').classes()).toContain('tree-canvas__scene--animate')
+    })
+  })
+
+  it('is a no-op when the viewport has no size', async () => {
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
+    stubViewportSize(w, 0, 0)
+    w.vm.fit()
+    await nextTick()
+    expect(sceneTransform(w)).toContain('translate(0px, 0px) scale(1)')
+  })
+
+  it('refits after the layout changes', async () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    stubViewportSize(w, 800, 600)
+    const layout = layoutFor(6)
+    await w.setProps({ layout, selectedId: 6 })
+    await flushPromises()
+    const exp = fitToBox(focusBox(layout, 6), { width: 800, height: 600 }, INSETS)
+    expect(sceneTransform(w)).toContain(`scale(${exp.scale})`)
+  })
+
+  it('stops the fit animation when the user starts dragging', async () => {
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    w.vm.fit()
+    await nextTick()
+    w.find('.tree-canvas').element.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 5, clientY: 5, bubbles: true }))
+    await nextTick()
+    expect(w.find('.tree-canvas__scene').classes()).not.toContain('tree-canvas__scene--animate')
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+  })
+})
