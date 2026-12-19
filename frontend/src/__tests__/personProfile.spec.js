@@ -8,10 +8,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-vi.mock('../api', () => ({ default: { get: vi.fn() } }))
+vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 import api from '../api'
 import i18n from '../i18n'
 import { useAuthStore } from '../stores/auth'
+import { safeRemoveItem } from '../utils/storage'
 import PersonProfile from '../views/PersonProfile.vue'
 
 const Blank = { template: '<div />' }
@@ -93,12 +94,17 @@ const moreBtn = () => wrapper.find('button[aria-haspopup="menu"]')
 const urlCalls = (url) => api.get.mock.calls.filter(([u]) => u === url).length
 
 beforeEach(() => {
+  safeRemoveItem('access_token')
+  safeRemoveItem('refresh_token')
   setActivePinia(createPinia())
   i18n.global.locale.value = 'ru'
   db = new Map()
   children = new Map()
   overrides = new Map()
   api.get.mockReset()
+  api.post.mockReset()
+  api.post.mockResolvedValue({ data: { access_token: 'a', refresh_token: 'r' } })
+  overrides.set('/auth/me', async () => ({ data: { id: 1, role: 'user' } }))
   mockApi()
   seed(CHAIN)
 })
@@ -143,7 +149,10 @@ describe('PersonProfile header and line', () => {
 
   it('hidden ancestor', async () => {
     db.delete(89) // parent of 125 → 404
+    // The backend still answers 200 with the visible children of a hidden parent.
+    children.set(89, [P(201, 'A', 89), { ...CHAIN[4] }])
     await mountAt('/person/125')
+    expect(urlCalls('/persons/89/children')).toBe(1)
     expect(wrapper.text()).not.toContain('колено')
     expect(wrapper.find('.lineage').text()).toContain('Выше — скрытые записи')
     expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
@@ -314,11 +323,111 @@ describe('PersonProfile navigation and states', () => {
     expect(lineNames()).toHaveLength(5)
   })
 
+  it('siblings wait for the line: none while it loads, none once the parent turns out hidden', async () => {
+    db.delete(89)
+    children.set(89, [P(201, 'A', 89), { ...CHAIN[4] }])
+    const slowParent = deferred()
+    overrides.set('/persons/89', () => slowParent.promise)
+    await mountAt('/person/125')
+    // Siblings are loaded, the line is not yet.
+    expect(urlCalls('/persons/89/children')).toBe(1)
+    expect(section('siblings').exists()).toBe(false)
+    slowParent.reject(notFound())
+    await flushPromises()
+    expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
+    expect(section('siblings').exists()).toBe(false)
+  })
+
+  it('siblings appear once a visible parent has loaded', async () => {
+    children.set(89, [P(201, 'A', 89), { ...CHAIN[4] }])
+    const slowParent = deferred()
+    overrides.set('/persons/89', () => slowParent.promise)
+    await mountAt('/person/125')
+    expect(section('siblings').exists()).toBe(false)
+    slowParent.resolve({ data: { ...db.get(89) } })
+    await flushPromises()
+    expect(chipNames('siblings')).toEqual(['A'])
+  })
+
+  it('a siblings request failing with 404 is an error with retry, not a silent gap', async () => {
+    let fail = true
+    overrides.set('/persons/89/children', async () => {
+      if (fail) throw notFound()
+      return { data: [P(201, 'A', 89)] }
+    })
+    await mountAt('/person/125')
+    expect(section('siblings').text()).toContain('Не удалось загрузить список')
+    fail = false
+    await section('siblings').find('button').trigger('click')
+    await flushPromises()
+    expect(chipNames('siblings')).toEqual(['A'])
+  })
+
+  it('ids that are not plain safe positive integers are «not found» without a request', async () => {
+    seed([P(1000, 'Мың', null)])
+    for (const raw of ['1e3', '99999999999999999999', '0x10']) {
+      api.get.mockClear()
+      await mountAt(`/person/${raw}`)
+      expect(wrapper.text(), raw).toContain('Человек не найден или скрыт')
+      expect(api.get, raw).not.toHaveBeenCalled()
+      wrapper.unmount()
+      wrapper = null
+    }
+  })
+
   it('not found', async () => {
     await mountAt('/person/999')
     expect(wrapper.text()).toContain('Человек не найден или скрыт')
     const link = wrapper.find('a[href="/tree"]')
     expect(link.text()).toBe('К дереву')
     expect(wrapper.find('h1').exists()).toBe(false)
+  })
+})
+
+describe('PersonProfile across a user change', () => {
+  it('after logout a private ancestor loaded for the user is requested again (not shown from the store)', async () => {
+    const auth = useAuthStore()
+    await auth.login('u@x.kz', 'pw')
+    await mountAt('/person/125')
+    expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
+    const before = urlCalls('/persons/89')
+    wrapper.unmount()
+    wrapper = null
+
+    auth.logout()
+    db.delete(89) // Абақ is private: hidden from the anonymous visitor
+    await mountAt('/person/125')
+    expect(urlCalls('/persons/89')).toBe(before + 1)
+    expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
+    expect(wrapper.find('.lineage').text()).toContain('Выше — скрытые записи')
+    expect(wrapper.text()).not.toContain('Абақ')
+  })
+
+  it('after login a hidden (404) ancestor is requested again', async () => {
+    db.delete(89)
+    await mountAt('/person/125')
+    expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
+    const before = urlCalls('/persons/89')
+    wrapper.unmount()
+    wrapper = null
+
+    seed([CHAIN[3]])
+    await useAuthStore().login('u@x.kz', 'pw')
+    await mountAt('/person/125')
+    expect(urlCalls('/persons/89')).toBe(before + 1)
+    expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
+  })
+
+  it('a logout while the profile is open reloads it for the anonymous visitor', async () => {
+    const auth = useAuthStore()
+    await auth.login('u@x.kz', 'pw')
+    await mountAt('/person/125')
+    expect(lineNames()).toHaveLength(5)
+    db.delete(89)
+    auth.logout()
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('ЕСЕНТАЙ')
+    expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
+    expect(wrapper.text()).not.toContain('Абақ')
   })
 })

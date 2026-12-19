@@ -147,6 +147,7 @@ import { buildPersonById } from '../utils/treeUtils'
 import { buildLineage, collapseLineage } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { shareLink } from '../utils/share'
+import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'
 import PersonChips from '../components/profile/PersonChips.vue'
 
@@ -164,7 +165,7 @@ const { t } = useI18n()
 const pageState = ref('loading')
 const person = ref(null)
 const kids = reactive({ state: 'loading', items: [] })
-/** state 'none': no parent, or the parent is hidden. */
+/** state 'none': no parent. A hidden parent is told by the line (showSiblings). */
 const sibs = reactive({ state: 'none', items: [] })
 /** 'loading' | 'root' | 'hidden' | 'error' */
 const lineStatus = ref('loading')
@@ -174,12 +175,6 @@ const lineExpanded = ref(false)
 const seq = { page: 0, children: 0, siblings: 0, line: 0 }
 function bumpAll() {
   for (const k of Object.keys(seq)) seq[k]++
-}
-
-/** Route param → positive integer id, or NaN. */
-function parseId(raw) {
-  const id = Number(raw)
-  return Number.isInteger(id) && id > 0 ? id : NaN
 }
 
 async function load(id) {
@@ -194,7 +189,7 @@ async function load(id) {
   kids.items = []
   sibs.state = 'none'
   sibs.items = []
-  if (Number.isNaN(id)) {
+  if (id == null || Number.isNaN(id)) {
     pageState.value = 'notFound'
     return
   }
@@ -242,10 +237,11 @@ async function loadSiblings(p) {
     if (mine !== seq.siblings) return
     sibs.items = (Array.isArray(data) ? data : []).filter((c) => c.id !== p.id)
     sibs.state = 'ready'
-  } catch (e) {
+  } catch {
     if (mine !== seq.siblings) return
-    // A hidden or deleted parent: no section (spec).
-    sibs.state = e?.response?.status === 404 ? 'none' : 'error'
+    // The children endpoint answers 200 even for a hidden parent, so any
+    // failure is a real one. A hidden parent is told by the line (showSiblings).
+    sibs.state = 'error'
   }
 }
 
@@ -280,8 +276,17 @@ const clan = computed(() => {
 })
 /** The parent is hidden when the line is cut right above the person. */
 const parentHidden = computed(() => lineStatus.value === 'hidden' && line.value.length === 1)
+/**
+ * Only once the line has settled: until then a hidden parent can't be told
+ * apart (its children request succeeds with the visible ones), and siblings
+ * shown under it would vanish a moment later.
+ */
 const showSiblings = computed(
-  () => sibs.state !== 'none' && !parentHidden.value && !(sibs.state === 'ready' && sibs.items.length === 0),
+  () =>
+    lineStatus.value !== 'loading' &&
+    sibs.state !== 'none' &&
+    !parentHidden.value &&
+    !(sibs.state === 'ready' && sibs.items.length === 0),
 )
 
 const badge = computed(() => visibilityBadge(person.value))
@@ -368,6 +373,15 @@ watch(
     if (route.name === ROUTE_NAME) load(parseId(raw))
   },
   { immediate: true },
+)
+
+// The signed-in user changed (tree store reset): what this page shows was
+// loaded for the previous one, so load it again.
+watch(
+  () => treeStore.epoch,
+  () => {
+    if (route.name === ROUTE_NAME) load(parseId(route.params.id))
+  },
 )
 
 onMounted(() => {

@@ -193,16 +193,18 @@ async function compute(a, b) {
   relation.value = null
   const statuses = await Promise.all([chainStatus(a), chainStatus(b)])
   if (mine !== computeSeq) return
-  if (statuses.includes('error')) {
-    phase.value = 'error'
-    return
-  }
   const byId = buildPersonById(treeStore.persons)
   const lineA = buildLineage(a, byId)
   const lineB = buildLineage(b, byId)
-  // The person themself is hidden or deleted: the field says so, no result.
-  if (!lineA.length || !lineB.length) {
+  // The person themself is hidden or deleted (404): the field says so, no
+  // result. This goes before 'error': a retry could never succeed for them.
+  const gone = (status, line) => status === 'hidden' && !line.length
+  if (gone(statuses[0], lineA) || gone(statuses[1], lineB)) {
     phase.value = 'missing'
+    return
+  }
+  if (statuses.includes('error') || !lineA.length || !lineB.length) {
+    phase.value = 'error'
     return
   }
   relation.value = computeRelation(lineA, lineB)
@@ -255,7 +257,8 @@ const summary = computed(() => {
     downB: t('plural.generations', r.downB),
   }
   if (!showGen.value) return t('relation.summaryNoGen', params)
-  return t('relation.summary', { ...params, gen: t('tree.generation', { n: r.lcaGen }) })
+  // Its own key: mid-sentence, English needs «generation 8», not the label «Generation 8».
+  return t('relation.summary', { ...params, gen: t('relation.summaryGen', { n: r.lcaGen }) })
 })
 
 // ─── Share ───────────────────────────────────────────────────────────────────
@@ -287,6 +290,21 @@ async function onShare() {
 }
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
+// The signed-in user changed (tree store reset): names and lines were loaded
+// for the previous one. Forget them and resolve the query again.
+watch(
+  () => treeStore.epoch,
+  () => {
+    if (route.name !== ROUTE_NAME) return
+    known.clear()
+    const a = queryId(route.query.a)
+    const b = queryId(route.query.b)
+    for (const [key, id] of [['a', a], ['b', b]]) if (id != null) resolveSlot(key, id)
+    if (a != null && b != null) compute(a, b)
+    else clearResult()
+  },
+)
+
 // The query is the state; ignore query changes while the page is leaving.
 watch(
   () => [queryId(route.query.a), queryId(route.query.b)],

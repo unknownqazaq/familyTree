@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import api from '../api'
+import { useAuthStore } from './auth'
 import { buildPersonById } from '../utils/treeUtils'
 import { buildPathIds } from '../utils/treeAccordion'
 
@@ -15,21 +16,33 @@ export const useTreeStore = defineStore('tree', () => {
   const loadingNodeIds = ref(new Set())
 
   /**
+   * Bumped by reset(). Every async loader notes it before its request and
+   * drops its answer when it changed meanwhile, so a load started for the
+   * previous user never writes into the store afterwards. Pages watch it to
+   * reload what they show.
+   */
+  const epoch = ref(0)
+  const stale = (mine) => mine !== epoch.value
+
+  /**
    * Load only root nodes (parent_id = null).
    * Children are fetched lazily on expand via fetchNodeChildren().
    */
   async function fetchRoots() {
+    const mine = epoch.value
     loading.value = true
     error.value = null
     try {
       const { data } = await api.get('/tree/roots')
+      if (stale(mine)) return
       persons.value = Array.isArray(data) ? data : []
       // Reset loaded state so children are fetched lazily on expand
       loadedParentIds.value = new Set()
     } catch (e) {
+      if (stale(mine)) return
       error.value = e.response?.data?.error || 'Failed to load tree'
     } finally {
-      loading.value = false
+      if (!stale(mine)) loading.value = false
     }
   }
 
@@ -80,10 +93,12 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   async function fetchFullTree() {
+    const mine = epoch.value
     loading.value = true
     error.value = null
     try {
       const { data } = await api.get('/tree')
+      if (stale(mine)) return
       persons.value = Array.isArray(data) ? data : []
       // Mark all persons with children as "loaded" so lazy-fetch isn't triggered
       const parentIds = new Set()
@@ -92,9 +107,10 @@ export const useTreeStore = defineStore('tree', () => {
       })
       loadedParentIds.value = parentIds
     } catch (e) {
+      if (stale(mine)) return
       error.value = e.response?.data?.error || 'Failed to load tree'
     } finally {
-      loading.value = false
+      if (!stale(mine)) loading.value = false
     }
   }
 
@@ -104,11 +120,13 @@ export const useTreeStore = defineStore('tree', () => {
    */
   async function fetchNodeChildren(parentId) {
     if (loadedParentIds.value.has(parentId)) return
+    const mine = epoch.value
     const next = new Set(loadingNodeIds.value)
     next.add(parentId)
     loadingNodeIds.value = next
     try {
       const { data } = await api.get(`/persons/${parentId}/children`)
+      if (stale(mine)) return
       const children = Array.isArray(data) ? data : []
       if (children.length > 0) {
         const existingIds = new Set(persons.value.map((p) => p.id))
@@ -119,6 +137,7 @@ export const useTreeStore = defineStore('tree', () => {
       }
       loadedParentIds.value = new Set([...loadedParentIds.value, parentId])
     } finally {
+      // After a reset the set is a new one without parentId.
       const rm = new Set(loadingNodeIds.value)
       rm.delete(parentId)
       loadingNodeIds.value = rm
@@ -130,16 +149,17 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   async function fetchPerson(id) {
+    const mine = epoch.value
     loading.value = true
     error.value = null
     try {
       const { data } = await api.get(`/persons/${id}`)
       return data
     } catch (e) {
-      error.value = e.response?.data?.error || 'Failed to load person'
+      if (!stale(mine)) error.value = e.response?.data?.error || 'Failed to load person'
       return null
     } finally {
-      loading.value = false
+      if (!stale(mine)) loading.value = false
     }
   }
 
@@ -172,6 +192,7 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   // Ids whose fetch failed while walking up a chain: 'hidden' (404) or 'error'.
+  // Per user: reset() clears it.
   const chainEndStatus = new Map()
 
   /** Walk parent_id through the store: 'root', or how the chain was cut. */
@@ -209,6 +230,7 @@ export const useTreeStore = defineStore('tree', () => {
    * or an ancestor known to be hidden. Fetched records are added to the store.
    */
   async function fetchChainFrom(startId, personId) {
+    const mine = epoch.value
     const existingIds = new Set(persons.value.map((p) => p.id))
     const toAdd = []
     let currentId = startId
@@ -217,6 +239,7 @@ export const useTreeStore = defineStore('tree', () => {
       if (currentId !== personId && chainEndStatus.get(currentId) === 'hidden') break
       try {
         const { data } = await api.get(`/persons/${currentId}`)
+        if (stale(mine)) return
         if (!data) {
           chainEndStatus.set(currentId, 'error')
           break
@@ -226,6 +249,7 @@ export const useTreeStore = defineStore('tree', () => {
         existingIds.add(data.id)
         currentId = data.parent_id
       } catch (e) {
+        if (stale(mine)) return
         chainEndStatus.set(currentId, e?.response?.status === 404 ? 'hidden' : 'error')
         break
       }
@@ -249,8 +273,9 @@ export const useTreeStore = defineStore('tree', () => {
    * Whatever was loaded is kept in every case.
    */
   async function loadAncestorChain(personId) {
+    const mine = epoch.value
     const attempted = new Set()
-    for (;;) {
+    while (!stale(mine)) {
       const missing = firstMissingId(personId)
       if (missing == null || attempted.has(missing)) break
       if (missing !== personId && chainEndStatus.get(missing) === 'hidden') break
@@ -266,10 +291,13 @@ export const useTreeStore = defineStore('tree', () => {
    * A failing children request doesn't affect the others.
    */
   async function loadFocus(personId) {
+    const mine = epoch.value
     await loadAncestorChain(personId)
+    if (stale(mine)) return null
     if (!persons.value.some((p) => p.id === personId)) return null
     const pathIds = buildPathIds(personId, buildPersonById(persons.value))
     await Promise.allSettled(pathIds.map((id) => fetchNodeChildren(id)))
+    if (stale(mine)) return null
     return persons.value.find((p) => p.id === personId) ?? null
   }
 
@@ -298,6 +326,32 @@ export const useTreeStore = defineStore('tree', () => {
     return data
   }
 
+  /**
+   * Forget everything loaded so far. What a user may see depends on who is
+   * signed in, so this runs on every login/logout (below): records, the
+   * hidden/error markers of cut chains, search results, the loaded and
+   * loading children sets. Loads in flight are dropped (epoch), as is a
+   * pending search (searchSeq).
+   */
+  function reset() {
+    epoch.value++
+    searchSeq++
+    persons.value = []
+    searchResults.value = []
+    loadedParentIds.value = new Set()
+    loadingNodeIds.value = new Set()
+    chainEndStatus.clear()
+    loading.value = false
+    error.value = null
+  }
+
+  // The access token is set by login and cleared by every logout (the menu,
+  // account deletion, a failed /auth/me, a failed token refresh). A refresh
+  // keeps the same user and does not touch it. 'sync': nothing may read the
+  // old user's records between the change and the reset.
+  const auth = useAuthStore()
+  watch(() => auth.token, reset, { flush: 'sync' })
+
   return {
     persons,
     searchResults,
@@ -305,6 +359,8 @@ export const useTreeStore = defineStore('tree', () => {
     error,
     loadingNodeIds,
     loadedParentIds,
+    epoch,
+    reset,
     fetchRoots,
     fetchFullTree,
     fetchPerson,

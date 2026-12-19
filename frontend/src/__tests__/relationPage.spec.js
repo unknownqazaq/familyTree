@@ -15,6 +15,8 @@ import i18n from '../i18n'
 import { routes } from '../router'
 import RelationPage from '../views/RelationPage.vue'
 import SearchBar from '../components/SearchBar.vue'
+import { useAuthStore } from '../stores/auth'
+import { safeRemoveItem } from '../utils/storage'
 
 const Blank = { template: '<div />' }
 const P = (id, name, parent_id) => ({
@@ -101,6 +103,7 @@ const bodyRows = () => wrapper.findAll('.relation-table tbody tr.relation-table_
 const urls = () => api.get.mock.calls.map(([u]) => u)
 
 beforeEach(() => {
+  safeRemoveItem('access_token')
   setActivePinia(createPinia())
   i18n.global.locale.value = 'ru'
   db = new Map()
@@ -316,6 +319,35 @@ describe('RelationPage actions', () => {
     expect(wrapper.find('.relation__toast').text()).toBe('Ссылка скопирована')
   })
 
+  it('a missing person wins over a failed line: no «Retry» that can never succeed', async () => {
+    overrides.set('/persons/92', () => {
+      throw networkError()
+    })
+    await mountAt('/relation?a=999999&b=610')
+    expect(wrapper.findAll('.relation__field')[0].text()).toContain('Человек не найден или скрыт')
+    expect(wrapper.find('.relation__error').exists()).toBe(false)
+    expect(wrapper.find('.relation__result').exists()).toBe(false)
+    // Both ways round.
+    wrapper.unmount()
+    await mountAt('/relation?a=610&b=999999')
+    expect(wrapper.find('.relation__error').exists()).toBe(false)
+    expect(wrapper.find('.relation__result').exists()).toBe(false)
+  })
+
+  it('the person themself failing (not 404) is still an error with retry', async () => {
+    let failing = true
+    overrides.set('/persons/1012', () => {
+      if (failing) throw networkError()
+      return { data: { ...db.get(1012) } }
+    })
+    await mountAt('/relation?a=1012&b=610')
+    expect(wrapper.find('.relation__error').exists()).toBe(true)
+    failing = false
+    await wrapper.find('.relation__error button').trigger('click')
+    await flushPromises()
+    expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+  })
+
   it('a newer query wins over a slower earlier one', async () => {
     const release = holdUrl('/persons/92')
     await mountAt('/relation?a=1012&b=610')
@@ -327,6 +359,53 @@ describe('RelationPage actions', () => {
     await flushPromises()
     expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
     expect(headline().exists()).toBe(false)
+  })
+})
+
+describe('RelationPage generation column header', () => {
+  it('is short on screen and complete for screen readers', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    const th = wrapper.find('.relation-table thead th')
+    expect(th.find('[aria-hidden="true"]').text()).toBe('№')
+    expect(th.find('.sr-only').text()).toBe('Колено')
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+    expect(th.find('[aria-hidden="true"]').text()).toBe('#')
+    expect(th.find('.sr-only').text()).toBe('Generation')
+  })
+})
+
+describe('RelationPage summary wording', () => {
+  it('English: lowercase «generation N» mid-sentence', async () => {
+    i18n.global.locale.value = 'en'
+    await mountAt('/relation?a=1012&b=610')
+    const summary = wrapper.find('.relation__summary').text()
+    expect(summary).toContain('The common ancestor is Байғазы, generation 8.')
+    expect(summary).not.toContain('Generation')
+  })
+
+  it('Kazakh keeps «8-буын»', async () => {
+    i18n.global.locale.value = 'kk'
+    await mountAt('/relation?a=1012&b=610')
+    expect(wrapper.find('.relation__summary').text()).toContain('Байғазы, 8-буын.')
+  })
+})
+
+describe('RelationPage after a user change', () => {
+  it('a logout while open recomputes without the records loaded for the user', async () => {
+    const auth = useAuthStore()
+    auth.token = 'token'
+    await mountAt('/relation?a=1012&b=610')
+    expect(headline().exists()).toBe(true)
+    db.delete(1012) // private: hidden from the anonymous visitor
+    const before = urls().filter((u) => u === '/persons/1012').length
+    auth.logout()
+    await flushPromises()
+    expect(urls().filter((u) => u === '/persons/1012').length).toBeGreaterThan(before)
+    expect(wrapper.findAll('.relation__field')[0].text()).toContain('Человек не найден или скрыт')
+    expect(inputs()[0].element.value).toBe('')
+    expect(wrapper.find('.relation__result').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Сақаба(Шаңия)')
   })
 })
 

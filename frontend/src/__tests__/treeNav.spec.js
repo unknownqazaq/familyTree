@@ -34,4 +34,11 @@ describe('parseId', () => {
       expect(parseId(raw), String(raw)).toBeNaN()
     }
   })
+
+  it('is NaN beyond the safe integer range (the API could never find it)', () => {
+    expect(parseId(String(Number.MAX_SAFE_INTEGER))).toBe(Number.MAX_SAFE_INTEGER)
+    for (const raw of ['9007199254740992', '99999999999999999999', 2 ** 53, Infinity]) {
+      expect(parseId(raw), String(raw)).toBeNaN()
+    }
+  })
 })

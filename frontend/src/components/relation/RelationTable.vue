@@ -8,7 +8,11 @@
     </colgroup>
     <thead>
       <tr>
-        <th scope="col" class="relation-table__gen">{{ t('relation.colGen') }}</th>
+        <th scope="col" class="relation-table__gen relation-table__gen-head" :title="t('relation.colGen')">
+          <!-- The column is too narrow for the word (esp. uppercase): a sign on screen, the word for screen readers. -->
+          <span aria-hidden="true">{{ t('relation.colGenShort') }}</span>
+          <span class="sr-only">{{ t('relation.colGen') }}</span>
+        </th>
         <template v-if="single">
           <th scope="col">{{ t('relation.colLine', { name: descendantName }) }}</th>
         </template>
@@ -136,6 +140,10 @@ thead th {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A one-character sign: never cut to an ellipsis. */
+thead th.relation-table__gen-head {
+  text-overflow: clip;
 }
 
 .relation-table__gen {

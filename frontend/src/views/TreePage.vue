@@ -120,6 +120,8 @@ const childrenFailed = ref(false)
 /** /tree/roots failed. */
 const rootsFailed = ref(false)
 let focusSeq = 0
+/** Bumped by every store reset; a mount/reload begun before the latest one stops. */
+let resetSeq = 0
 let alive = true
 
 /**
@@ -179,6 +181,27 @@ async function loadRoots() {
 /** «Retry»: reload what failed. Calls the loaders directly (same route = router no-op). */
 async function retry() {
   if (rootsFailed.value && !(await loadRoots())) return
+  if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
+}
+
+/**
+ * The tree store was reset (the signed-in user changed): everything shown
+ * was loaded for the previous user. Drop the selection and load the roots
+ * and the route's person again, as on mount.
+ */
+async function reloadAfterReset() {
+  const mine = ++resetSeq
+  focusSeq++ // a selection still loading for the previous user is dropped
+  confirmOpen.value = false
+  ready.value = false
+  person.value = null
+  notFound.value = false
+  focusLoading.value = false
+  childrenFailed.value = false
+  rootsFailed.value = false
+  showAllAncestors.value = false
+  if (!(await loadRoots()) || mine !== resetSeq) return
+  ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
 }
 
@@ -369,11 +392,15 @@ watch(
   },
 )
 
+watch(() => treeStore.epoch, reloadAfterReset)
+
 onMounted(async () => {
   phoneQuery?.addEventListener?.('change', onPhoneQueryChange)
   window.addEventListener('resize', onResize)
 
-  if (!(await loadRoots())) return
+  const mine = resetSeq
+  // A reset during this load starts its own (reloadAfterReset).
+  if (!(await loadRoots()) || mine !== resetSeq) return
   ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
 })
