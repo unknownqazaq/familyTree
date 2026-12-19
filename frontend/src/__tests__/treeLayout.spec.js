@@ -12,6 +12,7 @@ import {
   nextFocusId,
 } from '../utils/treeLayout.js'
 import { persons, loadedParentIds, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
+import * as wives from './fixtures/wivesTree.js'
 
 const personById = buildPersonById(persons)
 const childrenByParentId = buildChildrenByParentId(persons)
@@ -284,5 +285,72 @@ describe('nextFocusId', () => {
   it('returns null for unknown ids and keys', () => {
     expect(nextFocusId('ArrowDown', 999, placed)).toBeNull()
     expect(nextFocusId('Enter', 6, placed)).toBeNull()
+  })
+})
+
+describe('layoutAccordion — branch-mother labels', () => {
+  const W = { personById: buildPersonById(wives.persons), childrenByParentId: buildChildrenByParentId(wives.persons) }
+  const nodesW = (selectedId) =>
+    computeVisibleNodes({ ...W, rootIds: [95], loadedParentIds: wives.loadedParentIds, selectedId }).nodes
+  const layout = layoutAccordion(nodesW(201))
+  const top = (n) => n.y - n.h / 2
+
+  it('a label takes motherH vertically, its sons stand right under it', () => {
+    expect(LAYOUT.motherH).toBe(22)
+    const label = find(layout, 103)
+    expect(label.h).toBe(LAYOUT.motherH)
+    expect(top(find(layout, 201)) - top(label)).toBe(LAYOUT.motherH)
+    expect(find(layout, 202).y - find(layout, 201).y).toBe(LAYOUT.rowStep)
+    // the next group's label follows the previous group's last son by one row step
+    expect(top(find(layout, 107)) - top(find(layout, 203))).toBe(LAYOUT.rowStep)
+    expect(top(find(layout, 204)) - top(find(layout, 107))).toBe(LAYOUT.motherH)
+  })
+
+  it('labels and sons share the column after the husband; no column for wives', () => {
+    expect(layout.columns.map((c) => c.depth)).toEqual([0, 1, 2])
+    const col = layout.columns.find((c) => c.depth === 2)
+    expect(find(layout, 103).x).toBe(col.x)
+    expect(find(layout, 201).x).toBe(col.x)
+  })
+
+  it('centres the whole group (labels included) on the husband', () => {
+    const group = layout.nodes.filter((n) => n.parentId === 96)
+    const y0 = Math.min(...group.map(top))
+    const y1 = Math.max(...group.map((n) => n.y + n.h / 2))
+    expect((y0 + y1) / 2).toBeCloseTo(find(layout, 96).y, 6)
+  })
+
+  it('draws edges from the husband to the sons, none to the labels', () => {
+    expect(layout.edges.some((e) => wives.WIFE_IDS.includes(e.to))).toBe(false)
+    for (const id of wives.SON_IDS) expect(layout.edges.some((e) => e.from === 96 && e.to === id)).toBe(true)
+  })
+
+  it('sizes a label by its text', () => {
+    const measureText = (text) => text.length * 10
+    const l = layoutAccordion(nodesW(201), { measureText, motherText: (name) => `${name} — мать ветки` })
+    const kunbope = find(l, 103)
+    expect(kunbope.w).toBeGreaterThanOrEqual('Күнбөпе — мать ветки'.length * 10)
+    expect(find(l, 110).w).toBeLessThan(kunbope.w) // Бейбіт is shorter
+  })
+
+  it('a label without sons takes two rows («no sons yet»)', () => {
+    const nodes = [
+      { id: 1, label: 'Әке', depth: 0, parentId: null, kind: 'selected', childCount: 1, hasChildren: true, person: null },
+      { id: 2, label: 'Әйел', depth: 1, parentId: 1, kind: 'mother', childCount: 0, hasChildren: false, person: null, empty: true },
+      { id: 3, label: 'Ұлы', depth: 1, parentId: 1, kind: 'leaf', childCount: null, hasChildren: false, person: null },
+    ]
+    const l = layoutAccordion(nodes, { measureText: (t) => t.length * 10, motherText: (n) => n, noSonsText: () => 'x'.repeat(15) })
+    expect(find(l, 2).h).toBe(2 * LAYOUT.motherH)
+    expect(find(l, 2).w).toBeGreaterThanOrEqual(150)
+    expect(top(find(l, 3)) - top(find(l, 2))).toBe(2 * LAYOUT.motherH)
+  })
+
+  it('arrow keys skip the labels', () => {
+    const placed = layout.nodes
+    expect(nextFocusId('ArrowDown', 203, placed)).toBe(204)
+    expect(nextFocusId('ArrowUp', 204, placed)).toBe(203)
+    expect(nextFocusId('ArrowUp', 201, placed)).toBeNull()
+    expect(nextFocusId('ArrowRight', 96, placed)).toBe(201)
+    expect(nextFocusId('ArrowLeft', 204, placed)).toBe(96)
   })
 })

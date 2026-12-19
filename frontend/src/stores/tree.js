@@ -4,6 +4,7 @@ import api from '../api'
 import { useAuthStore } from './auth'
 import { buildPersonById } from '../utils/treeUtils'
 import { buildPathIds } from '../utils/treeAccordion'
+import { isWife } from '../utils/lineage'
 
 export const useTreeStore = defineStore('tree', () => {
   const persons = ref([])
@@ -114,16 +115,34 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
+  /** parentId → the children load in flight, so concurrent callers share one request. */
+  const inflightChildren = new Map()
+
   /**
    * Lazy-load children for a specific node.
    * Merges new children into the persons array and marks the parent as loaded.
+   * A wife among them (branch mother) has her own children loaded too, since
+   * her sons are shown in her husband's column. One load per node: a loaded
+   * node is skipped and a load in flight is shared. Rejects if any of these
+   * requests failed (what loaded is kept).
    */
-  async function fetchNodeChildren(parentId) {
-    if (loadedParentIds.value.has(parentId)) return
+  function fetchNodeChildren(parentId) {
+    if (loadedParentIds.value.has(parentId)) return Promise.resolve()
+    const running = inflightChildren.get(parentId)
+    if (running) return running
+    const load = loadNodeChildren(parentId).finally(() => {
+      if (inflightChildren.get(parentId) === load) inflightChildren.delete(parentId)
+    })
+    inflightChildren.set(parentId, load)
+    return load
+  }
+
+  async function loadNodeChildren(parentId) {
     const mine = epoch.value
     const next = new Set(loadingNodeIds.value)
     next.add(parentId)
     loadingNodeIds.value = next
+    let wifeIds = []
     try {
       const { data } = await api.get(`/persons/${parentId}/children`)
       if (stale(mine)) return
@@ -136,12 +155,17 @@ export const useTreeStore = defineStore('tree', () => {
         }
       }
       loadedParentIds.value = new Set([...loadedParentIds.value, parentId])
+      wifeIds = children.filter((c) => isWife(c) && c.has_children).map((c) => c.id)
     } finally {
       // After a reset the set is a new one without parentId.
       const rm = new Set(loadingNodeIds.value)
       rm.delete(parentId)
       loadingNodeIds.value = rm
     }
+    if (!wifeIds.length || stale(mine)) return
+    const results = await Promise.allSettled(wifeIds.map((id) => fetchNodeChildren(id)))
+    const failed = results.find((r) => r.status === 'rejected')
+    if (failed && !stale(mine)) throw failed.reason
   }
 
   function isNodeLoading(nodeId) {
@@ -340,6 +364,7 @@ export const useTreeStore = defineStore('tree', () => {
     searchResults.value = []
     loadedParentIds.value = new Set()
     loadingNodeIds.value = new Set()
+    inflightChildren.clear()
     chainEndStatus.clear()
     loading.value = false
     error.value = null

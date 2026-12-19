@@ -35,7 +35,7 @@
       </div>
 
       <TreePill
-        v-for="n in nodes"
+        v-for="n in pills"
         :key="n.id"
         :node="n"
         :focused="n.id === focusedId"
@@ -43,6 +43,16 @@
         @select="onPillSelect"
         @focus="onPillFocus"
         @keydown="onPillKeydown($event, n.id)"
+      />
+
+      <!-- Branch mothers: links in the Tab order, outside the arrow-key roving. -->
+      <MotherLabel
+        v-for="n in mothers"
+        :key="`mother-${n.id}`"
+        :node="n"
+        :can-navigate="clickAllowed"
+        :style="{ left: `${n.x}px`, top: `${n.y - n.h / 2}px` }"
+        @focus="ensureVisible"
       />
     </div>
   </div>
@@ -56,6 +66,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TreePill from './TreePill.vue'
+import MotherLabel from './MotherLabel.vue'
 import { useViewportGestures } from '../../composables/useViewportGestures.js'
 import { fitToBox, focusBox, nextFocusId } from '../../utils/treeLayout.js'
 
@@ -85,6 +96,10 @@ const nodes = computed(() => props.layout?.nodes ?? [])
 const edges = computed(() => props.layout?.edges ?? [])
 const bounds = computed(() => props.layout?.bounds ?? EMPTY_LAYOUT.bounds)
 const nodeById = computed(() => new Map(nodes.value.map((n) => [n.id, n])))
+/** People (and the collapsed pill); wives are `mother` labels drawn separately. */
+const pills = computed(() => nodes.value.filter((n) => n.kind !== 'mother'))
+const mothers = computed(() => nodes.value.filter((n) => n.kind === 'mother'))
+const pillById = computed(() => new Map(pills.value.map((n) => [n.id, n])))
 
 const {
   zoomScale,
@@ -163,7 +178,7 @@ function fit() {
   if (!viewportRef.value || !nodes.value.length) return
   const viewport = viewportSize()
   if (!viewport.width || !viewport.height) return
-  const selected = nodeById.value.get(props.selectedId)
+  const selected = pillById.value.get(props.selectedId)
   const anchor = selected ? { x: selected.x + selected.w / 2, y: selected.y } : undefined
   const { scale, panX: x, panY: y } = fitToBox(
     focusBox(props.layout, props.selectedId),
@@ -211,14 +226,14 @@ watch(gestureActive, (active) => {
 const focusedId = ref(null)
 
 function defaultFocusId() {
-  if (nodeById.value.has(props.selectedId)) return props.selectedId
-  return nodes.value[0]?.id ?? null
+  if (pillById.value.has(props.selectedId)) return props.selectedId
+  return pills.value[0]?.id ?? null
 }
 
 watch(
   [() => props.selectedId, nodes],
   async ([selectedId], [prevSelectedId] = []) => {
-    if (selectedId === prevSelectedId && nodeById.value.has(focusedId.value)) return
+    if (selectedId === prevSelectedId && pillById.value.has(focusedId.value)) return
     const next = defaultFocusId()
     if (next === focusedId.value) return
     // Runs before the DOM update: if a pill of ours holds DOM focus (e.g. the
@@ -250,8 +265,11 @@ async function onPillKeydown(event, id) {
 }
 
 // ─── Clicks ──────────────────────────────────────────────────────────────────
+/** False right after a drag/pinch: its closing click must not act on a node. */
+const clickAllowed = () => Date.now() >= suppressNodeClickUntil.value
+
 function onPillSelect(id) {
-  if (Date.now() < suppressNodeClickUntil.value) return
+  if (!clickAllowed()) return
   const n = nodeById.value.get(id)
   if (!n) return
   if (n.kind === 'collapsed') emit('expand-collapsed', n.collapsedIds)

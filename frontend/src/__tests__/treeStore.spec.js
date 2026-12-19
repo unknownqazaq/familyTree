@@ -151,3 +151,55 @@ describe('fetchPersonResult', () => {
     expect(store.error).toBe(null)
   })
 })
+
+describe('fetchNodeChildren with wives', () => {
+  const wivesList = [
+    { id: 96, name: '18.Жанжігіт', parent_id: 95, has_children: true },
+    { id: 103, name: 'Күнбөпе', parent_id: 96, kind: 'wife', has_children: true },
+    { id: 107, name: 'Жүзбике', parent_id: 96, kind: 'wife', has_children: true },
+    { id: 120, name: 'Жас', parent_id: 96, kind: 'wife', has_children: false },
+    { id: 130, name: 'Ұлы', parent_id: 96, has_children: true },
+    { id: 201, name: 'Байғазы', parent_id: 103, has_children: true },
+    { id: 204, name: 'Жанторы', parent_id: 107, has_children: false },
+  ]
+  const urls = () => api.get.mock.calls.map(([u]) => u)
+
+  beforeEach(() => {
+    api.get.mockImplementation(async (url) => {
+      const id = Number(url.match(/^\/persons\/(\d+)\/children$/)[1])
+      return { data: wivesList.filter((p) => p.parent_id === id) }
+    })
+  })
+
+  it("loads the husband's children, then the children of every wife that has some", async () => {
+    await store.fetchNodeChildren(96)
+    expect(urls()).toEqual(['/persons/96/children', '/persons/103/children', '/persons/107/children'])
+    for (const id of [96, 103, 107]) expect(store.loadedParentIds.has(id)).toBe(true)
+    const ids = store.persons.map((p) => p.id)
+    for (const id of [103, 107, 120, 130, 201, 204]) expect(ids).toContain(id)
+    expect(store.loadingNodeIds.size).toBe(0)
+  })
+
+  it('does not reload a wife already loaded, nor one loading in parallel', async () => {
+    store.loadedParentIds = new Set([103])
+    await Promise.all([store.fetchNodeChildren(96), store.fetchNodeChildren(107)])
+    expect(urls().filter((u) => u === '/persons/107/children')).toHaveLength(1)
+    expect(urls()).not.toContain('/persons/103/children')
+  })
+
+  it("a wife's children loaded after a reset are dropped", async () => {
+    let release
+    api.get.mockImplementation(async (url) => {
+      if (url === '/persons/103/children') await new Promise((r) => (release = r))
+      const id = Number(url.match(/^\/persons\/(\d+)\/children$/)[1])
+      return { data: wivesList.filter((p) => p.parent_id === id) }
+    })
+    const load = store.fetchNodeChildren(96)
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    store.reset()
+    release()
+    await load.catch(() => {})
+    expect(store.persons).toEqual([])
+    expect(store.loadedParentIds.size).toBe(0)
+  })
+})

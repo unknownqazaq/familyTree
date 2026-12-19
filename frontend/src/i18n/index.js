@@ -110,6 +110,9 @@ export const messages = {
         private: 'private',
       },
       showAncestors: 'Show ancestors',
+      motherOf: '{name} — branch mother',
+      branchMother: 'branch mother',
+      noSonsYet: 'no sons yet',
       actions: {
         profile: 'Profile',
         addChild: 'Add child',
@@ -440,6 +443,9 @@ export const messages = {
         private: 'личное',
       },
       showAncestors: 'Показать предков',
+      motherOf: '{name} — мать ветки',
+      branchMother: 'мать ветки',
+      noSonsYet: 'сыновей пока нет',
       actions: {
         profile: 'Профиль',
         addChild: 'Добавить ребёнка',
@@ -770,6 +776,9 @@ export const messages = {
         private: 'жеке',
       },
       showAncestors: 'Ата-бабаларды көрсету',
+      motherOf: '{name} — бұтақ анасы',
+      branchMother: 'бұтақ анасы',
+      noSonsYet: 'ұлдары әзірге жоқ',
       actions: {
         profile: 'Профиль',
         addChild: 'Бала қосу',

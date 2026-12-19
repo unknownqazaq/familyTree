@@ -17,18 +17,33 @@ export function buildPersonById(persons) {
 }
 
 /**
- * Build a Map<parentId, childId[]> from a flat person list.
+ * Birth order of siblings, the same rule as the server's
+ * `ORDER BY sort_order NULLS LAST, name`: lists that come unordered (the flat
+ * /api/tree is ordered by id) still show the manual order.
+ */
+export function compareSiblings(a, b) {
+  const sa = a.sort_order ?? Infinity
+  const sb = b.sort_order ?? Infinity
+  if (sa !== sb) return sa < sb ? -1 : 1
+  return String(a.name ?? '').localeCompare(String(b.name ?? ''))
+}
+
+/**
+ * Build a Map<parentId, childId[]> from a flat person list; each child list
+ * is in birth order (compareSiblings).
  * @param {Array} persons
  * @returns {Map}
  */
 export function buildChildrenByParentId(persons) {
-  const map = new Map()
-  persons.forEach((p) => map.set(p.id, []))
+  const kids = new Map()
+  persons.forEach((p) => kids.set(p.id, []))
   persons.forEach((p) => {
-    if (p.parent_id != null && map.has(p.parent_id)) {
-      map.get(p.parent_id).push(p.id)
+    if (p.parent_id != null && kids.has(p.parent_id)) {
+      kids.get(p.parent_id).push(p)
     }
   })
+  const map = new Map()
+  kids.forEach((list, id) => map.set(id, list.sort(compareSiblings).map((p) => p.id)))
   return map
 }
 

@@ -49,6 +49,18 @@ describe('buildChildrenByParentId', () => {
     expect(map.get(4)).toEqual([])            // dave → none
   })
 
+  it('orders children by sort_order (missing last), then by name', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null },
+      { id: 2, name: 'Вера', parent_id: 1 },
+      { id: 3, name: 'Анна', parent_id: 1 },
+      { id: 4, name: 'Жан', parent_id: 1, sort_order: 2 },
+      { id: 5, name: 'Яков', parent_id: 1, sort_order: 1 },
+      { id: 6, name: 'Борис', parent_id: 1, sort_order: null },
+    ]
+    expect(buildChildrenByParentId(list).get(1)).toEqual([5, 4, 3, 6, 2])
+  })
+
   it('ignores parent_id that is not in the list', () => {
     const map = buildChildrenByParentId([...allPersons, orphan])
     // orphan's parent 99 is not a key

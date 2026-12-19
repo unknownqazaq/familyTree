@@ -42,7 +42,10 @@
         </div>
       </div>
 
-      <p class="selected-card__meta">{{ meta }}</p>
+      <p class="selected-card__meta">
+        <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
+        {{ meta }}
+      </p>
 
       <div v-if="loadError" class="selected-card__load-error" role="alert">
         <span>{{ loadError }}</span>
@@ -72,10 +75,12 @@
  */
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isWife } from '../../utils/lineage.js'
 
 const props = defineProps({
+  /** The selected record; a wife (branch mother) gets a badge instead of a generation. */
   person: { type: Object, default: null },
-  /** Generation number (depth + 1). */
+  /** Generation number (depth + 1); 0 = none (e.g. a wife). */
   generation: { type: Number, default: 0 },
   /** Loaded children count, or null when not known yet. */
   childCount: { type: Number, default: null },
@@ -96,6 +101,8 @@ const menuId = `selected-card-menu-${useId()}`
 const menuOpen = ref(false)
 const moreRoot = ref(null)
 const moreBtn = ref(null)
+
+const wife = computed(() => isWife(props.person))
 
 const meta = computed(() => {
   const parts = []
@@ -265,6 +272,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   font-size: 14px;
   color: var(--text-2);
   min-height: 21px;
+}
+
+.selected-card__badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border: 1px dashed var(--node-path-border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  vertical-align: 1px;
 }
 
 .selected-card__load-error {

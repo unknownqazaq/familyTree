@@ -11,6 +11,8 @@ import { visibilityBadge } from './permissions.js'
 export const LAYOUT = {
   pillH: 32,
   rowStep: 40,
+  /** Height of a branch-mother label row (two rows when she has no sons yet). */
+  motherH: 22,
   colGap: 56,
   pad: 24,
   minPillW: 72,
@@ -47,6 +49,21 @@ export const PILL = {
   fallbackBadgeChars: 12,
 }
 
+/**
+ * Branch-mother label box model (MotherLabel.vue renders with these numbers).
+ * Text is measured with the pill label font (13px/600), a little wider than
+ * the rendered 12px, so the estimate never cuts the text.
+ */
+export const MOTHER = {
+  padX: 8,
+  /** Widest border (on the path / selected: 2px) per side. */
+  border: 2,
+  fontSize: 12,
+  slack: 2,
+  /** Fallback suffix length (« — мать ветки») when no localized text is given. */
+  fallbackSuffixChars: 14,
+}
+
 const COLLAPSED_COLUMN_W = 160
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
@@ -58,6 +75,8 @@ const fallbackMeasure = (text, role) => [...String(text)].length * PILL.fallback
  * @property {(text: string, role: 'label'|'count'|'badge') => number} [measureText]
  *   rendered text width in px for the pill's fonts; a per-character estimate if absent
  * @property {(badge: 'pending'|'rejected'|'private') => string} [badgeText] localized badge text
+ * @property {(name: string) => string} [motherText] localized «{name} — мать ветки»
+ * @property {() => string} [noSonsText] localized «сыновей пока нет»
  */
 
 /**
@@ -82,6 +101,31 @@ export function estimatePillWidth(label, childCount, hasChildren, { badge = null
 }
 
 /**
+ * Rendered width of a branch-mother label: the widest of its one or two lines.
+ * @param {{ label: string, empty?: boolean }} node
+ * @param {PillMeasureOptions} [options]
+ * @returns {number}
+ */
+export function estimateMotherWidth(node, { measureText, motherText, noSonsText } = {}) {
+  const measure = measureText ?? fallbackMeasure
+  const text = motherText?.(node.label)
+  let textW =
+    text != null
+      ? measure(text, 'label')
+      : measure(String(node.label ?? ''), 'label') + MOTHER.fallbackSuffixChars * PILL.fallbackCharW.label
+  if (node.empty) {
+    const second = noSonsText?.()
+    textW = Math.max(textW, second != null ? measure(second, 'label') : 0)
+  }
+  return Math.min(Math.ceil(textW + 2 * MOTHER.padX + 2 * MOTHER.border + MOTHER.slack), LAYOUT.maxPillW)
+}
+
+/** Vertical extent of a node: a pill, or a mother label of one or two rows. */
+const heightOf = (n) => (n.kind === 'mother' ? (n.empty ? 2 : 1) * LAYOUT.motherH : LAYOUT.pillH)
+/** Distance from this node's top to the next node's top in the same group. */
+const stepOf = (n) => (n.kind === 'mother' ? heightOf(n) : LAYOUT.rowStep)
+
+/**
  * @param {import('./treeAccordion.js').VisibleNode[]} nodes any order
  * @param {PillMeasureOptions} [options] text measurement for pill widths
  * @returns {{ nodes: object[], edges: {from:*,to:*,d:string}[], columns: {depth:number,x:number,w:number}[], bounds: {x:number,y:number,w:number,h:number} }}
@@ -93,7 +137,9 @@ export function layoutAccordion(nodes, options = {}) {
   const widthOf = new Map(
     nodes.map((n) => [
       n.id,
-      estimatePillWidth(n.label, n.childCount, n.hasChildren, { ...options, badge: visibilityBadge(n.person) }),
+      n.kind === 'mother'
+        ? estimateMotherWidth(n, options)
+        : estimatePillWidth(n.label, n.childCount, n.hasChildren, { ...options, badge: visibilityBadge(n.person) }),
     ]),
   )
 
@@ -112,14 +158,29 @@ export function layoutAccordion(nodes, options = {}) {
     x += w + colGap
   })
 
+  // Groups are stacked top to bottom: each node's top is the previous top plus
+  // its step (rowStep for a pill, its own height for a label, so a label sits
+  // right above its first son). y is the node's centre.
   const placed = new Map()
+  const extentOf = (group) =>
+    group.slice(0, -1).reduce((sum, n) => sum + stepOf(n), 0) + heightOf(group[group.length - 1])
   depths.forEach((depth, ci) => {
     const col = columns[ci]
     const members = byDepth.get(depth)
-    const place = (n, y) => placed.set(n.id, { ...n, x: col.x, y, w: widthOf.get(n.id), h: pillH })
+    const stack = (group, startTop) => {
+      let top = startTop
+      group.forEach((n) => {
+        const h = heightOf(n)
+        placed.set(n.id, { ...n, x: col.x, y: top + h / 2, w: widthOf.get(n.id), h })
+        top += stepOf(n)
+      })
+      const last = group[group.length - 1]
+      // a trailing label keeps the usual gap below it
+      return top - stepOf(last) + Math.max(stepOf(last), heightOf(last) + rowStep - pillH)
+    }
 
     if (ci === 0) {
-      members.forEach((n, i) => place(n, i * rowStep))
+      stack(members, -pillH / 2)
       return
     }
 
@@ -133,14 +194,16 @@ export function layoutAccordion(nodes, options = {}) {
 
     let nextFree = -Infinity
     ordered.forEach(([pid, group]) => {
-      const desired = placed.has(pid) ? placed.get(pid).y - ((group.length - 1) / 2) * rowStep : Number.isFinite(nextFree) ? nextFree : 0
-      const start = Math.max(desired, nextFree)
-      group.forEach((n, i) => place(n, start + i * rowStep))
-      nextFree = start + (group.length - 1) * rowStep + rowStep
+      const desired = placed.has(pid)
+        ? placed.get(pid).y - extentOf(group) / 2
+        : Number.isFinite(nextFree)
+          ? nextFree
+          : -pillH / 2
+      nextFree = stack(group, Math.max(desired, nextFree))
     })
   })
 
-  const minTop = Math.min(...[...placed.values()].map((n) => n.y - pillH / 2))
+  const minTop = Math.min(...[...placed.values()].map((n) => n.y - n.h / 2))
   const shift = pad - minTop
   const out = nodes.map((n) => {
     const p = placed.get(n.id)
@@ -148,8 +211,10 @@ export function layoutAccordion(nodes, options = {}) {
   })
   const outById = new Map(out.map((n) => [n.id, n]))
 
+  // No edges to labels: the husband's edges go straight to the sons.
   const edges = []
   out.forEach((c) => {
+    if (c.kind === 'mother') return
     const p = outById.get(c.parentId)
     if (!p) return
     const sx = p.x + p.w
@@ -158,7 +223,7 @@ export function layoutAccordion(nodes, options = {}) {
   })
 
   const right = Math.max(...out.map((n) => n.x + n.w))
-  const bottom = Math.max(...out.map((n) => n.y + pillH / 2))
+  const bottom = Math.max(...out.map((n) => n.y + n.h / 2))
   return { nodes: out, edges, columns, bounds: { x: 0, y: 0, w: right + pad, h: bottom + pad } }
 }
 
@@ -217,9 +282,11 @@ export function fitToBox(
 
 /**
  * Arrow-key navigation: Left = parent, Right = topmost child,
- * Up/Down = neighbour in the same column.
+ * Up/Down = neighbour in the same column. People only: branch-mother labels
+ * are skipped (they are links, reached with Tab).
  */
-export function nextFocusId(key, currentId, placedNodes) {
+export function nextFocusId(key, currentId, allNodes) {
+  const placedNodes = allNodes.filter((n) => n.kind !== 'mother')
   const cur = placedNodes.find((n) => n.id === currentId)
   if (!cur) return null
   switch (key) {

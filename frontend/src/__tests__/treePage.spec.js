@@ -14,6 +14,7 @@ import { useUiStore } from '../stores/ui'
 import TreePage from '../views/TreePage.vue'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
+import * as wives from './fixtures/wivesTree.js'
 
 const Blank = { template: '<div />' }
 
@@ -484,5 +485,53 @@ describe('TreePage after a user change (store reset)', () => {
     expect(wrapper.text()).not.toContain('No persons in the tree yet.')
     await resolveFocus(6)
     expect(cardName().text()).toBe('Сақаба')
+  })
+})
+
+describe('TreePage with branch mothers', () => {
+  beforeEach(() => {
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.persons = wives.persons.map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set(wives.loadedParentIds)
+    })
+  })
+
+  it('/tree/103 (a wife): her husband is the selected pill, her label is selected, the card shows her', async () => {
+    await mountAt('/tree/103')
+    await resolveFocus(103)
+    expect(canvasSelectedId()).toBe(96)
+    expect(wrapper.find('[data-node-id="96"]').classes()).toContain('pill--selected')
+    expect(wrapper.find('[data-node-id="103"]').exists()).toBe(false)
+    const label = wrapper.find('[data-mother-id="103"]')
+    expect(label.classes()).toContain('mother-label--selected')
+    expect(label.attributes('href')).toBe('/person/103')
+    expect(label.text()).toBe('Күнбөпе — branch mother')
+    expect(wrapper.find('[data-mother-id="107"]').classes()).not.toContain('mother-label--selected')
+    expect(cardName().text()).toBe('Күнбөпе')
+    expect(wrapper.find('.selected-card').text()).toContain('branch mother')
+    expect(wrapper.find('.selected-card').text()).not.toContain('Generation')
+  })
+
+  it("a wife's sons that failed to load are reported like a failed path node", async () => {
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.persons = wives.persons.map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set([...wives.loadedParentIds].filter((id) => id !== 113))
+    })
+    await mountAt('/tree/201')
+    await resolveFocus(201)
+    expect(wrapper.find('.selected-card').text()).toContain(messages.en.tree.childrenLoadFailed)
+  })
+
+  it('a son selected: generation counts without the wife, the label is on the path', async () => {
+    await mountAt('/tree/201')
+    await resolveFocus(201)
+    expect(canvasSelectedId()).toBe(201)
+    expect(wrapper.find('.selected-card').text()).toContain('Generation 3')
+    expect(wrapper.find('[data-mother-id="103"]').classes()).toContain('mother-label--path')
+    expect(wrapper.findAll('.tree-canvas__generation').map((w) => w.text())).toEqual([
+      'Generation 1',
+      'Generation 2',
+      'Generation 3',
+    ])
   })
 })
