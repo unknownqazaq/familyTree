@@ -27,13 +27,26 @@ func NewBackupService(cfg *config.Config) *BackupService {
 }
 
 func (s *BackupService) CreateBackup() (*BackupInfo, error) {
-	if err := os.MkdirAll(s.cfg.BackupDir, 0755); err != nil {
+	// Dumps hold password hashes and private persons: owner-only access.
+	// The dir is a host bind mount on a shared server, so tighten it even if
+	// it already exists.
+	if err := os.MkdirAll(s.cfg.BackupDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create backup directory: %w", err)
+	}
+	if err := os.Chmod(s.cfg.BackupDir, 0700); err != nil {
+		return nil, fmt.Errorf("failed to restrict backup directory: %w", err)
 	}
 
 	timestamp := time.Now().Format("2006-01-02_15-04-05")
 	filename := fmt.Sprintf("backup_%s.sql", timestamp)
 	dest := filepath.Join(s.cfg.BackupDir, filename)
+
+	// Pre-create with 0600: pg_dump -f truncates an existing file and keeps its mode.
+	f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create backup file: %w", err)
+	}
+	f.Close()
 
 	cmd := exec.Command("pg_dump",
 		"-h", s.cfg.DBHost,
@@ -45,6 +58,7 @@ func (s *BackupService) CreateBackup() (*BackupInfo, error) {
 	cmd.Env = append(os.Environ(), fmt.Sprintf("PGPASSWORD=%s", s.cfg.DBPassword))
 
 	if output, err := cmd.CombinedOutput(); err != nil {
+		os.Remove(dest) // don't leave an empty/partial dump listed as a backup
 		return nil, fmt.Errorf("pg_dump failed: %s, %w", string(output), err)
 	}
 

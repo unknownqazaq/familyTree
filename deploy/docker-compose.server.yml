@@ -1,6 +1,7 @@
 # Production stack for a shared VPS (ssh.fabrica.kz).
 # Isolated project "familytree": own network, own volume, DB not exposed,
-# public entrypoint is Fabrica's Caddy (tree.fabrica.kz) via fabrica_edge.
+# public entrypoint is Fabrica's Caddy (tree.fabrica.kz) via familytree_edge,
+# a network shared ONLY with Caddy (never fabrica_edge: Fabrica's API is there).
 name: familytree
 
 services:
@@ -55,7 +56,8 @@ services:
     image: nginx:alpine
     restart: unless-stopped
     # Public traffic comes only via Fabrica's Caddy (Cloudflare-only) on the
-    # shared "fabrica_edge" network; the localhost port is for checks on the box.
+    # dedicated "familytree_edge" network (created by Fabrica's compose);
+    # the localhost port is for checks on the box.
     ports:
       - "127.0.0.1:${HTTP_PORT:-8088}:80"
     volumes:
@@ -75,4 +77,4 @@ volumes:
 networks:
   edge:
     external: true
-    name: fabrica_edge
+    name: familytree_edge
