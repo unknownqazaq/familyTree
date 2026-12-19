@@ -81,6 +81,9 @@ export function computeVisibleNodes({
   const rootSet = new Set(rootIds)
   const isOpen = (id) => (hasSelection ? pathSet.has(id) : rootSet.has(id))
   const childIdsOf = (id) => (childrenByParentId.get(id) || []).filter((c) => personById.has(c))
+  // A childless wife is never fetched (the store loads wives with children
+  // only), so her children are known — none — without being loaded.
+  const wifeLoaded = (w) => loadedParentIds.has(w) || personById.get(w)?.has_children === false
 
   const nodes = []
   const seen = new Set()
@@ -99,7 +102,7 @@ export function computeVisibleNodes({
     else if (pathSet.has(id)) kind = 'path'
     else if (hasChildren) kind = 'branch'
 
-    const allLoaded = loadedParentIds.has(id) && wives.every((w) => loadedParentIds.has(w))
+    const allLoaded = loadedParentIds.has(id) && wives.every(wifeLoaded)
     const childCount = allLoaded ? sons.length + wives.reduce((n, w) => n + childIdsOf(w).length, 0) : null
 
     const node = { id, label: person.name, depth, parentId, kind, childCount, hasChildren, person }
@@ -113,7 +116,7 @@ export function computeVisibleNodes({
       seen.add(w)
       const wife = personById.get(w)
       const wifeChildIds = childIdsOf(w)
-      const loaded = loadedParentIds.has(w)
+      const loaded = wifeLoaded(w)
       nodes.push({
         id: w,
         label: wife.name,
@@ -125,7 +128,7 @@ export function computeVisibleNodes({
         person: wife,
         selected: w === selectedId,
         onPath: pathSet.has(w),
-        empty: wifeChildIds.length === 0 && (loaded || wife.has_children === false),
+        empty: wifeChildIds.length === 0 && loaded,
       })
       wifeChildIds.forEach((c) => visit(c, depth + 1, id, w))
     })

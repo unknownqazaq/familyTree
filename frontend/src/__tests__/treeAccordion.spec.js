@@ -207,6 +207,30 @@ describe('computeVisibleNodes — wives as branch-mother labels', () => {
     expect(byId(nodes, 1).childCount).toBe(1)
   })
 
+  it('a childless wife (has_children: false) counts as loaded without a request', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null, has_children: true },
+      { id: 2, name: 'Әйел', parent_id: 1, kind: 'wife', has_children: false },
+      { id: 3, name: 'Бәйбіше', parent_id: 1, kind: 'wife', has_children: true },
+      { id: 4, name: 'Ұлы', parent_id: 3 },
+    ]
+    const args = {
+      personById: buildPersonById(list),
+      childrenByParentId: buildChildrenByParentId(list),
+      rootIds: [1],
+      selectedId: 1,
+    }
+    const { nodes } = computeVisibleNodes({ ...args, loadedParentIds: new Set([1, 3]) })
+    expect(byId(nodes, 1).childCount).toBe(1)
+    expect(byId(nodes, 2)).toMatchObject({ kind: 'mother', empty: true, childCount: 0 })
+    expect(byId(nodes, 3)).toMatchObject({ empty: false, childCount: 1 })
+
+    // a wife with children that are not loaded yet still makes the count unknown
+    const pending = computeVisibleNodes({ ...args, loadedParentIds: new Set([1]) }).nodes
+    expect(byId(pending, 1).childCount).toBeNull()
+    expect(byId(pending, 3)).toMatchObject({ empty: false, childCount: null })
+  })
+
   it('collapsing counts generations without wives; a wife between collapsed nodes is collapsed too', () => {
     const list = [
       ...wives.persons,

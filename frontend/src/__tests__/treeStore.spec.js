@@ -5,6 +5,8 @@ import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } 
 vi.mock('../api', () => ({ default: { get: vi.fn() } }))
 import api from '../api'
 import { useTreeStore } from '../stores/tree'
+import { computeVisibleNodes } from '../utils/treeAccordion'
+import { buildChildrenByParentId } from '../utils/treeUtils'
 
 let store
 beforeEach(() => {
@@ -172,12 +174,26 @@ describe('fetchNodeChildren with wives', () => {
   })
 
   it("loads the husband's children, then the children of every wife that has some", async () => {
+    store.persons = [{ ...wivesList[0] }]
     await store.fetchNodeChildren(96)
     expect(urls()).toEqual(['/persons/96/children', '/persons/103/children', '/persons/107/children'])
     for (const id of [96, 103, 107]) expect(store.loadedParentIds.has(id)).toBe(true)
     const ids = store.persons.map((p) => p.id)
     for (const id of [103, 107, 120, 130, 201, 204]) expect(ids).toContain(id)
     expect(store.loadingNodeIds.size).toBe(0)
+    // the childless wife is not fetched, yet the tree knows the husband's count
+    expect(urls()).not.toContain('/persons/120/children')
+    const persons = store.persons
+    const personById = new Map(persons.map((p) => [p.id, p]))
+    const { nodes } = computeVisibleNodes({
+      personById,
+      childrenByParentId: buildChildrenByParentId(persons),
+      rootIds: [96],
+      loadedParentIds: store.loadedParentIds,
+      selectedId: 96,
+    })
+    expect(nodes.find((n) => n.id === 96).childCount).toBe(3) // Ұлы, Байғазы, Жанторы
+    expect(nodes.find((n) => n.id === 120)).toMatchObject({ kind: 'mother', empty: true, childCount: 0 })
   })
 
   it('does not reload a wife already loaded, nor one loading in parallel', async () => {

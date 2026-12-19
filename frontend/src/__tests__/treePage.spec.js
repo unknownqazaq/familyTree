@@ -528,6 +528,8 @@ describe('TreePage with branch mothers', () => {
     expect(canvasSelectedId()).toBe(201)
     expect(wrapper.find('.selected-card').text()).toContain('Generation 3')
     expect(wrapper.find('[data-mother-id="103"]').classes()).toContain('mother-label--path')
+    // the breadcrumb lists people only: no Күнбөпе between the husband and the son
+    expect(useUiStore().breadcrumb.map((c) => c.id)).toEqual([95, 96, 201])
     expect(wrapper.findAll('.tree-canvas__generation').map((w) => w.text())).toEqual([
       'Generation 1',
       'Generation 2',

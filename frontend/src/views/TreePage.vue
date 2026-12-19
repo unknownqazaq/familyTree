@@ -345,7 +345,13 @@ function onPhoneQueryChange(e) {
 const hasCrumbs = computed(() => ui.breadcrumb.length > 0)
 watch(
   () => model0.value.pathIds,
-  (ids) => ui.setBreadcrumb(ids.map((id) => ({ id, name: personById.value.get(id)?.name ?? '' }))),
+  // People only: a wife is not a generation, and a crumb always selects a person.
+  (ids) =>
+    ui.setBreadcrumb(
+      ids
+        .filter((id) => !isWife(personById.value.get(id)))
+        .map((id) => ({ id, name: personById.value.get(id)?.name ?? '' })),
+    ),
   { immediate: true },
 )
 
