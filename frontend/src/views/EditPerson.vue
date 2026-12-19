@@ -450,8 +450,8 @@ async function handleDelete() {
 
 .excel-tools {
   margin-bottom: 20px;
-  border: 1px solid var(--c-border);
-  background: var(--c-surface);
+  border: 1px solid var(--line);
+  background: var(--bg);
 }
 
 .excel-tools h3 {
@@ -459,7 +459,7 @@ async function handleDelete() {
 }
 
 .excel-tools p {
-  color: var(--c-text-2);
+  color: var(--text-2);
   font-size: 14px;
   margin-bottom: 12px;
 }
@@ -478,7 +478,7 @@ async function handleDelete() {
 .excel-notes {
   margin: 0;
   padding-left: 18px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -488,17 +488,17 @@ async function handleDelete() {
 }
 
 .danger-zone {
-  border: 1px solid var(--c-red);
+  border: 1px solid var(--danger);
 }
 
 .danger-zone h3 {
-  color: var(--c-red);
+  color: var(--danger);
   margin-bottom: 8px;
 }
 
 .danger-zone p {
   font-size: 14px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   margin-bottom: 12px;
 }
 </style>

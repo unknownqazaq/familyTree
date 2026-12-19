@@ -96,30 +96,30 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-border);
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 16px;
   padding: 0 16px;
   height: 48px;
-  box-shadow: 0 2px 8px var(--c-shadow);
+  box-shadow: var(--shadow-1);
 }
 
-.search-icon { color: var(--c-text-3); flex-shrink: 0; }
+.search-icon { color: var(--text-3); flex-shrink: 0; }
 
 .search-input {
   flex: 1;
   border: none;
   outline: none;
   font-size: 15px;
-  color: var(--c-text);
+  color: var(--text);
   background: transparent;
 }
-.search-input::placeholder { color: var(--c-text-3); }
+.search-input::placeholder { color: var(--text-3); }
 
 .clear-btn {
   background: none;
   border: none;
-  color: var(--c-text-3);
+  color: var(--text-3);
   cursor: pointer;
   font-size: 14px;
   padding: 4px;
@@ -131,8 +131,8 @@ onMounted(() => {
   gap: 8px;
   margin-bottom: 16px;
 }
-.results-title { font-size: 18px; font-weight: 600; color: var(--c-text); }
-.results-count { font-size: 14px; color: var(--c-text-2); }
+.results-title { font-size: 18px; font-weight: 600; color: var(--text); }
+.results-count { font-size: 14px; color: var(--text-2); }
 
 .loading-state {
   display: flex;
@@ -140,14 +140,14 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 48px;
-  color: var(--c-text-2);
+  color: var(--text-2);
 }
 
 .spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid var(--c-fill-3);
-  border-top-color: var(--c-primary-d);
+  border: 3px solid var(--bg-2);
+  border-top-color: var(--accent-hover);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

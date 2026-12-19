@@ -3,38 +3,38 @@
     <div class="empty-illustration">
       <!-- Search / no results -->
       <svg v-if="type === 'search'" width="80" height="80" viewBox="0 0 80 80" fill="none">
-        <circle cx="40" cy="40" r="38" fill="#eef2ff" stroke="#c7d2fe" stroke-width="2"/>
-        <circle cx="36" cy="35" r="14" stroke="#818cf8" stroke-width="3" fill="none"/>
-        <line x1="46.5" y1="46.5" x2="58" y2="58" stroke="#818cf8" stroke-width="3" stroke-linecap="round"/>
-        <line x1="30" y1="35" x2="42" y2="35" stroke="#a5b4fc" stroke-width="2" stroke-linecap="round"/>
-        <line x1="36" y1="29" x2="36" y2="41" stroke="#a5b4fc" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="40" cy="40" r="38" fill="var(--bg-2)" stroke="var(--line)" stroke-width="2"/>
+        <circle cx="36" cy="35" r="14" stroke="var(--accent)" stroke-width="3" fill="none"/>
+        <line x1="46.5" y1="46.5" x2="58" y2="58" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+        <line x1="30" y1="35" x2="42" y2="35" stroke="var(--edge)" stroke-width="2" stroke-linecap="round"/>
+        <line x1="36" y1="29" x2="36" y2="41" stroke="var(--edge)" stroke-width="2" stroke-linecap="round"/>
       </svg>
 
       <!-- Moderation / all clear -->
       <svg v-else-if="type === 'moderation'" width="80" height="80" viewBox="0 0 80 80" fill="none">
-        <circle cx="40" cy="40" r="38" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="2"/>
-        <path d="M40 14c-5 0-14 3.5-14 3.5V42c0 10 14 18 14 18s14-8 14-18V17.5S45 14 40 14z" fill="#d1fae5" stroke="#34d399" stroke-width="2.5" stroke-linejoin="round"/>
-        <polyline points="30,41 37,48 52,33" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <circle cx="40" cy="40" r="38" fill="var(--bg-2)" stroke="var(--line)" stroke-width="2"/>
+        <path d="M40 14c-5 0-14 3.5-14 3.5V42c0 10 14 18 14 18s14-8 14-18V17.5S45 14 40 14z" fill="var(--node-branch-bg)" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+        <polyline points="30,41 37,48 52,33" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
       </svg>
 
       <!-- Backup / no data -->
       <svg v-else-if="type === 'backup'" width="80" height="80" viewBox="0 0 80 80" fill="none">
-        <circle cx="40" cy="40" r="38" fill="#f0f9ff" stroke="#bae6fd" stroke-width="2"/>
-        <rect x="22" y="26" width="36" height="28" rx="4" fill="#e0f2fe" stroke="#38bdf8" stroke-width="2.5"/>
-        <rect x="28" y="32" width="10" height="8" rx="2" fill="#bae6fd"/>
-        <rect x="42" y="32" width="10" height="2" rx="1" fill="#7dd3fc"/>
-        <rect x="42" y="36" width="7" height="2" rx="1" fill="#7dd3fc"/>
-        <path d="M32 54 L32 62 M40 54 L40 62 M48 54 L48 62" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
-        <path d="M26 62 L54 62" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="40" cy="40" r="38" fill="var(--bg-2)" stroke="var(--line)" stroke-width="2"/>
+        <rect x="22" y="26" width="36" height="28" rx="4" fill="var(--node-branch-bg)" stroke="var(--accent)" stroke-width="2.5"/>
+        <rect x="28" y="32" width="10" height="8" rx="2" fill="var(--node-branch-bg)"/>
+        <rect x="42" y="32" width="10" height="2" rx="1" fill="var(--edge)"/>
+        <rect x="42" y="36" width="7" height="2" rx="1" fill="var(--edge)"/>
+        <path d="M32 54 L32 62 M40 54 L40 62 M48 54 L48 62" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+        <path d="M26 62 L54 62" stroke="var(--edge)" stroke-width="2" stroke-linecap="round"/>
       </svg>
 
       <!-- General / empty -->
       <svg v-else width="80" height="80" viewBox="0 0 80 80" fill="none">
-        <circle cx="40" cy="40" r="38" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
-        <path d="M24 50 L24 36 L32 28 L56 28 L56 50 L24 50Z" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M24 36 L32 36 L32 28" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round" fill="none"/>
-        <line x1="32" y1="41" x2="48" y2="41" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
-        <line x1="32" y1="46" x2="43" y2="46" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="40" cy="40" r="38" fill="var(--bg-2)" stroke="var(--line)" stroke-width="2"/>
+        <path d="M24 50 L24 36 L32 28 L56 28 L56 50 L24 50Z" fill="var(--node-branch-bg)" stroke="var(--text-3)" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M24 36 L32 36 L32 28" stroke="var(--text-3)" stroke-width="2" stroke-linejoin="round" fill="none"/>
+        <line x1="32" y1="41" x2="48" y2="41" stroke="var(--edge)" stroke-width="2" stroke-linecap="round"/>
+        <line x1="32" y1="46" x2="43" y2="46" stroke="var(--edge)" stroke-width="2" stroke-linecap="round"/>
       </svg>
     </div>
 
@@ -139,20 +139,20 @@ const defaultActionLabel = computed(() => {
 
 .empty-illustration {
   margin-bottom: 8px;
-  filter: drop-shadow(0 4px 12px var(--c-shadow));
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.12));
 }
 
 .empty-title {
   font-size: 20px;
   font-weight: 700;
-  color: var(--c-text);
+  color: var(--text);
   line-height: 1.3;
   margin: 0;
 }
 
 .empty-body {
   font-size: 14px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   line-height: 1.65;
   margin: 0;
   max-width: 340px;

@@ -73,16 +73,16 @@ const steps = [
 }
 
 .card {
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-border);
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 32px;
-  box-shadow: 0 1px 3px var(--c-shadow);
+  box-shadow: var(--shadow-1);
 }
 
 .about-hero {
   text-align: center;
-  border-bottom: 3px solid var(--c-gold);
+  border-bottom: 3px solid var(--accent);
 }
 
 .overline {
@@ -91,15 +91,15 @@ const steps = [
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--c-gold);
+  color: var(--accent);
   margin-bottom: 12px;
 }
 
-h1 { font-size: 32px; font-weight: 700; color: var(--c-text); margin-bottom: 16px; }
+h1 { font-size: 32px; font-weight: 700; color: var(--text); margin-bottom: 16px; }
 
 .lead {
   font-size: 15px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   max-width: 600px;
   margin: 0 auto;
   line-height: 1.7;
@@ -110,13 +110,13 @@ h1 { font-size: 32px; font-weight: 700; color: var(--c-text); margin-bottom: 16p
 .about-section h2 {
   font-size: 22px;
   font-weight: 600;
-  color: var(--c-text);
+  color: var(--text);
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--c-border);
+  border-bottom: 1px solid var(--line);
 }
 
-.about-section p { font-size: 15px; color: var(--c-text); line-height: 1.7; }
+.about-section p { font-size: 15px; color: var(--text); line-height: 1.7; }
 
 .steps { display: flex; flex-direction: column; gap: 20px; margin-top: 8px; }
 
@@ -125,8 +125,8 @@ h1 { font-size: 32px; font-weight: 700; color: var(--c-text); margin-bottom: 16p
 .step-num {
   width: 32px;
   height: 32px;
-  background: var(--c-primary-d);
-  color: var(--c-bg-2);
+  background: var(--accent);
+  color: var(--accent-contrast);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -136,23 +136,23 @@ h1 { font-size: 32px; font-weight: 700; color: var(--c-text); margin-bottom: 16p
   flex-shrink: 0;
 }
 
-.step h4 { font-size: 15px; font-weight: 600; color: var(--c-text); margin-bottom: 4px; }
-.step p  { font-size: 14px; color: var(--c-text-2); }
+.step h4 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.step p  { font-size: 14px; color: var(--text-2); }
 
 .about-cta {
   text-align: center;
-  background: var(--c-fill-3);
+  background: var(--bg-2);
 }
 
-.about-cta h2 { font-size: 24px; font-weight: 600; color: var(--c-text); margin-bottom: 12px; }
-.about-cta p  { font-size: 15px; color: var(--c-text-2); margin-bottom: 24px; }
+.about-cta h2 { font-size: 24px; font-weight: 600; color: var(--text); margin-bottom: 12px; }
+.about-cta p  { font-size: 15px; color: var(--text-2); margin-bottom: 24px; }
 
 .cta-actions { display: flex; justify-content: center; gap: 12px; }
 
 .btn-accent {
   display: inline-block;
-  background: var(--c-gold);
-  color: var(--c-bg-2);
+  background: var(--accent);
+  color: var(--accent-contrast);
   border: none;
   border-radius: 4px;
   padding: 10px 24px;
@@ -161,13 +161,13 @@ h1 { font-size: 32px; font-weight: 700; color: var(--c-text); margin-bottom: 16p
   cursor: pointer;
   text-decoration: none;
 }
-.btn-accent:hover { background: var(--c-gold-d); }
+.btn-accent:hover { background: var(--accent-hover); }
 
 .btn-secondary {
   display: inline-block;
   background: transparent;
-  color: var(--c-text);
-  border: 1px solid var(--c-sep-opaque);
+  color: var(--text);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 10px 24px;
   font-size: 15px;
@@ -175,5 +175,5 @@ h1 { font-size: 32px; font-weight: 700; color: var(--c-text); margin-bottom: 16p
   cursor: pointer;
   text-decoration: none;
 }
-.btn-secondary:hover { background: var(--c-sep-opaque); }
+.btn-secondary:hover { background: var(--line); }
 </style>

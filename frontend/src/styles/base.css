@@ -73,7 +73,8 @@ button { font-family: var(--font); }
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-.btn:disabled, .btn-primary:disabled, .btn-ghost:disabled, .btn-danger:disabled {
+.btn:disabled, .btn-primary:disabled, .btn-ghost:disabled, .btn-danger:disabled,
+.btn-secondary:disabled, .btn-success:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

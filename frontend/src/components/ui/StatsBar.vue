@@ -35,8 +35,8 @@ function formatNumber(n) {
 
 <style scoped>
 .stats-bar {
-  background: var(--c-primary-d);
-  color: var(--c-bg-2);
+  background: var(--accent);
+  color: var(--accent-contrast);
   padding: 32px 24px;
   width: 100%;
 }
@@ -61,7 +61,7 @@ function formatNumber(n) {
 .stat-label {
   font-size: 12px;
   font-weight: 500;
-  color: var(--c-text-2);
+  color: var(--text-2);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -69,7 +69,7 @@ function formatNumber(n) {
 .stat-divider {
   width: 1px;
   height: 48px;
-  background: var(--c-sep-opaque);
+  background: var(--line);
 }
 
 @media (max-width: 600px) {

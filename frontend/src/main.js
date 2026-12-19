@@ -9,7 +9,6 @@ import '@fontsource/golos-text/600.css'
 import '@fontsource/golos-text/700.css'
 import './styles/tokens.css'
 import './styles/base.css'
-import './styles/legacy-aliases.css'
 
 const app = createApp(App)
 

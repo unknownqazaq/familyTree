@@ -147,17 +147,17 @@ async function handleDelete() {
 }
 
 .danger-zone {
-  border: 1px solid #e74c3c;
+  border: 1px solid var(--danger);
 }
 
 .danger-zone h3 {
-  color: #e74c3c;
+  color: var(--danger);
   margin-bottom: 8px;
 }
 
 .danger-zone p {
   font-size: 14px;
-  color: #666;
+  color: var(--text-2);
   margin-bottom: 12px;
 }
 </style>

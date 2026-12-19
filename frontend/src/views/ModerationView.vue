@@ -116,8 +116,8 @@ async function reject(id) {
   border-radius: 12px;
   font-size: 12px;
   font-weight: 600;
-  background: var(--c-badge-yellow-bg);
-  color: var(--c-badge-yellow-text);
+  background: var(--bg-2);
+  color: var(--warn);
 }
 
 .field {
@@ -134,20 +134,19 @@ async function reject(id) {
 .action-link {
   display: inline-block;
   padding: 8px 16px;
-  color: white;
   text-decoration: none;
   border-radius: 4px;
 }
 
 .btn-danger {
-  background: var(--c-red);
-  color: #fff;
+  background: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .loading {
   text-align: center;
   padding: 40px;
-  color: var(--c-text-3);
+  color: var(--text-3);
 }
 
 .empty-wrapper {

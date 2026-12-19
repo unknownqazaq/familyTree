@@ -65,14 +65,14 @@ function selectPerson(person) {
   top: 100%;
   left: 0;
   right: 0;
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-border);
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-top: none;
   border-radius: 0 0 4px 4px;
   max-height: 200px;
   overflow-y: auto;
   z-index: 100;
-  box-shadow: 0 4px 6px var(--c-shadow);
+  box-shadow: var(--shadow-1);
 }
 
 .search-item {
@@ -82,6 +82,6 @@ function selectPerson(person) {
 }
 
 .search-item:hover {
-  background-color: var(--c-fill-3);
+  background-color: var(--bg-2);
 }
 </style>

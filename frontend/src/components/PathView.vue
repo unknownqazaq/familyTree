@@ -46,8 +46,8 @@ const { t } = useI18n()
 }
 
 .path-node {
-  background: var(--c-primary-glow);
-  border: 2px solid var(--c-primary);
+  background: transparent;
+  border: 2px solid var(--accent);
   padding: 8px 16px;
   border-radius: 6px;
   cursor: pointer;
@@ -57,12 +57,12 @@ const { t } = useI18n()
 }
 
 .path-node:hover {
-  background: var(--c-primary-glow);
+  background: var(--bg-2);
 }
 
 .path-arrow {
   font-size: 20px;
-  color: var(--c-text-3);
+  color: var(--text-3);
 }
 
 .path-error {
