@@ -1,0 +1,78 @@
+# Production stack for a shared VPS (ssh.fabrica.kz).
+# Isolated project "familytree": own network, own volume, DB not exposed,
+# public entrypoint is Fabrica's Caddy (tree.fabrica.kz) via fabrica_edge.
+name: familytree
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DB_SSLMODE: disable
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRY: ${JWT_EXPIRY:-15m}
+      JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-168h}
+      SERVER_PORT: "8080"
+      GIN_MODE: release
+    volumes:
+      - ../backups:/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_API_URL: /api
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    # Public traffic comes only via Fabrica's Caddy (Cloudflare-only) on the
+    # shared "fabrica_edge" network; the localhost port is for checks on the box.
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8088}:80"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      default:
+      edge:
+        aliases:
+          - familytree-web
+    depends_on:
+      - backend
+      - frontend
+
+volumes:
+  pgdata:
+
+networks:
+  edge:
+    external: true
+    name: fabrica_edge
