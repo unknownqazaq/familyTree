@@ -1,6 +1,8 @@
 <template>
   <div class="app-layout">
-    <NavBar />
+    <AppHeader />
+    <AppDrawer />
+    <SearchOverlay />
     <main class="main-content">
       <RouterView v-slot="{ Component }">
         <Transition name="page" mode="out-in">
@@ -8,14 +10,18 @@
         </Transition>
       </RouterView>
     </main>
-    <AppFooter />
+    <AppFooter v-if="!route.meta.fullscreen" />
   </div>
 </template>
 
 <script setup>
+import { useRoute } from 'vue-router'
 import { useTheme } from './composables/useTheme'
-import NavBar from './components/NavBar.vue'
+import AppHeader from './components/shell/AppHeader.vue'
+import AppDrawer from './components/shell/AppDrawer.vue'
+import SearchOverlay from './components/shell/SearchOverlay.vue'
 import AppFooter from './components/AppFooter.vue'
 
+const route = useRoute()
 useTheme()
 </script>

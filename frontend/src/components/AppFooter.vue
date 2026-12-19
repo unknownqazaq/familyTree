@@ -19,8 +19,8 @@ const year = new Date().getFullYear()
 
 <style scoped>
 .app-footer {
-  border-top: 1px solid var(--c-border);
-  background: var(--c-surface);
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
   padding: 16px 24px;
   margin-top: auto;
 }
@@ -37,7 +37,7 @@ const year = new Date().getFullYear()
 
 .footer-copy {
   font-size: 13px;
-  color: var(--c-text-2);
+  color: var(--text-2);
 }
 
 .footer-links {
@@ -47,12 +47,12 @@ const year = new Date().getFullYear()
 
 .footer-links a {
   font-size: 13px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   text-decoration: none;
   transition: color 0.15s;
 }
 
 .footer-links a:hover {
-  color: var(--c-indigo-d);
+  color: var(--accent);
 }
 </style>

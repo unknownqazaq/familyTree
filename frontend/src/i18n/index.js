@@ -6,7 +6,12 @@ export const LOCALE_STORAGE_KEY = 'app_locale'
 export const messages = {
   en: {
     nav: {
-      brand: 'Family Tree',
+      brand: 'Shejire',
+      menu: 'Menu',
+      path: "How we're related",
+      search: 'Search',
+      about: 'About',
+      theme: 'Dark theme',
       tree: 'Tree',
       addPerson: 'Add Person',
       moderation: 'Moderation',
@@ -69,6 +74,8 @@ export const messages = {
       passwordMinPlaceholder: 'Min 6 characters',
     },
     search: {
+      noResults: 'Nobody found',
+      overlayPlaceholder: "Person's name",
       personsPlaceholder: 'Search persons...',
       parentPlaceholder: 'Search for parent...',
       fromPlaceholder: 'From person...',
@@ -243,7 +250,12 @@ export const messages = {
   },
   ru: {
     nav: {
-      brand: 'Семейное древо',
+      brand: 'Шежіре',
+      menu: 'Меню',
+      path: 'Как мы связаны',
+      search: 'Найти',
+      about: 'О проекте',
+      theme: 'Тёмная тема',
       tree: 'Дерево',
       addPerson: 'Добавить человека',
       moderation: 'Модерация',
@@ -306,6 +318,8 @@ export const messages = {
       passwordMinPlaceholder: 'Минимум 6 символов',
     },
     search: {
+      noResults: 'Никого не нашли',
+      overlayPlaceholder: 'Имя человека',
       personsPlaceholder: 'Поиск людей...',
       parentPlaceholder: 'Поиск родителя...',
       fromPlaceholder: 'От кого...',
@@ -480,7 +494,12 @@ export const messages = {
   },
   kk: {
     nav: {
-      brand: 'Отбасы шежіресі',
+      brand: 'Шежіре',
+      menu: 'Мәзір',
+      path: 'Туыстық байланыс',
+      search: 'Іздеу',
+      about: 'Жоба туралы',
+      theme: 'Қараңғы тақырып',
       tree: 'Шежіре',
       addPerson: 'Адам қосу',
       moderation: 'Модерация',
@@ -543,6 +562,8 @@ export const messages = {
       passwordMinPlaceholder: 'Кемінде 6 таңба',
     },
     search: {
+      noResults: 'Ешкім табылмады',
+      overlayPlaceholder: 'Адамның есімі',
       personsPlaceholder: 'Адамдарды іздеу...',
       parentPlaceholder: 'Ата-ананы іздеу...',
       fromPlaceholder: 'Қайдан...',
