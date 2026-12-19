@@ -213,6 +213,8 @@ const props = defineProps({
   isEdit:      { type: Boolean, default: false },
   loading:     { type: Boolean, default: false },
   error:       { type: String, default: null },
+  /** Preselected parent (create mode, from ?parent=). */
+  initialParent: { type: Object, default: null },
 })
 
 const emit = defineEmits(['submit', 'cancel'])
@@ -275,6 +277,17 @@ watch(
       form.reference   = data.reference   || ''
       form.history     = data.history     || ''
       form.access      = data.access      || 'public'
+    }
+  },
+  { immediate: true }
+)
+
+watch(
+  () => props.initialParent,
+  (parent) => {
+    if (parent) {
+      selectedParent.value = parent
+      form.parent_id = parent.id
     }
   },
   { immediate: true }

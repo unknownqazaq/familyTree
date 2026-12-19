@@ -268,7 +268,7 @@ function resetNativeScroll() {
   }
 }
 
-// ─── Gesture wiring (same pattern as TreeView.vue) ───────────────────────────
+// ─── Gesture wiring ──────────────────────────────────────────────────────────
 function onWheel(event) {
   stopAnimation()
   handleViewportWheel(event)

@@ -37,6 +37,7 @@
 
     <PersonForm
       :initial-data="personData"
+      :initial-parent="parentPerson"
       :is-edit="isEdit"
       :loading="loading"
       :error="error"
@@ -77,6 +78,25 @@ const excelSuccess = ref(null)
 const { t } = useI18n()
 
 let xlsxPromise = null
+
+// Create mode: ?parent=<id> preselects the parent (e.g. «Add child» on the tree).
+const parentId = computed(() => {
+  if (isEdit.value) return null
+  const id = Number(route.query.parent)
+  return Number.isInteger(id) && id > 0 ? id : null
+})
+const parentPerson = ref(null)
+
+watch(
+  parentId,
+  async (id) => {
+    parentPerson.value = null
+    if (!id) return
+    const parent = await treeStore.fetchPerson(id)
+    if (parentId.value === id) parentPerson.value = parent
+  },
+  { immediate: true }
+)
 
 watch(
   () => route.params.id,
@@ -392,7 +412,7 @@ async function handleSubmit(formData) {
     } else {
       await treeStore.createPerson(formData)
     }
-    router.push('/tree')
+    router.push(!isEdit.value && parentId.value ? '/tree/' + parentId.value : '/tree')
   } catch (e) {
     const status = e.response?.status
     const msg = e.response?.data?.error
