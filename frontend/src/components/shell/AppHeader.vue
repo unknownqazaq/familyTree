@@ -9,7 +9,6 @@
           :aria-label="t('nav.menu')"
           aria-haspopup="dialog"
           :aria-expanded="ui.drawerOpen"
-          data-shell-trigger="menu"
           @click="ui.toggleDrawer()"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -19,7 +18,7 @@
         <router-link to="/" class="brand">{{ t('nav.brand') }}</router-link>
       </div>
 
-      <nav v-if="crumbs.length" class="crumbs crumbs-inline" aria-label="Breadcrumb">
+      <nav v-if="crumbs.length" class="crumbs crumbs-inline" :aria-label="t('nav.breadcrumb')">
         <BreadcrumbItems :crumbs="crumbs" />
       </nav>
 
@@ -34,7 +33,6 @@
           type="button"
           :aria-label="t('nav.search')"
           aria-haspopup="dialog"
-          data-shell-trigger="search"
           @click="ui.openSearch()"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -46,7 +44,7 @@
       </div>
     </div>
 
-    <nav v-if="crumbs.length" class="crumbs crumbs-strip" aria-label="Breadcrumb">
+    <nav v-if="crumbs.length" class="crumbs crumbs-strip" :aria-label="t('nav.breadcrumb')">
       <BreadcrumbItems :crumbs="crumbs" />
     </nav>
   </header>

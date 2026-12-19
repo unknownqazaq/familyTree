@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <Transition name="search">
-      <div v-if="ui.searchOpen" class="search-root" @keydown.esc.stop="close">
+      <div v-if="ui.searchOpen" class="search-root">
         <div class="scrim" @click="close"></div>
         <div
           ref="panel"
@@ -9,7 +9,6 @@
           role="dialog"
           aria-modal="true"
           :aria-label="t('nav.search')"
-          @keydown.tab="trapFocus"
         >
           <input
             ref="input"
@@ -40,6 +39,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../../stores/ui'
 import { useTreeStore } from '../../stores/tree'
+import { useModalKeys } from '../../composables/useModalKeys'
 
 const ui = useUiStore()
 const treeStore = useTreeStore()
@@ -51,21 +51,37 @@ const panel = ref(null)
 const input = ref(null)
 const query = ref('')
 const searched = ref(false)
+/** The query whose results are in the store (Enter picks only from these). */
+const searchedFor = ref('')
 let timer = null
 let seq = 0
+/** The running search for the current text, if any. */
+let inflight = null
 
 const results = computed(() => (searched.value ? treeStore.searchResults : []))
 
 function close() { ui.closeSearch() }
 
+function run(q, mine) {
+  inflight = treeStore.searchPersons(q).then(() => {
+    if (mine === seq && ui.searchOpen) {
+      searched.value = true
+      searchedFor.value = q
+    }
+  })
+  return inflight
+}
+
 function onInput() {
   clearTimeout(timer)
+  timer = null
+  inflight = null
   const q = query.value.trim()
   const mine = ++seq
   if (q.length < 2) { searched.value = false; return }
-  timer = setTimeout(async () => {
-    await treeStore.searchPersons(q)
-    if (mine === seq && ui.searchOpen) searched.value = true
+  timer = setTimeout(() => {
+    timer = null
+    run(q, mine)
   }, 250)
 }
 
@@ -73,18 +89,24 @@ function select(p) {
   router.push('/tree/' + p.id)
   close()
 }
-function pickFirst() {
-  if (results.value.length) select(results.value[0])
+// Enter: with the debounce still pending, search now; then pick the first
+// result of the current text only (never of the previous query).
+async function pickFirst() {
+  const q = query.value.trim()
+  if (q.length < 2) return
+  const mine = seq
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+    run(q, mine)
+  }
+  if (inflight) await inflight
+  if (mine !== seq || !ui.searchOpen) return
+  if (searchedFor.value === q && results.value.length) select(results.value[0])
 }
 
-function trapFocus(e) {
-  const els = [...panel.value.querySelectorAll('input, button')]
-  if (!els.length) return
-  const first = els[0]
-  const last = els[els.length - 1]
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
-}
+// Esc and the focus trap, wherever focus is while the overlay is open.
+useModalKeys(panel, () => ui.searchOpen, close)
 
 let opener = null
 watch(() => ui.searchOpen, async (open) => {
@@ -94,9 +116,12 @@ watch(() => ui.searchOpen, async (open) => {
     input.value?.focus()
   } else {
     clearTimeout(timer)
+    timer = null
+    inflight = null
     seq++
     query.value = ''
     searched.value = false
+    searchedFor.value = ''
     const el = opener
     opener = null
     if (el && el.isConnected) el.focus()

@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <Transition name="drawer">
-      <div v-if="ui.drawerOpen" class="drawer-root" @keydown.esc.stop="close">
+      <div v-if="ui.drawerOpen" class="drawer-root">
         <div class="scrim" @click="close"></div>
         <aside
           ref="panel"
@@ -10,7 +10,6 @@
           aria-modal="true"
           :aria-label="t('nav.menu')"
           tabindex="-1"
-          @keydown.tab="trapFocus"
         >
           <div class="drawer-head">
             <span class="drawer-title">{{ t('nav.brand') }}</span>
@@ -48,6 +47,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useUiStore } from '../../stores/ui'
 import { useTheme } from '../../composables/useTheme'
+import { useModalKeys } from '../../composables/useModalKeys'
 import { buildMenuItems } from '../../utils/menu'
 
 const authStore = useAuthStore()
@@ -72,15 +72,8 @@ function logout() {
   router.push('/')
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, [tabindex]:not([tabindex="-1"])'
-function trapFocus(e) {
-  const els = [...panel.value.querySelectorAll(FOCUSABLE)]
-  if (!els.length) return
-  const first = els[0]
-  const last = els[els.length - 1]
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
-}
+// Esc and the focus trap, wherever focus is while the drawer is open.
+useModalKeys(panel, () => ui.drawerOpen, close)
 
 let opener = null
 watch(() => ui.drawerOpen, async (open) => {
