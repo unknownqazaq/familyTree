@@ -87,7 +87,7 @@ import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils
 import { buildPathIds, computeVisibleNodes } from '../utils/treeAccordion'
 import { chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
 import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
-import { afterDeleteRoute, SHEET_H } from '../utils/treeNav'
+import { afterDeleteRoute, parseId, SHEET_H } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
 import { createPillMeasure } from '../utils/pillMeasure'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
@@ -121,13 +121,6 @@ const childrenFailed = ref(false)
 const rootsFailed = ref(false)
 let focusSeq = 0
 let alive = true
-
-/** Route param → positive integer id, NaN for garbage, null when absent. */
-function parseId(raw) {
-  if (raw == null || raw === '') return null
-  const id = Number(raw)
-  return Number.isInteger(id) && id > 0 ? id : NaN
-}
 
 /**
  * Load and apply a selection. Only the latest call wins: a slower earlier

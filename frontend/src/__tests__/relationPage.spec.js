@@ -1,0 +1,340 @@
+/**
+ * RelationPage (/relation?a=&b=): query → names in the fields and the
+ * relation table; one id; invalid and unknown ids; special cases; network
+ * error + retry; swap, select, reset; /path redirect.
+ * Real Pinia stores; only `api.get` is mocked (per URL).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+vi.mock('../api', () => ({ default: { get: vi.fn() } }))
+import api from '../api'
+import i18n from '../i18n'
+import { routes } from '../router'
+import RelationPage from '../views/RelationPage.vue'
+import SearchBar from '../components/SearchBar.vue'
+
+const Blank = { template: '<div />' }
+const P = (id, name, parent_id) => ({
+  id,
+  name,
+  parent_id,
+  access: 'public',
+  status: 'published',
+  created_by: 1,
+  has_children: true,
+})
+
+const NAMES = {
+  84: 'Алаш',
+  86: 'Орта жүз',
+  88: 'Керей',
+  89: 'Абақ',
+  110: 'Байғазы',
+  1012: 'Сақаба(Шаңия)',
+  610: 'Дауыл',
+}
+/** Records for a chain root → … → person. */
+function chain(ids) {
+  return ids.map((id, i) => P(id, NAMES[id] ?? `N${id}`, i === 0 ? null : ids[i - 1]))
+}
+const CHAIN_1012 = chain([84, 86, 88, 89, 92, 96, 103, 110, 125, 926, 930, 952, 1012])
+const CHAIN_610 = chain([84, 86, 88, 89, 92, 96, 103, 110, 123, 294, 301, 606, 607, 610])
+
+let db // id → person
+let overrides // url → () => response (throws for errors)
+let wrapper
+let router
+
+const notFound = () => Object.assign(new Error('404'), { response: { status: 404 } })
+const networkError = () => Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })
+
+function mockApi() {
+  api.get.mockImplementation(async (url) => {
+    if (overrides.has(url)) return overrides.get(url)()
+    const m = url.match(/^\/persons\/(\d+)$/)
+    if (m) {
+      const p = db.get(Number(m[1]))
+      if (!p) throw notFound()
+      return { data: { ...p } }
+    }
+    throw notFound()
+  })
+}
+
+/** Hold every request to `url` until the returned function is called. */
+function holdUrl(url) {
+  const waiting = []
+  const id = Number(url.split('/').pop())
+  overrides.set(url, () => new Promise((r) => waiting.push(() => r({ data: { ...db.get(id) } }))))
+  return () => {
+    overrides.delete(url)
+    waiting.splice(0).forEach((go) => go())
+  }
+}
+
+function seed(list) {
+  for (const p of list) db.set(p.id, p)
+}
+
+async function mountAt(path) {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/relation', name: 'relation', component: Blank },
+      { path: '/tree/:id', name: 'tree-person', component: Blank },
+      { path: '/person/:id', name: 'person-profile', component: Blank },
+    ],
+  })
+  router.push(path)
+  await router.isReady()
+  wrapper = mount(RelationPage, { global: { plugins: [router, i18n] }, attachTo: document.body })
+  await flushPromises()
+  return wrapper
+}
+
+const inputs = () => wrapper.findAll('.relation__picker input')
+const headline = () => wrapper.find('.relation__headline')
+const bodyRows = () => wrapper.findAll('.relation-table tbody tr.relation-table__row')
+const urls = () => api.get.mock.calls.map(([u]) => u)
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  i18n.global.locale.value = 'ru'
+  db = new Map()
+  overrides = new Map()
+  api.get.mockReset()
+  mockApi()
+  seed(CHAIN_1012)
+  seed(CHAIN_610)
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+})
+
+describe('RelationPage from the query', () => {
+  it('restores both people from the query', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    expect(inputs()[0].element.value).toBe('Сақаба(Шаңия)')
+    expect(inputs()[1].element.value).toBe('Дауыл')
+    expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+    const summary = wrapper.find('.relation__summary').text()
+    expect(summary).toContain('8 колено')
+    expect(summary).toContain('на 5 колен')
+    expect(summary).toContain('на 6 колен')
+    const table = wrapper.find('table.relation-table')
+    expect(table.find('caption').classes()).toContain('sr-only')
+    const lca = table.find('tbody tr.relation-table__lca')
+    expect(lca.text()).toContain('Байғазы')
+    expect(lca.find('td[colspan="2"]').exists()).toBe(true)
+    expect(bodyRows()).toHaveLength(6)
+    // Generation numbers: LCA 8, rows 9…14.
+    expect(lca.find('th').text()).toBe('8')
+    expect(bodyRows().map((r) => r.find('th').text())).toEqual(['9', '10', '11', '12', '13', '14'])
+    // A ends at row 13 (gen 13), B at 14; A's column is empty below.
+    expect(bodyRows()[5].findAll('td')[0].text()).toBe('')
+    // A and B are highlighted and link to their profiles.
+    const hits = table.findAll('.relation-table__cell--hit')
+    expect(hits.map((c) => c.text())).toEqual(['Сақаба(Шаңия)', 'Дауыл'])
+    expect(table.find('a[href="/person/1012"]').attributes('title')).toBe('Сақаба(Шаңия)')
+    expect(table.find('a[href="/person/110"]').exists()).toBe(true)
+    // Header actions.
+    expect(wrapper.find('.relation__actions a[href="/tree/1012"]').exists()).toBe(true)
+  })
+
+  it('one id only', async () => {
+    await mountAt('/relation?a=1012')
+    expect(inputs()[0].element.value).toBe('Сақаба(Шаңия)')
+    expect(inputs()[1].element.value).toBe('')
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.relation__status').exists()).toBe(false)
+  })
+
+  it('invalid and unknown ids', async () => {
+    await mountAt('/relation?a=abc&b=999999')
+    expect(urls().some((u) => u.includes('abc'))).toBe(false)
+    expect(inputs()[0].element.value).toBe('')
+    expect(inputs()[1].element.value).toBe('')
+    const errors = wrapper.findAll('.relation__field-error')
+    expect(errors).toHaveLength(1)
+    expect(wrapper.findAll('.relation__field')[1].text()).toContain('Человек не найден или скрыт')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('an unknown id next to a known one shows no result', async () => {
+    await mountAt('/relation?a=1012&b=999999')
+    expect(wrapper.findAll('.relation__field')[1].text()).toContain('Человек не найден или скрыт')
+    expect(wrapper.find('.relation__result').exists()).toBe(false)
+  })
+
+  it('a failed name request is filled from the loaded line', async () => {
+    let calls = 0
+    overrides.set('/persons/610', () => {
+      // First request (the field name) fails; the chain's request succeeds.
+      if (++calls === 1) throw networkError()
+      return { data: { ...db.get(610) } }
+    })
+    await mountAt('/relation?a=1012&b=610')
+    expect(inputs()[1].element.value).toBe('Дауыл')
+    expect(wrapper.find('.relation__field-error').exists()).toBe(false)
+    expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+  })
+
+  it('a failed name request alone offers retry', async () => {
+    let failing = true
+    overrides.set('/persons/1012', () => {
+      if (failing) throw networkError()
+      return { data: { ...db.get(1012) } }
+    })
+    await mountAt('/relation?a=1012')
+    const err = wrapper.find('.relation__field-error')
+    expect(err.text()).toContain('Не удалось загрузить')
+    failing = false
+    await err.find('button').trigger('click')
+    await flushPromises()
+    expect(inputs()[0].element.value).toBe('Сақаба(Шаңия)')
+    expect(wrapper.find('.relation__field-error').exists()).toBe(false)
+  })
+
+  it('same person', async () => {
+    await mountAt('/relation?a=610&b=610')
+    expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('ancestor', async () => {
+    await mountAt('/relation?a=610&b=110')
+    expect(headline().text()).toBe('Байғазы — предок Дауыл, на 6 колен выше')
+    // One line, from the ancestor (gen 8) down to the person (gen 14).
+    const rows = wrapper.findAll('.relation-table tbody tr')
+    expect(rows).toHaveLength(7)
+    expect(rows[0].text()).toContain('Байғазы')
+    expect(rows[6].text()).toContain('Дауыл')
+    expect(rows.map((r) => r.find('th').text())).toEqual(['8', '9', '10', '11', '12', '13', '14'])
+    expect(wrapper.findAll('.relation-table__cell--hit').map((c) => c.text())).toEqual(['Байғазы', 'Дауыл'])
+  })
+
+  it('no common ancestor between different roots', async () => {
+    seed([P(9, '4455', null)])
+    await mountAt('/relation?a=610&b=9')
+    expect(wrapper.find('.relation__message').text()).toBe('Общего предка среди видимых записей нет')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('lines cut by a hidden record: no generation numbers', async () => {
+    // 2000 is hidden (404); 2001 → 2010 and 2001 → 2011 are visible.
+    seed([P(2001, 'Жоғары', 2000), P(2010, 'Бірінші', 2001), P(2011, 'Екінші', 2001)])
+    await mountAt('/relation?a=2010&b=2011')
+    expect(headline().text()).toBe('Бірінші и Екінші — родственники через Жоғары')
+    // No «N колено» for the ancestor: positions are not real generations.
+    expect(wrapper.find('.relation__summary').text()).toBe(
+      'Общий предок — Жоғары. Бірінші ниже него на 1 колено, Екінші — на 1 колено.',
+    )
+    const ths = wrapper.findAll('.relation-table tbody th').map((th) => th.text())
+    expect(ths).toEqual(['—', '—'])
+  })
+
+  it('network error shows retry', async () => {
+    let failing = true
+    overrides.set('/persons/92', () => {
+      if (failing) throw networkError()
+      return { data: { ...db.get(92) } }
+    })
+    await mountAt('/relation?a=1012&b=610')
+    const alert = wrapper.find('.relation__error')
+    expect(alert.text()).toContain('Не удалось загрузить линию')
+    expect(wrapper.find('table').exists()).toBe(false)
+    failing = false
+    await alert.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.relation__error').exists()).toBe(false)
+    expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+  })
+
+  it('shows a searching state while the lines load', async () => {
+    const release = holdUrl('/persons/92')
+    await mountAt('/relation?a=1012&b=610')
+    expect(wrapper.find('.relation__status').text()).toContain('Ищем общего предка…')
+    release()
+    await flushPromises()
+    expect(wrapper.find('.relation__status').exists()).toBe(false)
+    expect(headline().exists()).toBe(true)
+  })
+})
+
+describe('RelationPage actions', () => {
+  it('swap exchanges the query', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    await wrapper.find('.relation__swap').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ a: '610', b: '1012' })
+    expect(inputs()[0].element.value).toBe('Дауыл')
+    expect(inputs()[1].element.value).toBe('Сақаба(Шаңия)')
+    expect(headline().text()).toBe('Дауыл и Сақаба(Шаңия) — родственники через Байғазы')
+  })
+
+  it('swap with one id moves it to the other side', async () => {
+    await mountAt('/relation?a=1012')
+    await wrapper.find('.relation__swap').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ b: '1012' })
+  })
+
+  it('selecting a person writes the query', async () => {
+    await mountAt('/relation?a=1012')
+    const before = api.get.mock.calls.length
+    wrapper.findAllComponents(SearchBar)[1].vm.$emit('select', { ...db.get(610) })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ a: '1012', b: '610' })
+    expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+    // The selected record is not fetched again just for its name.
+    const after = urls().slice(before)
+    expect(after.filter((u) => u === '/persons/610')).toHaveLength(1)
+  })
+
+  it('reset clears the query', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    await wrapper.find('.relation__reset').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(inputs()[0].element.value).toBe('')
+    expect(wrapper.find('.relation__result').exists()).toBe(false)
+  })
+
+  it('share copies the relation link', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await mountAt('/relation?a=1012&b=610')
+    await wrapper.find('.relation__share').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/relation?a=1012&b=610`)
+    expect(wrapper.find('.relation__toast').text()).toBe('Ссылка скопирована')
+  })
+
+  it('a newer query wins over a slower earlier one', async () => {
+    const release = holdUrl('/persons/92')
+    await mountAt('/relation?a=1012&b=610')
+    seed([P(9, '4455', null)])
+    await router.replace({ query: { a: '9', b: '9' } })
+    await flushPromises()
+    expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
+    release()
+    await flushPromises()
+    expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
+    expect(headline().exists()).toBe(false)
+  })
+})
+
+describe('/path', () => {
+  it('/path redirects to /relation keeping the query', async () => {
+    const r = createRouter({ history: createMemoryHistory(), routes })
+    await r.push('/path?a=1012&b=610')
+    expect(r.currentRoute.value.path).toBe('/relation')
+    expect(r.currentRoute.value.query).toEqual({ a: '1012', b: '610' })
+  })
+})

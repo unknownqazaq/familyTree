@@ -6,7 +6,6 @@ import { buildPathIds } from '../utils/treeAccordion'
 
 export const useTreeStore = defineStore('tree', () => {
   const persons = ref([])
-  const pathResult = ref(null)
   const searchResults = ref([])
   const loading = ref(false)
   const error = ref(null)
@@ -294,21 +293,6 @@ export const useTreeStore = defineStore('tree', () => {
     return results
   }
 
-  async function findPath(fromId, toId) {
-    loading.value = true
-    error.value = null
-    try {
-      const { data } = await api.get(`/tree/path/${fromId}/${toId}`)
-      pathResult.value = data.path
-      return data.path
-    } catch (e) {
-      error.value = e.response?.data?.error || 'Failed to find path'
-      return null
-    } finally {
-      loading.value = false
-    }
-  }
-
   async function getChildren(personId) {
     const { data } = await api.get(`/persons/${personId}/children`)
     return data
@@ -316,7 +300,6 @@ export const useTreeStore = defineStore('tree', () => {
 
   return {
     persons,
-    pathResult,
     searchResults,
     loading,
     error,
@@ -337,7 +320,6 @@ export const useTreeStore = defineStore('tree', () => {
     loadAncestorChain,
     loadFocus,
     searchPersons,
-    findPath,
     getChildren,
   }
 })

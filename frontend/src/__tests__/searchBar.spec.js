@@ -59,4 +59,47 @@ describe('SearchBar', () => {
     await vi.advanceTimersByTimeAsync(300)
     expect(w.find('.search-results').exists()).toBe(false)
   })
+
+  it('closes the results when modelValue changes from outside', async () => {
+    const w = mountBar({ modelValue: '' })
+    await w.find('input').setValue('Се')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(w.find('.search-results').exists()).toBe(true)
+    await w.setProps({ modelValue: 'Дауыл' })
+    expect(w.find('.search-results').exists()).toBe(false)
+  })
+
+  it('drops a pending search when modelValue changes from outside', async () => {
+    const w = mountBar({ modelValue: '' })
+    await w.find('input').setValue('Се')
+    await w.setProps({ modelValue: 'Дауыл' })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.searchPersons).not.toHaveBeenCalled()
+    expect(w.find('.search-results').exists()).toBe(false)
+  })
+
+  it('drops an in-flight answer after an outside change', async () => {
+    let resolve
+    store.searchPersons = vi.fn(() => new Promise((r) => (resolve = r)))
+    const w = mountBar({ modelValue: '' })
+    await w.find('input').setValue('Се')
+    await vi.advanceTimersByTimeAsync(300)
+    await w.setProps({ modelValue: 'Дауыл' })
+    resolve([{ id: 1, name: 'Сеңге' }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find('.search-results').exists()).toBe(false)
+  })
+
+  it('clears the debounce timer on unmount', async () => {
+    const w = mountBar()
+    await w.find('input').setValue('Се')
+    w.unmount()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.searchPersons).not.toHaveBeenCalled()
+  })
+
+  it('label names the input, else the placeholder does', () => {
+    expect(mountBar({ placeholder: 'Имя' }).find('input').attributes('aria-label')).toBe('Имя')
+    expect(mountBar({ placeholder: 'Имя', label: 'Первый человек' }).find('input').attributes('aria-label')).toBe('Первый человек')
+  })
 })

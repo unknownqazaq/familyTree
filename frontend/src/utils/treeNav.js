@@ -14,3 +14,17 @@ export function afterDeleteRoute(person) {
     ? { name: 'tree-person', params: { id: person.parent_id } }
     : { name: 'tree' }
 }
+
+/**
+ * Route param or query value → positive integer id: `null` when absent or
+ * empty, `NaN` for anything else that is not a positive integer.
+ * @param {unknown} raw
+ * @returns {number|null}
+ */
+export function parseId(raw) {
+  if (raw == null || raw === '') return null
+  if (typeof raw === 'number') return Number.isInteger(raw) && raw > 0 ? raw : NaN
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return NaN
+  const id = Number(raw)
+  return id > 0 ? id : NaN
+}

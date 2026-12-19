@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { afterDeleteRoute, SHEET_H } from '../utils/treeNav.js'
+import { afterDeleteRoute, parseId, SHEET_H } from '../utils/treeNav.js'
 
 describe('afterDeleteRoute', () => {
   it('goes to the parent of a deleted child', () => {
@@ -14,5 +14,24 @@ describe('afterDeleteRoute', () => {
 describe('SHEET_H', () => {
   it('is the phone sheet height', () => {
     expect(SHEET_H).toBe(168)
+  })
+})
+
+describe('parseId', () => {
+  it('reads a positive integer', () => {
+    expect(parseId('1012')).toBe(1012)
+    expect(parseId(7)).toBe(7)
+  })
+
+  it('is null when absent', () => {
+    expect(parseId(undefined)).toBeNull()
+    expect(parseId(null)).toBeNull()
+    expect(parseId('')).toBeNull()
+  })
+
+  it('is NaN for anything that is not a positive integer', () => {
+    for (const raw of ['abc', '0', '-3', '1.5', '1e3', '0x10', ' 12', '12abc', ['5']]) {
+      expect(parseId(raw), String(raw)).toBeNaN()
+    }
   })
 })
