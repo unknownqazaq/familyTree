@@ -60,6 +60,7 @@ import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
+import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()
 const router = useRouter()
@@ -346,18 +347,7 @@ async function exportToExcel() {
     const XLSX = await loadXlsx()
     await treeStore.fetchFullTree()
 
-    const rows = treeStore.persons.map((person) => ({
-      id: person.id,
-      row_key: '',
-      parent_key: '',
-      name: person.name,
-      parent_id: person.parent_id ?? '',
-      parent_name: '',
-      designation: person.designation ?? '',
-      reference: person.reference ?? '',
-      history: person.history ?? '',
-      access: person.access ?? 'private',
-    }))
+    const rows = buildExportRows(treeStore.persons, t)
 
     const worksheet = XLSX.utils.json_to_sheet(rows)
     const workbook = XLSX.utils.book_new()
