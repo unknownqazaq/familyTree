@@ -66,3 +66,46 @@ describe('searchPersons ordering', () => {
     expect(store.searchResults).toEqual([])
   })
 })
+
+describe('loadAncestorChain status', () => {
+  const byId = (map) => (url) => {
+    const id = Number(url.split('/').pop())
+    const v = map[id]
+    if (v instanceof Error || (v && v.response)) return Promise.reject(v)
+    return Promise.resolve({ data: v })
+  }
+
+  it("loadAncestorChain returns 'root' when the chain reaches a root", async () => {
+    api.get.mockImplementation(byId({
+      3: { id: 3, parent_id: 2 }, 2: { id: 2, parent_id: 1 }, 1: { id: 1, parent_id: null },
+    }))
+    expect(await store.loadAncestorChain(3)).toBe('root')
+    expect(store.persons.map((p) => p.id).sort()).toEqual([1, 2, 3])
+  })
+
+  it("returns 'hidden' on a 404 in the middle", async () => {
+    api.get.mockImplementation(byId({ 3: { id: 3, parent_id: 2 }, 2: { response: { status: 404 } } }))
+    expect(await store.loadAncestorChain(3)).toBe('hidden')
+    expect(store.persons.map((p) => p.id)).toEqual([3])
+  })
+
+  it("returns 'error' on a network failure", async () => {
+    api.get.mockImplementation(byId({ 3: { id: 3, parent_id: 2 }, 2: new Error('Network Error') }))
+    expect(await store.loadAncestorChain(3)).toBe('error')
+  })
+
+  it('uses the store for already-loaded ancestors', async () => {
+    store.persons = [{ id: 2, parent_id: 1 }, { id: 1, parent_id: null }]
+    api.get.mockImplementation(byId({ 3: { id: 3, parent_id: 2 } }))
+    expect(await store.loadAncestorChain(3)).toBe('root')
+    expect(api.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('remembers how a cut chain ended', async () => {
+    api.get.mockImplementation(byId({ 3: { id: 3, parent_id: 2 }, 2: { response: { status: 404 } } }))
+    expect(await store.loadAncestorChain(3)).toBe('hidden')
+    api.get.mockClear()
+    expect(await store.loadAncestorChain(3)).toBe('hidden')
+    expect(api.get).not.toHaveBeenCalled()
+  })
+})

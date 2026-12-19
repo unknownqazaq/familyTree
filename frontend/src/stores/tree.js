@@ -158,9 +158,29 @@ export const useTreeStore = defineStore('tree', () => {
     await api.delete(`/persons/${id}`)
   }
 
+  // Ids whose fetch failed while walking up a chain: 'hidden' (404) or 'error'.
+  const chainEndStatus = new Map()
+
+  /** Walk parent_id through the store: 'root', or how the chain was cut. */
+  function chainStatusFromStore(personId) {
+    const byId = new Map(persons.value.map((p) => [p.id, p]))
+    const seen = new Set()
+    let id = personId
+    while (id != null) {
+      const p = byId.get(id)
+      if (!p) return chainEndStatus.get(id) ?? 'error'
+      if (seen.has(id)) return 'error'
+      seen.add(id)
+      id = p.parent_id
+    }
+    return 'root'
+  }
+
   /**
    * Ensure a person and all their ancestors are loaded in the store.
    * Walks up the parent_id chain until reaching a root or an already-loaded node.
+   * Resolves to how the chain ended: 'root' | 'hidden' (404) | 'error'.
+   * Whatever was loaded is kept in every case.
    */
   async function loadAncestorChain(personId) {
     const existingIds = new Set(persons.value.map((p) => p.id))
@@ -170,11 +190,16 @@ export const useTreeStore = defineStore('tree', () => {
     while (currentId != null && !existingIds.has(currentId)) {
       try {
         const { data } = await api.get(`/persons/${currentId}`)
-        if (!data) break
+        if (!data) {
+          chainEndStatus.set(currentId, 'error')
+          break
+        }
+        chainEndStatus.delete(currentId)
         toAdd.push(data)
         existingIds.add(data.id)
         currentId = data.parent_id
-      } catch {
+      } catch (e) {
+        chainEndStatus.set(currentId, e?.response?.status === 404 ? 'hidden' : 'error')
         break
       }
     }
@@ -185,6 +210,7 @@ export const useTreeStore = defineStore('tree', () => {
       const fresh = toAdd.filter((p) => !current.has(p.id))
       if (fresh.length > 0) persons.value = [...persons.value, ...fresh]
     }
+    return chainStatusFromStore(personId)
   }
 
   /**
