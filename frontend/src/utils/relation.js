@@ -4,6 +4,7 @@
  * Pure helper: common ancestor and generation table for two lineage lines
  * (each running root → person).
  */
+import { isWife } from './lineage'
 
 /**
  * @typedef {{ id: number, name?: string }} Person
@@ -13,8 +14,6 @@
  *   | { kind: 'ancestor', ancestor: 'a'|'b', distance: number, rows: RelationRow[] }
  *   | { kind: 'common', lca: Person, lcaGen: number, downA: number, downB: number, rows: RelationRow[] }} Relation
  */
-
-const isWife = (p) => p?.kind === 'wife'
 
 /** Drop wives; remember each son's mother (the wife right before him). */
 function stripWives(line) {
