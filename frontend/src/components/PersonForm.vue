@@ -218,7 +218,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['submit', 'cancel'])
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 const form = reactive({
   name: '',
@@ -234,38 +234,21 @@ const currentStep   = ref(0)
 const nameError     = ref('')
 
 // ── Stepper labels (reactive to locale changes) ────────────────────────────
-const steps = computed(() => {
-  const isRu = locale.value === 'ru'
-  const isKk = locale.value === 'kk'
-  return [
-    {
-      label:    isRu ? 'Имя' : isKk ? 'Есім' : 'Name',
-      hint:     isRu ? 'Введите полное имя человека.' : isKk ? 'Адамның толық атын енгізіңіз.' : 'Enter the full name of the person.',
-    },
-    {
-      label:    isRu ? 'Связи' : isKk ? 'Байланыс' : 'Relations',
-      hint:     isRu ? 'Выберите родителя или оставьте пустым для корневого узла.' : isKk ? 'Ата-ананы таңдаңыз немесе бос қалдырыңыз.' : 'Choose a parent or leave blank for a root node.',
-      skipHint: isRu ? 'Родитель не выбран — человек будет корневым.' : isKk ? 'Ата-ана таңдалмады — бастапқы түйін болады.' : 'No parent selected — will be a root node.',
-    },
-    {
-      label:    isRu ? 'Описание' : isKk ? 'Сипаттама' : 'Description',
-      hint:     isRu ? 'Необязательно. Добавьте титул, источник или историю.' : isKk ? 'Міндетті емес. Лауазым, сілтеме немесе тарих қосыңыз.' : 'Optional. Add designation, reference or history.',
-    },
-    {
-      label:    isRu ? 'Проверка' : isKk ? 'Тексеру' : 'Review',
-      hint:     isRu ? 'Проверьте данные перед сохранением.' : isKk ? 'Сақтамас бұрын деректерді тексеріңіз.' : 'Review the data before saving.',
-    },
-  ]
-})
+const steps = computed(() => [
+  { label: t('personForm.name.label'), hint: t('personForm.name.hint') },
+  {
+    label: t('personForm.relations.label'),
+    hint: t('personForm.relations.hint'),
+    skipHint: t('personForm.relations.skipHint'),
+  },
+  { label: t('personForm.description.label'), hint: t('personForm.description.hint') },
+  { label: t('personForm.review.label'), hint: t('personForm.review.hint') },
+])
 
-const navLabels = computed(() => {
-  const isRu = locale.value === 'ru'
-  const isKk = locale.value === 'kk'
-  return {
-    back: isRu ? 'Назад' : isKk ? 'Артқа' : 'Back',
-    next: isRu ? 'Далее' : isKk ? 'Келесі' : 'Next',
-  }
-})
+const navLabels = computed(() => ({
+  back: t('personForm.back'),
+  next: t('personForm.next'),
+}))
 
 watch(
   () => props.initialData,
@@ -294,10 +277,8 @@ watch(
 )
 
 function validateName() {
-  const isRu = locale.value === 'ru'
-  const isKk = locale.value === 'kk'
   if (!form.name.trim()) {
-    nameError.value = isRu ? 'Имя обязательно' : isKk ? 'Есім міндетті' : 'Name is required'
+    nameError.value = t('personForm.nameRequired')
     return false
   }
   nameError.value = ''

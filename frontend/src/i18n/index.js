@@ -73,6 +73,18 @@ export const messages = {
       confirmPasswordPlaceholder: 'Repeat password',
       passwordMinPlaceholder: 'Min 6 characters',
     },
+    plural: {
+      generations: '{n} generation | {n} generations',
+    },
+    personForm: {
+      name: { label: 'Name', hint: 'Enter the full name of the person.' },
+      relations: { label: 'Relations', hint: 'Choose a parent or leave blank for a root node.', skipHint: 'No parent selected — will be a root node.' },
+      description: { label: 'Description', hint: 'Optional. Add designation, reference or history.' },
+      review: { label: 'Review', hint: 'Review the data before saving.' },
+      back: 'Back',
+      next: 'Next',
+      nameRequired: 'Name is required',
+    },
     search: {
       noResults: 'Nobody found',
       overlayPlaceholder: "Person's name",
@@ -83,7 +95,7 @@ export const messages = {
       searchLabel: 'Search person',
       pathLabel: 'Find path between people',
       resultsFor: 'Results for',
-      recordsFound: 'records found',
+      recordsFound: '{n} record found | {n} records found',
     },
     tree: {
       heroKicker: 'Your living family map',
@@ -354,6 +366,18 @@ export const messages = {
       confirmPasswordPlaceholder: 'Повторите пароль',
       passwordMinPlaceholder: 'Минимум 6 символов',
     },
+    plural: {
+      generations: '{n} колено | {n} колена | {n} колен',
+    },
+    personForm: {
+      name: { label: 'Имя', hint: 'Введите полное имя человека.' },
+      relations: { label: 'Связи', hint: 'Выберите родителя или оставьте пустым для корневого узла.', skipHint: 'Родитель не выбран — человек будет корневым.' },
+      description: { label: 'Описание', hint: 'Необязательно. Добавьте титул, источник или историю.' },
+      review: { label: 'Проверка', hint: 'Проверьте данные перед сохранением.' },
+      back: 'Назад',
+      next: 'Далее',
+      nameRequired: 'Имя обязательно',
+    },
     search: {
       noResults: 'Никого не нашли',
       overlayPlaceholder: 'Имя человека',
@@ -364,7 +388,7 @@ export const messages = {
       searchLabel: 'Поиск человека',
       pathLabel: 'Найти путь между людьми',
       resultsFor: 'Результаты по запросу',
-      recordsFound: 'записей найдено',
+      recordsFound: '{n} запись найдена | {n} записи найдено | {n} записей найдено',
     },
     tree: {
       heroKicker: 'Живой архив родословной',
@@ -635,6 +659,18 @@ export const messages = {
       confirmPasswordPlaceholder: 'Құпиясөзді қайталаңыз',
       passwordMinPlaceholder: 'Кемінде 6 таңба',
     },
+    plural: {
+      generations: '{n} буын',
+    },
+    personForm: {
+      name: { label: 'Есім', hint: 'Адамның толық атын енгізіңіз.' },
+      relations: { label: 'Байланыс', hint: 'Ата-ананы таңдаңыз немесе бос қалдырыңыз.', skipHint: 'Ата-ана таңдалмады — бастапқы түйін болады.' },
+      description: { label: 'Сипаттама', hint: 'Міндетті емес. Лауазым, сілтеме немесе тарих қосыңыз.' },
+      review: { label: 'Тексеру', hint: 'Сақтамас бұрын деректерді тексеріңіз.' },
+      back: 'Артқа',
+      next: 'Келесі',
+      nameRequired: 'Есім міндетті',
+    },
     search: {
       noResults: 'Ешкім табылмады',
       overlayPlaceholder: 'Адамның есімі',
@@ -645,7 +681,7 @@ export const messages = {
       searchLabel: 'Адамды іздеу',
       pathLabel: 'Адамдар арасындағы жолды табу',
       resultsFor: 'Сұраныс бойынша нәтижелер',
-      recordsFound: 'жазба табылды',
+      recordsFound: '{n} жазба табылды',
     },
     tree: {
       heroKicker: 'Шежіре картасы',
@@ -883,6 +919,16 @@ const i18n = createI18n({
   locale,
   fallbackLocale: 'en',
   messages: normalizedMessages,
+  pluralRules: {
+    ru: (choice) => {
+      const n = Math.abs(choice) % 100
+      const n1 = n % 10
+      if (n > 10 && n < 20) return 2
+      if (n1 === 1) return 0
+      if (n1 >= 2 && n1 <= 4) return 1
+      return 2
+    },
+  },
 })
 
 export function setLocale(nextLocale) {
