@@ -2,7 +2,7 @@
 export function buildMenuItems({ isAuthenticated = false, isStaff = false, isAdmin = false } = {}) {
   const items = [
     { key: 'tree', to: '/tree', labelKey: 'nav.tree' },
-    { key: 'path', to: '/path', labelKey: 'nav.path' },
+    { key: 'relation', to: '/relation', labelKey: 'nav.path' },
   ]
   if (isAuthenticated) items.push({ key: 'add', to: '/person/new', labelKey: 'nav.addPerson' })
   if (isStaff) items.push({ key: 'moderation', to: '/moderation', labelKey: 'nav.moderation' })

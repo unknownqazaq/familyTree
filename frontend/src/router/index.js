@@ -2,11 +2,13 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import HomeView from '../views/HomeView.vue'
 
-const routes = [
+export const routes = [
   { path: '/', name: 'home', component: HomeView },
   { path: '/about', name: 'about', component: () => import('../views/AboutView.vue') },
   { path: '/search', name: 'search', component: () => import('../views/SearchView.vue') },
-  { path: '/path', name: 'path', component: () => import('../views/PathPage.vue') },
+  { path: '/relation', name: 'relation', component: () => import('../views/RelationPage.vue') },
+  // The old «Путь» page: keep shared links working.
+  { path: '/path', redirect: (to) => ({ path: '/relation', query: to.query }) },
   { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
   { path: '/register', name: 'register', component: () => import('../views/RegisterView.vue') },
   { path: '/tree', name: 'tree', component: () => import('../views/TreePage.vue'), meta: { fullscreen: true } },

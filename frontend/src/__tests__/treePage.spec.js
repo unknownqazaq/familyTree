@@ -418,3 +418,71 @@ describe('TreePage sheet height', () => {
   })
 })
 
+
+describe('TreePage after a user change (store reset)', () => {
+  it('a logout while mounted drops the old records and reloads the roots and the selection', async () => {
+    const auth = useAuthStore()
+    auth.token = 'token'
+    auth.user = { id: 1, role: 'user' }
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    expect(cardName().text()).toBe('Сақаба')
+
+    // Anonymous: the roots come back without the selection's branch for now.
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.persons = fixture.filter((p) => p.parent_id == null).map((p) => ({ ...p }))
+    })
+    auth.logout()
+    await flushPromises()
+    expect(treeStore.fetchRoots).toHaveBeenCalledTimes(1)
+    expect(treeStore.loadFocus).toHaveBeenCalledTimes(2)
+    expect(treeStore.loadFocus).toHaveBeenLastCalledWith(6)
+    // Nothing of the old selection while it reloads.
+    expect(canvasSelectedId()).toBe(null)
+    expect(wrapper.find('[data-node-id="6"]').exists()).toBe(false)
+    expect(wrapper.find('.selected-card h2').exists()).toBe(false)
+    expect(wrapper.find('.selected-card [role="progressbar"]').exists()).toBe(true)
+
+    await resolveFocus(6, null)
+    expect(wrapper.find('.selected-card [role="alert"]').text()).toBe('Person not found or hidden')
+    expect(wrapper.find('[data-node-id="1"]').exists()).toBe(true)
+  })
+
+  it('a selection in flight during the reset does not apply afterwards', async () => {
+    await mountAt('/tree/6')
+    const oldResolve = pending.get(6)
+    const oldPerson = treeStore.persons.find((p) => p.id === 6)
+    treeStore.reset()
+    await flushPromises()
+    oldResolve(oldPerson)
+    await flushPromises()
+    expect(canvasSelectedId()).toBe(null)
+    expect(wrapper.find('.selected-card [role="progressbar"]').exists()).toBe(true)
+    await resolveFocus(6)
+    expect(canvasSelectedId()).toBe(6)
+  })
+
+  it('a reset during the first roots load: one reload, no empty state', async () => {
+    let releaseFirst
+    let first = true
+    treeStore.fetchRoots = vi.fn(async () => {
+      if (first) {
+        first = false
+        await new Promise((r) => (releaseFirst = r))
+        return // a stale answer: the real store drops it
+      }
+      treeStore.persons = fixture.map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set(fixtureLoaded)
+    })
+    await mountAt('/tree/6')
+    treeStore.reset()
+    await flushPromises()
+    releaseFirst()
+    await flushPromises()
+    expect(treeStore.fetchRoots).toHaveBeenCalledTimes(2)
+    expect(treeStore.loadFocus).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('No persons in the tree yet.')
+    await resolveFocus(6)
+    expect(cardName().text()).toBe('Сақаба')
+  })
+})

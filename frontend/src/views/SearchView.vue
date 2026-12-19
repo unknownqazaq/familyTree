@@ -18,7 +18,7 @@
 
     <div v-if="searchStore.query" class="results-header">
       <h3 class="results-title">{{ t('search.resultsFor') }} "{{ searchStore.query }}"</h3>
-      <span class="results-count">&middot; {{ searchStore.results.length }} {{ t('search.recordsFound') }}</span>
+      <span class="results-count">&middot; {{ t('search.recordsFound', searchStore.results.length) }}</span>
     </div>
 
     <div v-if="searchStore.loading" class="loading-state">
