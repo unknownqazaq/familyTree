@@ -16,7 +16,7 @@
       <SearchBar :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
       <div v-if="selectedParent" class="selected-parent">
         {{ t('person.selected') }} {{ selectedParent.name }}
-        <button type="button" class="btn-remove" @click="clearParent">&times;</button>
+        <!-- No «×» when editing: the server ignores a null parent_id on update. -->
       </div>
     </div>
 
@@ -375,7 +375,10 @@ function onSubmit() {
     return
   }
   const { isWife: _wife, ...fields } = form
-  emit('submit', { ...fields, alt_name: altName.value || null, kind: kind.value })
+  // Editing sends '' for an emptied alt name: the server clears it ('' → NULL),
+  // while null would mean «not sent» and keep the old one.
+  const alt = altName.value || (props.isEdit ? '' : null)
+  emit('submit', { ...fields, alt_name: alt, kind: kind.value })
 }
 </script>
 

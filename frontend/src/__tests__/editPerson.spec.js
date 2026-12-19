@@ -9,6 +9,7 @@ import { createI18n } from 'vue-i18n'
 import { messages } from '../i18n/index.js'
 import { useTreeStore } from '../stores/tree'
 import EditPerson from '../views/EditPerson.vue'
+import RealPersonForm from '../components/PersonForm.vue'
 
 const Blank = { template: '<div />' }
 const PersonFormStub = {
@@ -23,7 +24,7 @@ let locale = 'en'
 let router
 let treeStore
 
-async function mountAt(path) {
+async function mountAt(path, stubs = { PersonForm: PersonFormStub }) {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -38,7 +39,7 @@ async function mountAt(path) {
   wrapper = mount(EditPerson, {
     global: {
       plugins: [router, createI18n({ legacy: false, locale, fallbackLocale: 'en', messages })],
-      stubs: { PersonForm: PersonFormStub },
+      stubs,
     },
   })
   await flushPromises()
@@ -111,5 +112,23 @@ describe('EditPerson parent and server errors', () => {
     await submit()
     expect(form().props('error')).toBe(text)
     expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
+  })
+})
+
+describe('EditPerson with the real form', () => {
+  it('erasing «Другое имя» sends a non-null empty string to updatePerson', async () => {
+    treeStore.fetchPerson = vi.fn(async (id) => ({ id, name: 'Сақаба', parent_id: 204, alt_name: 'Шаңия' }))
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { id, name: 'Сеңге', kind: 'person' } }))
+    await mountAt('/person/205/edit', { PersonForm: RealPersonForm })
+    const alt = wrapper.find('#person-alt-name')
+    expect(alt.element.value).toBe('Шаңия')
+    await alt.setValue('')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(treeStore.updatePerson).toHaveBeenCalledTimes(1)
+    const [id, body] = treeStore.updatePerson.mock.calls[0]
+    expect(id).toBe(205)
+    expect(body.alt_name).toBe('')
+    expect(body).toMatchObject({ parent_id: 204, kind: 'person' })
   })
 })
