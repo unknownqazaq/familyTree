@@ -210,7 +210,6 @@ export const messages = {
       spouses: '{wife} is the wife of {husband}',
       coWives: '{a} and {b} are wives of {husband}',
       viaMother: 'mother — {name}',
-      wifeOf: 'wife of {name}',
       motherOfLine: '{a} is the mother of the branch that {b} comes from',
     },
     treeMap: {
@@ -571,7 +570,6 @@ export const messages = {
       spouses: '{wife} — жена {husband}',
       coWives: '{a} и {b} — жёны {husband}',
       viaMother: 'мать — {name}',
-      wifeOf: 'жена {name}',
       motherOfLine: '{a} — мать ветки, из которой {b}',
     },
     treeMap: {
@@ -932,7 +930,6 @@ export const messages = {
       spouses: '{wife} — {husband} әйелі',
       coWives: '{a} мен {b} — {husband} әйелдері',
       viaMother: 'шеше — {name}',
-      wifeOf: '{name} әйелі',
       motherOfLine: '{a} — {b} шыққан тармақтың шешесі',
     },
     treeMap: {
