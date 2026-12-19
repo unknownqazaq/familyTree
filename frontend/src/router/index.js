@@ -6,6 +6,7 @@ const routes = [
   { path: '/', name: 'home', component: HomeView },
   { path: '/about', name: 'about', component: () => import('../views/AboutView.vue') },
   { path: '/search', name: 'search', component: () => import('../views/SearchView.vue') },
+  { path: '/path', name: 'path', component: () => import('../views/PathPage.vue') },
   { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
   { path: '/register', name: 'register', component: () => import('../views/RegisterView.vue') },
   { path: '/tree', name: 'tree', component: () => import('../views/TreePage.vue'), meta: { fullscreen: true } },
