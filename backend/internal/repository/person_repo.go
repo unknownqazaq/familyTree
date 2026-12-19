@@ -230,3 +230,26 @@ func (r *PersonRepository) GetRecent(limit int) ([]models.Person, error) {
 	err := r.db.Select(&persons, "SELECT * FROM persons ORDER BY created_at DESC LIMIT $1", limit)
 	return persons, err
 }
+
+// SetChildOrder assigns sort_order 1..n to ordered and clears it for cleared,
+// atomically. Every UPDATE is guarded by parent_id so ids of other parents are
+// never touched; updated_at and status are left alone.
+func (r *PersonRepository) SetChildOrder(parentID int, ordered []int, cleared []int) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+
+	for i, id := range ordered {
+		if _, err := tx.Exec(`UPDATE persons SET sort_order = $1 WHERE id = $2 AND parent_id = $3`, i+1, id, parentID); err != nil {
+			return err
+		}
+	}
+	for _, id := range cleared {
+		if _, err := tx.Exec(`UPDATE persons SET sort_order = NULL WHERE id = $1 AND parent_id = $2`, id, parentID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

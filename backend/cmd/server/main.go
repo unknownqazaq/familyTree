@@ -84,6 +84,7 @@ func main() {
 		{
 			personsAuth.POST("", personHandler.CreatePerson)
 			personsAuth.PUT("/:id", personHandler.UpdatePerson)
+			personsAuth.PUT("/:id/children/order", personHandler.ReorderChildren)
 			personsAuth.DELETE("/:id", personHandler.DeletePerson)
 		}
 

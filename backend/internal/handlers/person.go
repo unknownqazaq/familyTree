@@ -168,3 +168,36 @@ func (h *PersonHandler) GetChildren(c *gin.Context) {
 
 	c.JSON(http.StatusOK, children)
 }
+
+type reorderChildrenRequest struct {
+	IDs []int `json:"ids"`
+}
+
+func (h *PersonHandler) ReorderChildren(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	var req reorderChildrenRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	children, err := h.personService.ReorderChildren(id, req.IDs, middleware.GetUserID(c), middleware.GetRole(c))
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch err.Error() {
+		case "person not found":
+			status = http.StatusNotFound
+		case "not authorized to edit this person":
+			status = http.StatusForbidden
+		case "invalid child order":
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, children)
+}

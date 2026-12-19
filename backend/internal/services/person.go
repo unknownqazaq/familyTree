@@ -18,6 +18,7 @@ type PersonRepository interface {
 	SearchForUser(query string, userID int, limit int) ([]models.Person, error)
 	GetChildren(parentID int) ([]models.Person, error)
 	GetChildrenForUser(parentID, userID int) ([]models.Person, error)
+	SetChildOrder(parentID int, ordered []int, cleared []int) error
 	GetRootsPublic() ([]models.Person, error)
 	GetRootsForUser(userID int) ([]models.Person, error)
 	GetAllPublic() ([]models.Person, error)
@@ -283,6 +284,50 @@ func (s *PersonService) GetChildren(parentID, userID int, role string) ([]models
 		return s.repo.GetChildren(parentID)
 	}
 	return s.repo.GetChildrenForUser(parentID, userID)
+}
+
+// ReorderChildren sets the manual birth order of the children visible to the
+// caller. ids must be a duplicate-free subset of those visible children; the
+// remaining visible children get their order cleared. Children the caller
+// cannot see are never touched, and status is never changed.
+func (s *PersonService) ReorderChildren(parentID int, ids []int, userID int, role string) ([]models.Person, error) {
+	parent, err := s.repo.GetByID(parentID)
+	if err != nil {
+		return nil, errors.New("person not found")
+	}
+	if !s.canEdit(parent, userID, role) {
+		return nil, errors.New("not authorized to edit this person")
+	}
+
+	visible, err := s.GetChildren(parentID, userID, role)
+	if err != nil {
+		return nil, err
+	}
+	visibleSet := make(map[int]bool, len(visible))
+	for _, c := range visible {
+		visibleSet[c.ID] = true
+	}
+	seen := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if !visibleSet[id] || seen[id] {
+			return nil, errors.New("invalid child order")
+		}
+		seen[id] = true
+	}
+	cleared := []int{}
+	for _, c := range visible {
+		if !seen[c.ID] {
+			cleared = append(cleared, c.ID)
+		}
+	}
+	if ids == nil {
+		ids = []int{}
+	}
+
+	if err := s.repo.SetChildOrder(parentID, ids, cleared); err != nil {
+		return nil, err
+	}
+	return s.GetChildren(parentID, userID, role)
 }
 
 // GetPending returns persons awaiting moderation.

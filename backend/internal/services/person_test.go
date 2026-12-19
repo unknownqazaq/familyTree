@@ -14,6 +14,23 @@ type mockPersonRepo struct {
 	persons  map[int]*models.Person
 	editors  map[[2]int]bool // [personID, userID] → true
 	createFn func(*models.Person) error
+
+	orderCalls      []orderCall
+	updateCalls     int
+	publishCalls    int
+	childrenCalls   int
+	childrenUserCal int
+}
+
+type orderCall struct {
+	parent  int
+	ordered []int
+	cleared []int
+}
+
+func (m *mockPersonRepo) SetChildOrder(parentID int, ordered []int, cleared []int) error {
+	m.orderCalls = append(m.orderCalls, orderCall{parentID, ordered, cleared})
+	return nil
 }
 
 func newMockRepo() *mockPersonRepo {
@@ -45,6 +62,7 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 }
 
 func (m *mockPersonRepo) Update(p *models.Person) error {
+	m.updateCalls++
 	m.persons[p.ID] = p
 	return nil
 }
@@ -77,6 +95,7 @@ func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.P
 	return nil, nil
 }
 func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
+	m.childrenCalls++
 	var out []models.Person
 	for _, p := range m.persons {
 		if p.ParentID != nil && *p.ParentID == pid {
@@ -86,6 +105,7 @@ func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
 	return out, nil
 }
 func (m *mockPersonRepo) GetChildrenForUser(parentID, userID int) ([]models.Person, error) {
+	m.childrenUserCal++
 	var out []models.Person
 	for _, p := range m.persons {
 		if p.ParentID == nil || *p.ParentID != parentID {
@@ -112,6 +132,7 @@ func (m *mockPersonRepo) GetAllForUser(uid int) ([]models.Person, error)   { ret
 func (m *mockPersonRepo) GetPending() ([]models.Person, error)             { return nil, nil }
 func (m *mockPersonRepo) GetRecent(limit int) ([]models.Person, error)     { return nil, nil }
 func (m *mockPersonRepo) Publish(id int) error {
+	m.publishCalls++
 	if p, ok := m.persons[id]; ok {
 		p.Status = "published"
 	}
@@ -601,5 +622,111 @@ func TestUpdate_KindAndAltName_KeepStatus(t *testing.T) {
 	p, err := NewPersonService(repo).Update(3, &models.UpdatePersonParams{Kind: strp("wife"), AltName: strp("Alt")}, 1, "user")
 	if err != nil || p.Status != "published" || p.Kind != "wife" || p.AltName == nil || *p.AltName != "Alt" {
 		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+// ─── ReorderChildren ─────────────────────────────────────────────────────────
+
+func reorderRepo() *mockPersonRepo {
+	m := newMockRepo() // person 1 created by user 1
+	parent := 1
+	other := 99
+	for _, id := range []int{5, 6, 7} {
+		m.persons[id] = &models.Person{ID: id, Name: "c", ParentID: &parent, Access: "public", Status: "published", CreatedBy: &other}
+	}
+	m.persons[8] = &models.Person{ID: 8, Name: "hidden", ParentID: &parent, Access: "private", Status: "published", CreatedBy: &other}
+	return m
+}
+
+func TestReorder_ParentNotFound(t *testing.T) {
+	m := reorderRepo()
+	_, err := NewPersonService(m).ReorderChildren(404, []int{5}, 1, "user")
+	if err == nil || err.Error() != "person not found" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestReorder_NotEditor(t *testing.T) {
+	m := reorderRepo()
+	_, err := NewPersonService(m).ReorderChildren(1, []int{5}, 42, "user")
+	if err == nil || err.Error() != "not authorized to edit this person" {
+		t.Fatalf("got %v", err)
+	}
+	if len(m.orderCalls) != 0 {
+		t.Fatal("SetChildOrder must not be called")
+	}
+}
+
+func TestReorder_ForeignId(t *testing.T) {
+	m := reorderRepo()
+	for _, ids := range [][]int{{5, 999}, {8}} { // unknown, and hidden
+		_, err := NewPersonService(m).ReorderChildren(1, ids, 1, "user")
+		if err == nil || err.Error() != "invalid child order" {
+			t.Fatalf("ids %v: got %v", ids, err)
+		}
+	}
+	if len(m.orderCalls) != 0 {
+		t.Fatal("SetChildOrder must not be called")
+	}
+}
+
+func TestReorder_DuplicateId(t *testing.T) {
+	m := reorderRepo()
+	_, err := NewPersonService(m).ReorderChildren(1, []int{5, 5}, 1, "user")
+	if err == nil || err.Error() != "invalid child order" {
+		t.Fatalf("got %v", err)
+	}
+	if len(m.orderCalls) != 0 {
+		t.Fatal("SetChildOrder must not be called")
+	}
+}
+
+func TestReorder_HiddenChildUntouched(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, []int{7, 5}, 1, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.orderCalls) != 1 {
+		t.Fatalf("calls: %d", len(m.orderCalls))
+	}
+	c := m.orderCalls[0]
+	if c.parent != 1 || len(c.ordered) != 2 || c.ordered[0] != 7 || c.ordered[1] != 5 ||
+		len(c.cleared) != 1 || c.cleared[0] != 6 {
+		t.Fatalf("unexpected call %+v", c)
+	}
+}
+
+func TestReorder_EmptyClearsAllVisible(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, nil, 1, "user"); err != nil {
+		t.Fatal(err)
+	}
+	c := m.orderCalls[0]
+	if len(c.ordered) != 0 || len(c.cleared) != 3 {
+		t.Fatalf("unexpected call %+v", c)
+	}
+}
+
+func TestReorder_AdminSeesAll(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, []int{8, 5}, 999, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if m.childrenUserCal != 0 || m.childrenCalls == 0 {
+		t.Fatalf("admin must use GetChildren (user=%d admin=%d)", m.childrenUserCal, m.childrenCalls)
+	}
+	c := m.orderCalls[0]
+	if len(c.cleared) != 2 {
+		t.Fatalf("cleared %v", c.cleared)
+	}
+}
+
+func TestReorder_DoesNotTouchStatus(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, []int{7, 5}, 1, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if m.updateCalls != 0 || m.publishCalls != 0 {
+		t.Fatalf("update=%d publish=%d", m.updateCalls, m.publishCalls)
 	}
 }
