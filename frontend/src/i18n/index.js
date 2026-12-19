@@ -3,7 +3,7 @@ import { safeGetItem, safeSetItem } from '../utils/storage'
 
 export const LOCALE_STORAGE_KEY = 'app_locale'
 
-const messages = {
+export const messages = {
   en: {
     nav: {
       brand: 'Family Tree',

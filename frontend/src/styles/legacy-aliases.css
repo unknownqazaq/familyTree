@@ -1,0 +1,57 @@
+/* Old --c-* variables mapped onto the new tokens. Removed in Task 9. */
+:root {
+  --font-sans: var(--font);
+  --font-mono: ui-monospace, 'SF Mono', Consolas, monospace;
+
+  --c-bg: var(--bg-2);
+  --c-bg-2: var(--bg);
+  --c-bg-3: var(--bg-2);
+  --c-bg-4: var(--line);
+
+  --c-text: var(--text);
+  --c-text-2: var(--text-2);
+  --c-text-3: var(--text-3);
+  --c-text-4: var(--text-3);
+
+  --c-fill: var(--bg-2);
+  --c-fill-2: var(--line);
+  --c-fill-3: var(--bg-2);
+
+  --c-sep: var(--line);
+  --c-sep-opaque: var(--line);
+
+  --c-primary: var(--accent);
+  --c-primary-d: var(--accent-hover);
+  --c-primary-glow: transparent;
+
+  --c-red: var(--danger);
+  --c-green: var(--accent);
+  --c-yellow: var(--warn);
+  --c-orange: var(--fab);
+
+  --c-gold: var(--accent);
+  --c-gold-d: var(--accent-hover);
+
+  --c-badge-green-bg: var(--node-branch-bg);
+  --c-badge-green-text: var(--node-branch-text);
+  --c-badge-yellow-bg: var(--bg-2);
+  --c-badge-yellow-text: var(--warn);
+
+  --c-indigo: var(--accent);
+  --c-indigo-d: var(--accent-hover);
+  --c-indigo-glow: transparent;
+
+  --c-step-done: var(--accent);
+  --c-step-connector: var(--line);
+
+  --c-surface: var(--bg);
+  --c-surface-2: var(--bg-2);
+  --c-border: var(--line);
+  --c-border-2: var(--line);
+  --c-shadow: rgba(0, 0, 0, 0.12);
+
+  --c-input-bg: var(--bg);
+  --c-input-border: var(--line);
+  --c-input-focus: var(--accent);
+  --c-input-shadow: transparent;
+}
