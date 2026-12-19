@@ -59,10 +59,12 @@ function seed(list) {
 
 function deferred() {
   let resolve
-  const promise = new Promise((r) => {
-    resolve = r
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 async function mountAt(path) {
@@ -197,6 +199,21 @@ describe('PersonProfile sections', () => {
     expect(section('children').findAll('.chip')).toHaveLength(0)
   })
 
+  it('section counts only once the list is loaded', async () => {
+    const slowKids = deferred()
+    const slowSibs = deferred()
+    overrides.set('/persons/125/children', () => slowKids.promise)
+    overrides.set('/persons/89/children', () => slowSibs.promise)
+    await mountAt('/person/125')
+    expect(section('children').find('h2').text()).toBe('Дети')
+    expect(section('siblings').find('h2').text()).toBe('Братья')
+    slowKids.reject(networkError())
+    slowSibs.resolve({ data: [P(201, 'A', 89), { ...CHAIN[4] }] })
+    await flushPromises()
+    expect(section('children').find('h2').text()).toBe('Дети')
+    expect(section('siblings').find('h2').text()).toBe('Братья · 1')
+  })
+
   it('children fetch error shows retry', async () => {
     let fail = true
     overrides.set('/persons/125/children', async () => {
@@ -278,6 +295,23 @@ describe('PersonProfile navigation and states', () => {
     await flushPromises()
     expect(chipNames('children')).toEqual(['Екіншінің баласы'])
     expect(wrapper.find('h1').text()).toBe('Екінші')
+  })
+
+  it('a failed record load (not 404) shows an error and «Повторить» reloads', async () => {
+    let fail = true
+    overrides.set('/persons/125', async () => {
+      if (fail) throw networkError()
+      return { data: { ...db.get(125) } }
+    })
+    await mountAt('/person/125')
+    expect(wrapper.text()).toContain('Не удалось загрузить')
+    expect(wrapper.text()).not.toContain('Человек не найден или скрыт')
+    expect(wrapper.find('a[href="/tree"]').exists()).toBe(false)
+    fail = false
+    await wrapper.find('.profile__load-error button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('ЕСЕНТАЙ')
+    expect(lineNames()).toHaveLength(5)
   })
 
   it('not found', async () => {

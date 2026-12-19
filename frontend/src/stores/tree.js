@@ -144,6 +144,20 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
+  /**
+   * Like fetchPerson, but tells «not found or hidden» (404) apart from other
+   * failures, and leaves the shared loading/error state alone.
+   * @returns {Promise<{ status: 'ok'|'notFound'|'error', person: object|null }>}
+   */
+  async function fetchPersonResult(id) {
+    try {
+      const { data } = await api.get(`/persons/${id}`)
+      return data ? { status: 'ok', person: data } : { status: 'error', person: null }
+    } catch (e) {
+      return { status: e?.response?.status === 404 ? 'notFound' : 'error', person: null }
+    }
+  }
+
   async function createPerson(personData) {
     const { data } = await api.post('/persons', personData)
     return data
@@ -176,18 +190,32 @@ export const useTreeStore = defineStore('tree', () => {
     return 'root'
   }
 
+  /** First id on the chain from personId that is not in the store; null at a root or a cycle. */
+  function firstMissingId(personId) {
+    const byId = new Map(persons.value.map((p) => [p.id, p]))
+    const seen = new Set()
+    let id = personId
+    while (id != null) {
+      const p = byId.get(id)
+      if (!p) return id
+      if (seen.has(id)) return null
+      seen.add(id)
+      id = p.parent_id
+    }
+    return null
+  }
+
   /**
-   * Ensure a person and all their ancestors are loaded in the store.
-   * Walks up the parent_id chain until reaching a root or an already-loaded node.
-   * Resolves to how the chain ended: 'root' | 'hidden' (404) | 'error'.
-   * Whatever was loaded is kept in every case.
+   * Fetch upwards from startId until an id already in the store, a failure,
+   * or an ancestor known to be hidden. Fetched records are added to the store.
    */
-  async function loadAncestorChain(personId) {
+  async function fetchChainFrom(startId, personId) {
     const existingIds = new Set(persons.value.map((p) => p.id))
     const toAdd = []
-    let currentId = personId
+    let currentId = startId
 
     while (currentId != null && !existingIds.has(currentId)) {
+      if (currentId !== personId && chainEndStatus.get(currentId) === 'hidden') break
       try {
         const { data } = await api.get(`/persons/${currentId}`)
         if (!data) {
@@ -209,6 +237,26 @@ export const useTreeStore = defineStore('tree', () => {
       const current = new Set(persons.value.map((p) => p.id))
       const fresh = toAdd.filter((p) => !current.has(p.id))
       if (fresh.length > 0) persons.value = [...persons.value, ...fresh]
+    }
+  }
+
+  /**
+   * Ensure a person and all their ancestors are loaded in the store.
+   * Resumes from wherever the chain is cut (the person, or an ancestor whose
+   * earlier fetch failed), so calling it again retries a network error. An
+   * ancestor known to be hidden (404) is not requested again; the person
+   * itself always is.
+   * Resolves to how the chain ended: 'root' | 'hidden' (404) | 'error'.
+   * Whatever was loaded is kept in every case.
+   */
+  async function loadAncestorChain(personId) {
+    const attempted = new Set()
+    for (;;) {
+      const missing = firstMissingId(personId)
+      if (missing == null || attempted.has(missing)) break
+      if (missing !== personId && chainEndStatus.get(missing) === 'hidden') break
+      attempted.add(missing)
+      await fetchChainFrom(missing, personId)
     }
     return chainStatusFromStore(personId)
   }
@@ -277,6 +325,7 @@ export const useTreeStore = defineStore('tree', () => {
     fetchRoots,
     fetchFullTree,
     fetchPerson,
+    fetchPersonResult,
     fetchNodeChildren,
     isNodeLoading,
     addPersonToStore,

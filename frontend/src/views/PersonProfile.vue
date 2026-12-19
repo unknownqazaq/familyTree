@@ -16,6 +16,11 @@
     <router-link to="/tree" class="btn btn-primary">{{ t('profile.toTree') }}</router-link>
   </div>
 
+  <div v-else-if="pageState === 'error'" class="card profile__not-found profile__load-error">
+    <p role="alert">{{ t('profile.loadFailed') }}</p>
+    <button type="button" class="btn btn-primary" @click="reload">{{ t('tree.retry') }}</button>
+  </div>
+
   <div v-else class="profile">
     <header class="card profile__head">
       <div class="profile__title-row">
@@ -75,7 +80,7 @@
 
     <div class="profile__main">
       <section class="card profile__section profile__children">
-        <h2 class="profile__section-title">{{ t('profile.children', { n: kids.items.length }) }}</h2>
+        <h2 class="profile__section-title">{{ kids.state === 'ready' ? t('profile.children', { n: kids.items.length }) : t('profile.childrenTitle') }}</h2>
         <div v-if="kids.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
           <span v-for="n in 3" :key="n"></span>
         </div>
@@ -88,7 +93,7 @@
       </section>
 
       <section v-if="showSiblings" class="card profile__section profile__siblings">
-        <h2 class="profile__section-title">{{ t('profile.siblings', { n: sibs.items.length }) }}</h2>
+        <h2 class="profile__section-title">{{ sibs.state === 'ready' ? t('profile.siblings', { n: sibs.items.length }) : t('profile.siblingsTitle') }}</h2>
         <div v-if="sibs.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
           <span v-for="n in 3" :key="n"></span>
         </div>
@@ -155,7 +160,7 @@ const authStore = useAuthStore()
 const { t } = useI18n()
 
 // ─── Page state ──────────────────────────────────────────────────────────────
-/** 'loading' | 'ready' | 'notFound' */
+/** 'loading' | 'ready' | 'notFound' | 'error' */
 const pageState = ref('loading')
 const person = ref(null)
 const kids = reactive({ state: 'loading', items: [] })
@@ -193,10 +198,10 @@ async function load(id) {
     pageState.value = 'notFound'
     return
   }
-  const data = await treeStore.fetchPerson(id)
+  const { status, person: data } = await treeStore.fetchPersonResult(id)
   if (mine !== seq.page) return
-  if (!data) {
-    pageState.value = 'notFound'
+  if (status !== 'ok') {
+    pageState.value = status
     return
   }
   person.value = data
@@ -204,6 +209,11 @@ async function load(id) {
   loadChildren(id)
   loadSiblings(data)
   loadLine(id)
+}
+
+/** «Retry» after a failed record load: reload everything for the current :id. */
+function reload() {
+  load(parseId(route.params.id))
 }
 
 async function loadChildren(id) {
@@ -244,10 +254,6 @@ async function loadLine(id) {
   lineStatus.value = 'loading'
   let status
   try {
-    // loadAncestorChain stops at the first record already in the store, so a
-    // line cut by an earlier failure (e.g. before «Retry») resumes from the cut.
-    const top = buildLineage(id, buildPersonById(treeStore.persons))[0]
-    if (top?.parent_id != null) await treeStore.loadAncestorChain(top.parent_id)
     status = await treeStore.loadAncestorChain(id)
   } catch {
     status = 'error'
