@@ -412,7 +412,9 @@ async function handleSubmit(formData) {
     } else {
       await treeStore.createPerson(formData)
     }
-    router.push(!isEdit.value && parentId.value ? '/tree/' + parentId.value : '/tree')
+    // Back to where the user was: the edited person, or the new person's parent.
+    if (isEdit.value) router.push('/tree/' + route.params.id)
+    else router.push(parentId.value ? '/tree/' + parentId.value : '/tree')
   } catch (e) {
     const status = e.response?.status
     const msg = e.response?.data?.error
