@@ -51,6 +51,7 @@
         <p v-else-if="relation.kind === 'none'" class="relation__message">{{ t('relation.none') }}</p>
         <template v-else>
           <h2 class="relation__headline">{{ headline }}</h2>
+          <p v-if="viaMother" class="relation__via-mother">{{ viaMother }}</p>
           <p v-if="summary" class="relation__summary">{{ summary }}</p>
           <div class="relation__table-wrap">
             <RelationTable
@@ -91,7 +92,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { buildPersonById } from '../utils/treeUtils'
-import { buildLineage } from '../utils/lineage'
+import { buildLineage, displayName, isWife } from '../utils/lineage'
 import { computeRelation } from '../utils/relation'
 import { parseId } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
@@ -233,12 +234,45 @@ function retry() {
   if (computedIds.a != null && computedIds.b != null) compute(computedIds.a, computedIds.b)
 }
 
-const nameA = computed(() => personById.value.get(computedIds.a)?.name ?? '')
-const nameB = computed(() => personById.value.get(computedIds.b)?.name ?? '')
+/** A wife is labelled with her husband: «Күнбөпе (жена 18.Жанжігіт)». */
+function labelOf(id) {
+  const p = personById.value.get(id)
+  if (!p) return ''
+  const husband = isWife(p) ? personById.value.get(p.parent_id) : null
+  const base = displayName(p)
+  return husband ? `${base} (${t('relation.wifeOf', { name: husband.name })})` : base
+}
+const nameA = computed(() => labelOf(computedIds.a))
+const nameB = computed(() => labelOf(computedIds.b))
+
+/**
+ * A wife is the direct ancestor of the other person through her own son:
+ * the relation is an `ancestor` one (computed from her husband), the
+ * ancestor side is the wife (`aIsWife`/`bIsWife`), and the first row below
+ * the husband carries her as the descendant's `aMother`/`bMother`.
+ */
+const motherOfLine = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'ancestor') return null
+  const [wifeId, otherId, otherSide, isW] =
+    r.ancestor === 'a'
+      ? [computedIds.a, computedIds.b, 'b', r.aIsWife]
+      : [computedIds.b, computedIds.a, 'a', r.bIsWife]
+  if (!isW) return null
+  const mother = r.rows[1]?.[otherSide + 'Mother']
+  if (!mother || mother.id !== wifeId) return null
+  return { a: displayName(personById.value.get(wifeId)), b: displayName(personById.value.get(otherId)) }
+})
+
+const viaMother = computed(() => {
+  const m = relation.value?.kind === 'common' ? relation.value.lcaMother : null
+  return m ? t('relation.viaMother', { name: displayName(m) }) : ''
+})
 
 const headline = computed(() => {
   const r = relation.value
   if (r?.kind === 'common') return t('relation.headline', { a: nameA.value, b: nameB.value, lca: r.lca.name })
+  if (motherOfLine.value) return t('relation.motherOfLine', motherOfLine.value)
   if (r?.kind === 'ancestor') {
     const [x, y] = r.ancestor === 'a' ? [nameA.value, nameB.value] : [nameB.value, nameA.value]
     return t('relation.ancestor', { x, y, n: t('plural.generations', r.distance) })
@@ -405,6 +439,11 @@ onBeforeUnmount(() => {
   font-size: 22px;
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+.relation__via-mother {
+  font-size: 14px;
+  color: var(--text-2);
+  margin-top: -6px;
 }
 .relation__summary {
   font-size: 15px;

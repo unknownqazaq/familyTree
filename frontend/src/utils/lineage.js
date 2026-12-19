@@ -74,3 +74,13 @@ export function collapseLineage(line, { max = 10, head = 3, tail = 6 } = {}) {
     ...flat(units.slice(units.length - tail)),
   ]
 }
+
+/**
+ * Name for display: «Сақаба (Шаңия)» when an alternative name is set.
+ * @param {{ name?: string, alt_name?: string|null }|null|undefined} person
+ * @returns {string}
+ */
+export function displayName(person) {
+  const alt = typeof person?.alt_name === 'string' ? person.alt_name.trim() : ''
+  return alt ? `${person.name} (${alt})` : (person?.name ?? '')
+}

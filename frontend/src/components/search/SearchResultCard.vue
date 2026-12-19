@@ -4,7 +4,7 @@
     <div class="card-content">
       <div class="card-main">
         <div class="name-row">
-          <h4 class="person-name">{{ person.name }}</h4>
+          <h4 class="person-name">{{ displayName(person) }}</h4>
           <span :class="['badge', person.access === 'public' ? 'badge-public' : 'badge-private']">
             {{ person.access }}
           </span>
@@ -24,6 +24,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { displayName } from '../../utils/lineage'
 
 const props = defineProps({
   person: { type: Object, required: true },

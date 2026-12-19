@@ -23,7 +23,7 @@
           />
           <ul v-if="results.length" class="results">
             <li v-for="p in results" :key="p.id">
-              <button class="result" type="button" @click="select(p)">{{ p.name }}</button>
+              <button class="result" type="button" @click="select(p)">{{ displayName(p) }}</button>
             </li>
           </ul>
           <p v-else-if="searched" class="empty" role="status">{{ t('search.noResults') }}</p>
@@ -39,6 +39,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../../stores/ui'
 import { useTreeStore } from '../../stores/tree'
+import { displayName } from '../../utils/lineage'
 import { useModalKeys } from '../../composables/useModalKeys'
 
 const ui = useUiStore()

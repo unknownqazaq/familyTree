@@ -206,6 +206,10 @@ export const messages = {
       share: 'Share',
       openTree: 'Open in tree',
       reset: 'Choose other people',
+      motherNote: 'mother: {name}',
+      viaMother: 'mother — {name}',
+      wifeOf: 'wife of {name}',
+      motherOfLine: '{a} is the mother of the branch that {b} comes from',
     },
     treeMap: {
       title: 'Family Mind Map',
@@ -561,6 +565,10 @@ export const messages = {
       share: 'Поделиться',
       openTree: 'Открыть в дереве',
       reset: 'Выбрать других людей',
+      motherNote: 'мать: {name}',
+      viaMother: 'мать — {name}',
+      wifeOf: 'жена {name}',
+      motherOfLine: '{a} — мать ветки, из которой {b}',
     },
     treeMap: {
       title: 'Mind Map семьи',
@@ -916,6 +924,10 @@ export const messages = {
       share: 'Бөлісу',
       openTree: 'Шежіреден ашу',
       reset: 'Басқа адамдарды таңдау',
+      motherNote: 'шешесі: {name}',
+      viaMother: 'шеше — {name}',
+      wifeOf: '{name} әйелі',
+      motherOfLine: '{a} — {b} шыққан тармақтың шешесі',
     },
     treeMap: {
       title: 'Отбасы Mind Map',
