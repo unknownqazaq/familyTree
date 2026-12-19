@@ -1,7 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
 import { computeVisibleNodes } from '../utils/treeAccordion.js'
-import { vi } from 'vitest'
 import {
   LAYOUT,
   PILL,

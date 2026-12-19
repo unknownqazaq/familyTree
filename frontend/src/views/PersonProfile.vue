@@ -148,7 +148,7 @@ onMounted(async () => {
 }
 .breadcrumb a { color: var(--accent); text-decoration: none; }
 .breadcrumb a:hover { text-decoration: underline; }
-.sep { color: var(--line); }
+.sep { color: var(--text-3); }
 .current { color: var(--text); font-weight: 500; }
 
 .profile-header {
