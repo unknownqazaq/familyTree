@@ -15,31 +15,40 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 
 const props = defineProps({
   placeholder: { type: String, default: '' },
+  modelValue: { type: String, default: undefined },
 })
 
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'update:modelValue'])
 
 const treeStore = useTreeStore()
 const { t } = useI18n()
-const query = ref('')
+const query = ref(props.modelValue ?? '')
 const results = ref([])
+
+watch(
+  () => props.modelValue,
+  (v) => {
+    if (v !== undefined && v !== query.value) query.value = v
+  },
+)
 
 const placeholderText = computed(() => props.placeholder || t('search.personsPlaceholder'))
 
 let debounceTimer = null
 
 function onSearch() {
+  emit('update:modelValue', query.value)
   clearTimeout(debounceTimer)
   debounceTimer = setTimeout(async () => {
     if (query.value.length >= 2) {
-      await treeStore.searchPersons(query.value)
-      results.value = treeStore.searchResults
+      const found = await treeStore.searchPersons(query.value)
+      if (found) results.value = found
     } else {
       results.value = []
     }
@@ -49,6 +58,7 @@ function onSearch() {
 function selectPerson(person) {
   emit('select', person)
   query.value = person.name
+  emit('update:modelValue', person.name)
   results.value = []
 }
 </script>

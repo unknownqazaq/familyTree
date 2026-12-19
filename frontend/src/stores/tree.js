@@ -232,7 +232,7 @@ export const useTreeStore = defineStore('tree', () => {
     const mine = ++searchSeq
     if (!query || query.length < 2) {
       searchResults.value = []
-      return
+      return []
     }
     let results = []
     try {
@@ -241,7 +241,9 @@ export const useTreeStore = defineStore('tree', () => {
     } catch {
       results = []
     }
-    if (mine === searchSeq) searchResults.value = results
+    if (mine !== searchSeq) return null
+    searchResults.value = results
+    return results
   }
 
   async function findPath(fromId, toId) {
