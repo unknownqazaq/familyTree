@@ -280,12 +280,42 @@ function onMouseDown(event) {
 function onTouchStart(event) {
   stopAnimation()
   touchActive.value = true
+  trackTouchTarget(event.target)
   handleViewportTouchStart(event)
 }
 function onTouchEnd(event) {
   handleViewportTouchEnd(event)
   if (!event.touches || event.touches.length === 0) touchActive.value = false
 }
+
+// The touch gesture (and touchActive, which defers every fit) must not stay
+// stuck when the end of a touch never reaches the viewport. Touch events go to
+// the element where the touch started; if that pill left the DOM mid-touch,
+// the event is dispatched to the detached element only and bubbles nowhere,
+// so we also listen on the touch target itself, and on window as a fallback.
+function onStrayTouchEnd(event) {
+  if (!touchActive.value) return
+  const target = event.target
+  if (target?.isConnected && viewportRef.value?.contains(target)) return // the viewport handles it
+  onTouchEnd(event)
+}
+const touchTargets = new Set()
+function trackTouchTarget(target) {
+  if (!target?.addEventListener || target === viewportRef.value || touchTargets.has(target)) return
+  touchTargets.add(target)
+  target.addEventListener('touchend', onStrayTouchEnd)
+  target.addEventListener('touchcancel', onStrayTouchEnd)
+}
+function releaseTouchTargets() {
+  touchTargets.forEach((target) => {
+    target.removeEventListener('touchend', onStrayTouchEnd)
+    target.removeEventListener('touchcancel', onStrayTouchEnd)
+  })
+  touchTargets.clear()
+}
+watch(touchActive, (active) => {
+  if (!active) releaseTouchTargets()
+})
 
 onMounted(() => {
   const vp = viewportRef.value
@@ -298,6 +328,8 @@ onMounted(() => {
   window.addEventListener('mousemove', handleWindowMouseMove)
   window.addEventListener('mouseup', handleWindowMouseUp)
   window.addEventListener('blur', handleWindowMouseUp)
+  window.addEventListener('touchend', onStrayTouchEnd)
+  window.addEventListener('touchcancel', onStrayTouchEnd)
   fit()
 })
 
@@ -314,6 +346,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', handleWindowMouseMove)
   window.removeEventListener('mouseup', handleWindowMouseUp)
   window.removeEventListener('blur', handleWindowMouseUp)
+  window.removeEventListener('touchend', onStrayTouchEnd)
+  window.removeEventListener('touchcancel', onStrayTouchEnd)
+  releaseTouchTargets()
   stopViewportDrag()
   stopTouchGesture()
   stopAnimation()

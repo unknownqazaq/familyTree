@@ -253,6 +253,50 @@ describe('TreeCanvas fit during gestures', () => {
     const exp = expectedFit(layout, 6)
     expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
   })
+
+  it('runs a deferred fit when the touch ends outside the viewport (window touchend)', async () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    w.find('.tree-canvas').element.dispatchEvent(touchEvent('touchstart', [{ clientX: 10, clientY: 10 }]))
+    w.vm.fit()
+    await flushPromises()
+    expect(sceneTransform(w)).toContain('translate(0px, 0px) scale(1)')
+
+    window.dispatchEvent(touchEvent('touchend', []))
+    await flushPromises()
+    const exp = expectedFit(layout, 6)
+    expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
+  })
+
+  it('runs a deferred fit when the touched pill left the DOM before the touch ended', async () => {
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    const touched = pill(w, 100).element
+    touched.dispatchEvent(touchEvent('touchstart', [{ clientX: 10, clientY: 10 }]))
+    const layout = layoutFor(4)
+    await w.setProps({ layout, selectedId: 4 })
+    await flushPromises()
+    expect(touched.isConnected).toBe(false)
+    expect(sceneTransform(w)).toContain('translate(0px, 0px) scale(1)')
+
+    // A touch whose target was removed no longer bubbles to the viewport or window.
+    touched.dispatchEvent(touchEvent('touchend', []))
+    await flushPromises()
+    const exp = expectedFit(layout, 4)
+    expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
+  })
+
+  it('removes its window touch listeners on unmount', () => {
+    const add = vi.spyOn(window, 'addEventListener')
+    const remove = vi.spyOn(window, 'removeEventListener')
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
+    const added = add.mock.calls.filter(([type]) => type === 'touchend' || type === 'touchcancel')
+    expect(added).toHaveLength(2)
+    w.unmount()
+    wrapper = null
+    added.forEach(([type, fn]) => expect(remove).toHaveBeenCalledWith(type, fn))
+  })
 })
 
 describe('TreeCanvas focus after expanding the collapsed pill', () => {
