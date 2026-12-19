@@ -148,7 +148,18 @@ function viewportSize() {
   return { width: rect?.width ?? 0, height: rect?.height ?? 0 }
 }
 
+// A fit requested mid-gesture (e.g. children loaded while the user drags)
+// would fight the drag/pinch math, so it waits until the gesture ends.
+const touchActive = ref(false)
+const gestureActive = computed(() => isDragging.value || touchActive.value)
+let pendingFit = false
+
 function fit() {
+  if (gestureActive.value) {
+    pendingFit = true
+    return
+  }
+  pendingFit = false
   if (!viewportRef.value || !nodes.value.length) return
   const viewport = viewportSize()
   if (!viewport.width || !viewport.height) return
@@ -168,7 +179,7 @@ function fit() {
 function ensureVisible(id) {
   const n = nodeById.value.get(id)
   const { width, height } = viewportSize()
-  if (!n || !width || !height) return
+  if (!n || !width || !height || gestureActive.value) return
   const ins = props.insets ?? ZERO_INSETS
   const s = zoomScale.value
   const left = n.x * s + panX.value
@@ -192,6 +203,10 @@ watch(
   },
 )
 
+watch(gestureActive, (active) => {
+  if (!active && pendingFit) fit()
+})
+
 // ─── Roving tabindex ─────────────────────────────────────────────────────────
 const focusedId = ref(null)
 
@@ -202,10 +217,17 @@ function defaultFocusId() {
 
 watch(
   [() => props.selectedId, nodes],
-  ([selectedId], [prevSelectedId] = []) => {
-    if (selectedId !== prevSelectedId || !nodeById.value.has(focusedId.value)) {
-      focusedId.value = defaultFocusId()
-    }
+  async ([selectedId], [prevSelectedId] = []) => {
+    if (selectedId === prevSelectedId && nodeById.value.has(focusedId.value)) return
+    const next = defaultFocusId()
+    if (next === focusedId.value) return
+    // Runs before the DOM update: if a pill of ours holds DOM focus (e.g. the
+    // collapsed pill activated by keyboard), carry focus to the new tab stop.
+    const hadFocus = Boolean(viewportRef.value?.contains(document.activeElement))
+    focusedId.value = next
+    if (!hadFocus || next == null) return
+    await nextTick()
+    viewportRef.value?.querySelector(`[data-node-id="${next}"]`)?.focus({ preventScroll: true })
   },
   { immediate: true },
 )
@@ -257,7 +279,12 @@ function onMouseDown(event) {
 }
 function onTouchStart(event) {
   stopAnimation()
+  touchActive.value = true
   handleViewportTouchStart(event)
+}
+function onTouchEnd(event) {
+  handleViewportTouchEnd(event)
+  if (!event.touches || event.touches.length === 0) touchActive.value = false
 }
 
 onMounted(() => {
@@ -266,8 +293,8 @@ onMounted(() => {
   vp.addEventListener('mousedown', onMouseDown)
   vp.addEventListener('touchstart', onTouchStart, { passive: false })
   vp.addEventListener('touchmove', handleViewportTouchMove, { passive: false })
-  vp.addEventListener('touchend', handleViewportTouchEnd, { passive: false })
-  vp.addEventListener('touchcancel', handleViewportTouchEnd, { passive: false })
+  vp.addEventListener('touchend', onTouchEnd, { passive: false })
+  vp.addEventListener('touchcancel', onTouchEnd, { passive: false })
   window.addEventListener('mousemove', handleWindowMouseMove)
   window.addEventListener('mouseup', handleWindowMouseUp)
   window.addEventListener('blur', handleWindowMouseUp)
@@ -281,8 +308,8 @@ onBeforeUnmount(() => {
     vp.removeEventListener('mousedown', onMouseDown)
     vp.removeEventListener('touchstart', onTouchStart)
     vp.removeEventListener('touchmove', handleViewportTouchMove)
-    vp.removeEventListener('touchend', handleViewportTouchEnd)
-    vp.removeEventListener('touchcancel', handleViewportTouchEnd)
+    vp.removeEventListener('touchend', onTouchEnd)
+    vp.removeEventListener('touchcancel', onTouchEnd)
   }
   window.removeEventListener('mousemove', handleWindowMouseMove)
   window.removeEventListener('mouseup', handleWindowMouseUp)
@@ -290,6 +317,7 @@ onBeforeUnmount(() => {
   stopViewportDrag()
   stopTouchGesture()
   stopAnimation()
+  pendingFit = false
 })
 
 defineExpose({ fit })

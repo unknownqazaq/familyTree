@@ -188,4 +188,86 @@ describe('TreeCanvas fit', () => {
     expect(w.find('.tree-canvas__scene').classes()).not.toContain('tree-canvas__scene--animate')
     window.dispatchEvent(new MouseEvent('mouseup', {}))
   })
+
+  it('uses the selected node as anchor when even the minimum scale cannot fit the box', async () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    stubViewportSize(w, 320, 240)
+    w.vm.fit()
+    await nextTick()
+    const sel = layout.nodes.find((n) => n.id === 6)
+    const anchor = { x: sel.x + sel.w / 2, y: sel.y }
+    const exp = fitToBox(focusBox(layout, 6), { width: 320, height: 240 }, INSETS, undefined, anchor)
+    const unanchored = fitToBox(focusBox(layout, 6), { width: 320, height: 240 }, INSETS)
+    expect(exp.scale).toBe(0.75)
+    expect(exp).not.toEqual(unanchored)
+    expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(0.75)`)
+  })
+})
+
+describe('TreeCanvas fit during gestures', () => {
+  const expectedFit = (layout, id) => {
+    const sel = layout.nodes.find((n) => n.id === id)
+    return fitToBox(focusBox(layout, id), { width: 800, height: 600 }, INSETS, undefined, {
+      x: sel.x + sel.w / 2,
+      y: sel.y,
+    })
+  }
+  const touchEvent = (type, touches) => {
+    const e = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'touches', { value: touches })
+    return e
+  }
+
+  it('defers a layout-driven fit while the mouse is down, runs it after mouseup', async () => {
+    const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
+    stubViewportSize(w, 800, 600)
+    const scene = () => w.find('.tree-canvas__scene')
+    w.find('.tree-canvas').element.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 5, clientY: 5, bubbles: true }))
+    const layout = layoutFor(6)
+    await w.setProps({ layout, selectedId: 6 })
+    await flushPromises()
+    expect(scene().classes()).not.toContain('tree-canvas__scene--animate')
+    expect(sceneTransform(w)).toContain('translate(0px, 0px) scale(1)')
+
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    await flushPromises()
+    const exp = expectedFit(layout, 6)
+    expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
+    expect(scene().classes()).toContain('tree-canvas__scene--animate')
+  })
+
+  it('defers an explicit fit() during a pinch until all touches end', async () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    const vp = w.find('.tree-canvas').element
+    const two = [{ clientX: 100, clientY: 100 }, { clientX: 200, clientY: 200 }]
+    vp.dispatchEvent(touchEvent('touchstart', two))
+    w.vm.fit()
+    await flushPromises()
+    expect(sceneTransform(w)).toContain('translate(0px, 0px) scale(1)')
+
+    vp.dispatchEvent(touchEvent('touchend', []))
+    await flushPromises()
+    const exp = expectedFit(layout, 6)
+    expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
+  })
+})
+
+describe('TreeCanvas focus after expanding the collapsed pill', () => {
+  it('moves DOM focus to the new tab stop when the focused pill disappears', async () => {
+    const w = mountCanvas({ layout: layoutFor(6, 2), selectedId: 6 })
+    pill(w, 'collapsed').element.focus()
+    await nextTick()
+    expect(pill(w, 'collapsed').attributes('tabindex')).toBe('0')
+    await pill(w, 'collapsed').trigger('click')
+    expect(w.emitted('expand-collapsed')).toEqual([[[1, 2]]])
+
+    await w.setProps({ layout: layoutFor(6), selectedId: 6 })
+    await flushPromises()
+    expect(pill(w, 'collapsed').exists()).toBe(false)
+    expect(pill(w, 6).attributes('tabindex')).toBe('0')
+    expect(document.activeElement).toBe(pill(w, 6).element)
+  })
 })
