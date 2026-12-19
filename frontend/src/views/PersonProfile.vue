@@ -168,7 +168,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
-import { buildPersonById } from '../utils/treeUtils'
+import { buildPersonById, compareSiblings } from '../utils/treeUtils'
 import { buildLineage, collapseLineage, generationNumbers, isWife } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { shareLink } from '../utils/share'
@@ -191,9 +191,11 @@ const { t } = useI18n()
 const pageState = ref('loading')
 const person = ref(null)
 /**
- * all: every visible child in server order (wives and direct sons mixed);
+ * All lists are in birth order (compareSiblings, the tree's rule), not the
+ * server's order.
+ * all: every visible child (wives and direct sons mixed);
  * items: children that are not wives (a husband's direct sons, or everyone);
- * groups: one per wife among the children, in server order, with her sons.
+ * groups: one per wife among the children, with her sons.
  */
 const kids = reactive({ state: 'loading', all: [], items: [], groups: [] })
 /** state 'none': no parent. A hidden parent is told by the line (showSiblings). */
@@ -255,7 +257,7 @@ async function loadChildren(id) {
   try {
     const data = await treeStore.getChildren(id)
     if (mine !== seq.children) return
-    const list = Array.isArray(data) ? data : []
+    const list = (Array.isArray(data) ? data : []).slice().sort(compareSiblings)
     const wives = list.filter(isWife)
     const sons = await Promise.all(
       wives.map((w) => (w.has_children === false ? [] : treeStore.getChildren(w.id))),
@@ -265,7 +267,7 @@ async function loadChildren(id) {
     kids.items = list.filter((c) => !isWife(c))
     kids.groups = wives.map((mother, i) => ({
       mother,
-      items: (Array.isArray(sons[i]) ? sons[i] : []).filter((c) => !isWife(c)),
+      items: (Array.isArray(sons[i]) ? sons[i] : []).filter((c) => !isWife(c)).sort(compareSiblings),
     }))
     kids.state = 'ready'
   } catch {
@@ -287,7 +289,7 @@ async function loadSiblings(p) {
     if (mine !== seq.siblings) return
     // Children of the same parent except wives: for a son of a wife, sons of
     // the same mother (half-brothers are on the father's profile).
-    sibs.items = (Array.isArray(data) ? data : []).filter((c) => c.id !== p.id && !isWife(c))
+    sibs.items = (Array.isArray(data) ? data : []).filter((c) => c.id !== p.id && !isWife(c)).sort(compareSiblings)
     sibs.state = 'ready'
   } catch {
     if (mine !== seq.siblings) return

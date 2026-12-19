@@ -14,6 +14,7 @@ import i18n from '../i18n'
 import { useAuthStore } from '../stores/auth'
 import { safeRemoveItem } from '../utils/storage'
 import PersonProfile from '../views/PersonProfile.vue'
+import { buildChildrenByParentId } from '../utils/treeUtils'
 
 const Blank = { template: '<div />' }
 const P = (id, name, parent_id, extra = {}) => ({
@@ -201,6 +202,25 @@ describe('PersonProfile sections', () => {
     await mountAt('/person/125')
     expect(section('children').find('h2').text()).toBe('Дети · 2')
     expect(chipNames('children')).toEqual(['Бала', 'Қыз'])
+  })
+
+  it('children and siblings in the client order (kk names), not the server\'s codepoint order', async () => {
+    // postgres on musl sorts by codepoint: Ә after Я.
+    const server = [P(301, 'Аян', 125), P(302, 'Ярослав', 125), P(303, 'Әлем', 125)]
+    children.set(125, server)
+    children.set(89, [P(401, 'Аян', 89), P(402, 'Ярослав', 89), P(403, 'Әлем', 89), { ...CHAIN[4] }])
+    await mountAt('/person/125')
+    expect(chipNames('children')).toEqual(['Аян', 'Әлем', 'Ярослав'])
+    expect(chipNames('siblings')).toEqual(['Аян', 'Әлем', 'Ярослав'])
+    // the same order the tree uses
+    const byParent = buildChildrenByParentId([CHAIN[4], ...server])
+    expect(byParent.get(125).map((id) => server.find((p) => p.id === id).name)).toEqual(['Аян', 'Әлем', 'Ярослав'])
+  })
+
+  it('a manual order (sort_order) wins over names', async () => {
+    children.set(125, [P(301, 'Аян', 125, { sort_order: 2 }), P(302, 'Ярослав', 125, { sort_order: 1 }), P(303, 'Әлем', 125)])
+    await mountAt('/person/125')
+    expect(chipNames('children')).toEqual(['Ярослав', 'Аян', 'Әлем'])
   })
 
   it('no children message', async () => {
@@ -437,15 +457,19 @@ describe('PersonProfile with branch mothers (wives)', () => {
   // Алаш → Орта жүз → Керей → Абақ → Бөрте → 18.Жанжігіт; his wives
   // Күнбөпе, Жүзбике, Бейбіт, Ешіге (records under him) and their sons;
   // Сайболат is his direct son. Күнбөпе → Байғазы → … → Сақаба(Шаңия).
-  const W = (id, name) => P(id, name, 100, { kind: 'wife', has_children: true })
-  const WIVES = [W(103, 'Күнбөпе'), W(104, 'Жүзбике'), W(105, 'Бейбіт'), W(106, 'Ешіге')]
+  // Birth order is set by hand (sort_order): by name alone the order would be
+  // Бейбіт, Ешіге, Жүзбике, Күнбөпе, Сайболат.
+  const W = (id, name, sort_order) => P(id, name, 100, { kind: 'wife', has_children: true, sort_order })
+  const WIVES = [W(103, 'Күнбөпе', 2), W(104, 'Жүзбике', 3), W(105, 'Бейбіт', 4), W(106, 'Ешіге', 5)]
+  // Sons in birth order (sort_order = position).
+  const ordered = (list) => list.map((p, i) => ({ ...p, sort_order: i + 1 }))
   const SONS = {
-    103: [P(111, 'Байғазы', 103, { has_children: true }), P(112, 'Барғана', 103), P(113, 'Елқазы', 103)],
-    104: [P(121, 'Жанторы', 104), P(122, 'Байторы', 104), P(123, 'Елторы', 104)],
-    105: [P(131, 'Қойкелді', 105), P(132, 'Қойсоймас', 105), P(133, 'Қоймын', 105)],
-    106: [P(141, 'Жанбыл', 106), P(142, 'Жанболат', 106)],
+    103: ordered([P(111, 'Байғазы', 103, { has_children: true }), P(112, 'Барғана', 103), P(113, 'Елқазы', 103)]),
+    104: ordered([P(121, 'Жанторы', 104), P(122, 'Байторы', 104), P(123, 'Елторы', 104)]),
+    105: ordered([P(131, 'Қойкелді', 105), P(132, 'Қойсоймас', 105), P(133, 'Қоймын', 105)]),
+    106: ordered([P(141, 'Жанбыл', 106), P(142, 'Жанболат', 106)]),
   }
-  const DIRECT = P(150, 'Сайболат', 100)
+  const DIRECT = P(150, 'Сайболат', 100, { sort_order: 1 })
   const LINE = [
     P(90, 'Бөрте', 89),
     P(100, '18.Жанжігіт', 90, { has_children: true }),
@@ -636,6 +660,18 @@ describe('PersonProfile with branch mothers (wives)', () => {
         'Бейбіт: дети',
         'Ешіге: дети',
       ])
+    })
+
+    it('the panel starts in the profile\'s order, not the server\'s', async () => {
+      signIn()
+      // the server (codepoint order on musl) puts Әлем last; no sort_order set
+      children.set(106, [P(141, 'Аян', 106), P(142, 'Ярослав', 106), P(143, 'Әлем', 106)])
+      await mountAt('/person/100')
+      const group = section('children').findAll('.profile__group').at(-1)
+      expect(group.findAll('.chip__label').map((n) => n.text())).toEqual(['Аян', 'Әлем', 'Ярослав'])
+      await openOrder()
+      const last = wrapper.findAll('.order__list').at(-1)
+      expect(last.findAll('.order__name').map((n) => n.text())).toEqual(['Аян', 'Әлем', 'Ярослав'])
     })
 
     it('saving sends the changed list, closes, reloads the children and returns focus', async () => {

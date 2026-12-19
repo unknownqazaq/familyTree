@@ -17,15 +17,17 @@ export function buildPersonById(persons) {
 }
 
 /**
- * Birth order of siblings, the same rule as the server's
- * `ORDER BY sort_order NULLS LAST, name`: lists that come unordered (the flat
- * /api/tree is ordered by id) still show the manual order.
+ * Birth order of siblings: `sort_order` (missing last), then the name in the
+ * Kazakh collation. The one client rule for the tree, the profile and the
+ * order panel. The server's `ORDER BY sort_order NULLS LAST, name` is not
+ * relied on: on musl (postgres alpine) names sort by codepoint, so Ә/Қ/Ұ/Ө/Ү
+ * come after Я; and the flat /api/tree is ordered by id.
  */
 export function compareSiblings(a, b) {
   const sa = a.sort_order ?? Infinity
   const sb = b.sort_order ?? Infinity
   if (sa !== sb) return sa < sb ? -1 : 1
-  return String(a.name ?? '').localeCompare(String(b.name ?? ''))
+  return String(a.name ?? '').localeCompare(String(b.name ?? ''), 'kk')
 }
 
 /**
