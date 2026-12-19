@@ -47,7 +47,7 @@
       </div>
 
       <template v-else-if="relation">
-        <p v-if="relation.kind === 'same'" class="relation__message">{{ t('relation.same') }}</p>
+        <p v-if="relation.kind === 'same'" class="relation__message">{{ sameMessage }}</p>
         <p v-else-if="relation.kind === 'none'" class="relation__message">{{ t('relation.none') }}</p>
         <template v-else>
           <h2 class="relation__headline">{{ headline }}</h2>
@@ -262,6 +262,24 @@ const motherOfLine = computed(() => {
   const mother = r.rows[1]?.[otherSide + 'Mother']
   if (!mother || mother.id !== wifeId) return null
   return { a: displayName(personById.value.get(wifeId)), b: displayName(personById.value.get(otherId)) }
+})
+
+/**
+ * `same` also comes out for a wife and her own husband (wives are stripped),
+ * and for two wives of one husband: say so instead of «the same person».
+ */
+const sameMessage = computed(() => {
+  const r = relation.value
+  const { a, b } = computedIds
+  if (r?.kind !== 'same' || a === b || (!r.aIsWife && !r.bIsWife)) return t('relation.same')
+  const pa = personById.value.get(a)
+  const pb = personById.value.get(b)
+  const husband = (w) => personById.value.get(w?.parent_id)?.name ?? ''
+  if (r.aIsWife && r.bIsWife) {
+    return t('relation.coWives', { a: displayName(pa), b: displayName(pb), husband: husband(pa) })
+  }
+  const [wife, w] = r.aIsWife ? [pa, pa] : [pb, pb]
+  return t('relation.spouses', { wife: displayName(wife), husband: husband(w) })
 })
 
 const viaMother = computed(() => {

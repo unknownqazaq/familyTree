@@ -117,7 +117,7 @@ beforeEach(() => {
   mockApi()
   seed(CHAIN_1012)
   seed(CHAIN_610)
-  seed([P(111, NAMES[111], 109), P(112, NAMES[112], 103), P(1013, 'Альт', 110)])
+  seed([{ ...P(113, 'Айғаным', 103), kind: 'wife' }, P(111, NAMES[111], 109), P(112, NAMES[112], 103), P(1013, 'Альт', 110)])
   db.get(1013).alt_name = 'Шаңия'
 })
 
@@ -449,5 +449,21 @@ describe('RelationPage wives', () => {
     expect(headline().text()).toContain('Күнбөпе (жена 18.Жанжігіт)')
     expect(headline().text()).not.toContain('мать ветки')
     expect(inputs()[0].element.value).toBe('Күнбөпе')
+  })
+
+  it('a wife and her husband: «жена», not «один и тот же человек»', async () => {
+    await mountAt('/relation?a=109&b=103')
+    expect(wrapper.find('.relation__message').text()).toBe('Күнбөпе — жена 18.Жанжігіт')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('two wives of one husband', async () => {
+    await mountAt('/relation?a=109&b=113')
+    expect(wrapper.find('.relation__message').text()).toBe('Күнбөпе и Айғаным — жёны 18.Жанжігіт')
+  })
+
+  it('the same person twice keeps «один и тот же человек»', async () => {
+    await mountAt('/relation?a=110&b=110')
+    expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
   })
 })
