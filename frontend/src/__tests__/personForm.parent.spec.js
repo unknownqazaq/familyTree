@@ -122,4 +122,32 @@ describe('PersonForm alt name and «Жена — мать ветки»', () => {
     await w.findAll('.step-nav .btn-primary').at(-1).trigger('click')
     expect(submitted(w)).toMatchObject({ name: 'Бейбіт', parent_id: 96, kind: 'wife', alt_name: 'Бейбітжан' })
   })
+
+  it('edit reused for another :id: a parent going back to null is not kept (stale wife parent)', async () => {
+    // Person 1: a son whose parent is the wife Күнбөпе.
+    const w = mountForm({
+      isEdit: true,
+      initialData: { id: 111, name: 'Байғазы', parent_id: 103, kind: 'person' },
+      initialParent: { id: 103, name: 'Күнбөпе', kind: 'wife' },
+    })
+    expect(wifeBox(w).attributes('disabled')).toBeDefined()
+    // Person 2: a wife whose husband is hidden (no parent record).
+    await w.setProps({ initialParent: null })
+    await w.setProps({ initialData: { id: 107, name: 'Жүзбике', parent_id: 999, kind: 'wife' } })
+    expect(w.find('.selected-parent').exists()).toBe(false)
+    expect(wifeBox(w).attributes('disabled')).toBeUndefined()
+    expect(wifeBox(w).element.checked).toBe(true)
+    await w.find('form').trigger('submit')
+    expect(submitted(w)).toMatchObject({ parent_id: 999, kind: 'wife' })
+  })
+
+  it('create: a parent from the query going away clears the parent', async () => {
+    const w = mountForm({ isEdit: false, initialParent: { id: 96, name: '18.Жанжігіт', kind: 'person' } })
+    await w.setProps({ initialParent: null })
+    expect(w.find('.selected-parent').exists()).toBe(false)
+    await w.find('#s-name').setValue('Бейбіт')
+    const next = () => w.findAll('.step-nav .btn-primary').at(-1).trigger('click')
+    for (let i = 0; i < 4; i++) await next()
+    expect(submitted(w)).toMatchObject({ parent_id: null })
+  })
 })

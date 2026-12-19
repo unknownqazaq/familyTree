@@ -322,10 +322,12 @@ watch(
 watch(
   () => props.initialParent,
   (parent) => {
-    if (parent) {
-      selectedParent.value = parent
-      form.parent_id = parent.id
-    }
+    // Never keep a previous parent: the form is reused across :id / ?parent.
+    selectedParent.value = parent ?? null
+    if (parent) form.parent_id = parent.id
+    // Edit keeps the id from initialData (a hidden parent has no record);
+    // create follows the query, which no longer names a parent.
+    else if (!props.isEdit) form.parent_id = null
   },
   { immediate: true }
 )
