@@ -58,22 +58,25 @@ export const useTreeStore = defineStore('tree', () => {
     )
   }
 
-  /** Remove a deleted person and all its loaded descendants from the store. */
+  /**
+   * Drop a deleted person. Mirrors the backend's ON DELETE SET NULL: the direct
+   * children become roots (parent_id = null) and keep their loaded subtrees.
+   */
   function removePersonFromStore(id) {
-    const toRemove = new Set([id])
-    let changed = true
-    while (changed) {
-      changed = false
-      for (const p of persons.value) {
-        if (p.parent_id != null && toRemove.has(p.parent_id) && !toRemove.has(p.id)) {
-          toRemove.add(p.id)
-          changed = true
-        }
-      }
-    }
-    persons.value = persons.value.filter((p) => !toRemove.has(p.id))
+    const removed = persons.value.find((p) => p.id === id)
+    if (!removed) return
+    const parentId = removed.parent_id
+    const remaining = persons.value
+      .filter((p) => p.id !== id)
+      .map((p) => (p.parent_id === id ? { ...p, parent_id: null } : p))
+    // A parent whose children are all loaded knows it has none left.
+    const parentEmpty =
+      parentId != null && loadedParentIds.value.has(parentId) && !remaining.some((p) => p.parent_id === parentId)
+    persons.value = parentEmpty
+      ? remaining.map((p) => (p.id === parentId ? { ...p, has_children: false } : p))
+      : remaining
     const next = new Set(loadedParentIds.value)
-    toRemove.forEach((removedId) => next.delete(removedId))
+    next.delete(id)
     loadedParentIds.value = next
   }
 
@@ -197,17 +200,22 @@ export const useTreeStore = defineStore('tree', () => {
     return persons.value.find((p) => p.id === personId) ?? null
   }
 
+  /** Only the latest call's response is applied (searchSeq). */
+  let searchSeq = 0
   async function searchPersons(query) {
+    const mine = ++searchSeq
     if (!query || query.length < 2) {
       searchResults.value = []
       return
     }
+    let results = []
     try {
       const { data } = await api.get(`/persons/search?q=${encodeURIComponent(query)}`)
-      searchResults.value = data
+      results = Array.isArray(data) ? data : []
     } catch {
-      searchResults.value = []
+      results = []
     }
+    if (mine === searchSeq) searchResults.value = results
   }
 
   async function findPath(fromId, toId) {

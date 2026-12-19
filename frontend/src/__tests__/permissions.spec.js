@@ -43,6 +43,10 @@ describe('canEditPerson / canDeletePerson', () => {
     expect(canDeletePerson(person, other)).toBe(false)
     expect(canDeletePerson(person, null)).toBe(false)
   })
+  it('delete: nobody, not even admin, when the record has no creator (backend refuses)', () => {
+    expect(canDeletePerson({ id: 5, created_by: null }, admin)).toBe(false)
+    expect(canDeletePerson({ id: 5 }, admin)).toBe(false)
+  })
 })
 
 describe('canAddChild', () => {

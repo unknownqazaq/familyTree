@@ -1,8 +1,13 @@
 <template>
-  <div class="tree-page" :class="{ 'tree-page--crumbs': hasCrumbs }">
+  <div class="tree-page" :class="{ 'tree-page--crumbs': hasCrumbs }" :style="{ '--sheet-h': `${SHEET_H}px` }">
     <div v-if="showLoading" class="tree-page__status" role="status">
       <span class="tree-page__spinner" aria-hidden="true"></span>
       {{ t('tree.loading') }}
+    </div>
+
+    <div v-else-if="showRootsError" class="tree-page__status">
+      <p role="alert">{{ t('tree.loadFailed') }}</p>
+      <button type="button" class="btn btn-primary" @click="retry">{{ t('tree.retry') }}</button>
     </div>
 
     <div v-else-if="showEmpty" class="tree-page__status">
@@ -34,7 +39,9 @@
       :can-add="canAdd"
       :error="notFound ? t('tree.notFound') : null"
       :loading="focusLoading"
+      :load-error="loadErrorText"
       @delete="askDelete"
+      @retry="retry"
     />
 
     <TreeFab
@@ -77,7 +84,7 @@ import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils'
-import { computeVisibleNodes } from '../utils/treeAccordion'
+import { buildPathIds, computeVisibleNodes } from '../utils/treeAccordion'
 import { chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
 import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
 import { afterDeleteRoute, SHEET_H } from '../utils/treeNav'
@@ -108,7 +115,12 @@ const notFound = ref(false)
 const focusLoading = ref(false)
 /** Set by a click on the collapsed ancestors pill; reset by the next selection. */
 const showAllAncestors = ref(false)
+/** Some children requests failed (selection path, or the roots without a selection). */
+const childrenFailed = ref(false)
+/** /tree/roots failed. */
+const rootsFailed = ref(false)
 let focusSeq = 0
+let alive = true
 
 /** Route param → positive integer id, NaN for garbage, null when absent. */
 function parseId(raw) {
@@ -123,12 +135,15 @@ function parseId(raw) {
  */
 async function select(id) {
   const seq = ++focusSeq
+  // A dialog for the previous person must not act on the next one.
+  confirmOpen.value = false
+  childrenFailed.value = false
   if (id == null) {
     person.value = null
     notFound.value = false
     focusLoading.value = false
     showAllAncestors.value = false
-    loadRootChildren()
+    loadRootChildren(seq)
     return
   }
   focusLoading.value = true
@@ -146,12 +161,32 @@ async function select(id) {
   notFound.value = !loaded
   focusLoading.value = false
   showAllAncestors.value = false
-  if (!loaded) loadRootChildren()
+  if (!loaded) {
+    loadRootChildren(seq)
+    return
+  }
+  // loadFocus swallows failed children requests; a path node left unloaded means one failed.
+  childrenFailed.value = buildPathIds(loaded.id, personById.value).some((pid) => !treeStore.loadedParentIds.has(pid))
 }
 
 /** Without a selection the roots and their children are visible (spec). */
-function loadRootChildren() {
-  return Promise.allSettled(rootIds.value.map((id) => treeStore.fetchNodeChildren(id)))
+async function loadRootChildren(seq) {
+  const results = await Promise.allSettled(rootIds.value.map((id) => treeStore.fetchNodeChildren(id)))
+  if (seq !== focusSeq || !alive) return
+  childrenFailed.value = results.some((r) => r.status === 'rejected')
+}
+
+async function loadRoots() {
+  await treeStore.fetchRoots()
+  if (!alive) return false
+  rootsFailed.value = Boolean(treeStore.error)
+  return true
+}
+
+/** «Retry»: reload what failed. Calls the loaders directly (same route = router no-op). */
+async function retry() {
+  if (rootsFailed.value && !(await loadRoots())) return
+  if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
 }
 
 function onSelect(id) {
@@ -198,8 +233,19 @@ const canDelete = computed(() => canDeletePerson(person.value, authStore.user))
 const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
 
 const showLoading = computed(() => treeStore.persons.length === 0 && (!ready.value || treeStore.loading))
-const showEmpty = computed(() => treeStore.persons.length === 0 && !showLoading.value)
-const cardVisible = computed(() => !showLoading.value && (Boolean(person.value) || notFound.value || focusLoading.value))
+const showRootsError = computed(() => treeStore.persons.length === 0 && !showLoading.value && rootsFailed.value)
+const showEmpty = computed(() => treeStore.persons.length === 0 && !showLoading.value && !rootsFailed.value)
+const loadErrorText = computed(() => {
+  if (rootsFailed.value) return t('tree.loadFailed')
+  if (childrenFailed.value) return t('tree.childrenLoadFailed')
+  return null
+})
+const cardVisible = computed(
+  () =>
+    !showLoading.value &&
+    !showRootsError.value &&
+    (Boolean(person.value) || notFound.value || focusLoading.value || Boolean(loadErrorText.value)),
+)
 
 const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWidth)
 const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
@@ -289,11 +335,13 @@ async function confirmDelete() {
     deleting.value = false
     return
   }
+  treeStore.removePersonFromStore(target.id)
+  // The page may have unmounted, or the user moved on, while the request ran.
+  if (!alive) return
   deleting.value = false
   confirmOpen.value = false
-  treeStore.removePersonFromStore(target.id)
   if (person.value?.id === target.id) person.value = null
-  router.replace(afterDeleteRoute(target))
+  if (parseId(route.params.id) === target.id) router.replace(afterDeleteRoute(target))
 }
 
 // ─── Share toast ─────────────────────────────────────────────────────────────
@@ -328,14 +376,11 @@ watch(
   },
 )
 
-let alive = true
-
 onMounted(async () => {
   phoneQuery?.addEventListener?.('change', onPhoneQueryChange)
   window.addEventListener('resize', onResize)
 
-  await treeStore.fetchRoots()
-  if (!alive) return
+  if (!(await loadRoots())) return
   ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
 })
@@ -352,6 +397,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* --sheet-h (phone sheet height) comes from SHEET_H in utils/treeNav.js via the inline style. */
 .tree-page {
   position: relative;
   /* the header's 1px bottom border is outside --header-h */
@@ -368,7 +414,7 @@ onBeforeUnmount(() => {
     height: calc(100dvh - var(--header-h) - 1px - 36px);
   }
   .tree-page .tree-page__fab--above-sheet {
-    bottom: calc(168px + 16px); /* SHEET_H + 16 */
+    bottom: calc(var(--sheet-h) + 16px);
   }
 }
 
@@ -420,7 +466,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 640px) {
   .tree-page__toast-region {
-    bottom: calc(168px + 16px); /* above the sheet (SHEET_H) */
+    bottom: calc(var(--sheet-h) + 16px); /* above the sheet */
   }
 }
 </style>

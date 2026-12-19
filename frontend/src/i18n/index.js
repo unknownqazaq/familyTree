@@ -21,7 +21,7 @@ export const messages = {
       register: 'Register',
       logout: 'Logout',
       language: 'Language',
-      userMenu: 'User account menu',
+      breadcrumb: 'Breadcrumb',
     },
     home: {
       kicker: 'Welcome to your digital ancestry space',
@@ -82,6 +82,8 @@ export const messages = {
       toPlaceholder: 'To person...',
       searchLabel: 'Search person',
       pathLabel: 'Find path between people',
+      resultsFor: 'Results for',
+      recordsFound: 'records found',
     },
     tree: {
       heroKicker: 'Your living family map',
@@ -121,6 +123,9 @@ export const messages = {
         path: 'lineage',
       },
       notFound: 'Person not found or hidden',
+      loadFailed: 'Could not load the tree',
+      childrenLoadFailed: 'Could not load children',
+      retry: 'Retry',
       deleteConfirmTitle: 'Delete record?',
       deleteConfirmText: '"{name}" will be deleted; their children become roots.',
       deleteFailed: 'Could not delete',
@@ -268,6 +273,7 @@ export const messages = {
       addPerson: 'Add Person',
       showMore: 'Show more',
       showLess: 'Show less',
+      loading: 'Loading…',
     },
     labels: {
       designation: 'Designation',
@@ -296,7 +302,7 @@ export const messages = {
       register: 'Регистрация',
       logout: 'Выход',
       language: 'Язык',
-      userMenu: 'Меню пользователя',
+      breadcrumb: 'Навигационная цепочка',
     },
     home: {
       kicker: 'Добро пожаловать в ваше цифровое родословное пространство',
@@ -357,6 +363,8 @@ export const messages = {
       toPlaceholder: 'К кому...',
       searchLabel: 'Поиск человека',
       pathLabel: 'Найти путь между людьми',
+      resultsFor: 'Результаты по запросу',
+      recordsFound: 'записей найдено',
     },
     tree: {
       heroKicker: 'Живой архив родословной',
@@ -396,6 +404,9 @@ export const messages = {
         path: 'линия',
       },
       notFound: 'Человек не найден или скрыт',
+      loadFailed: 'Не удалось загрузить дерево',
+      childrenLoadFailed: 'Не удалось загрузить детей',
+      retry: 'Повторить',
       deleteConfirmTitle: 'Удалить запись?',
       deleteConfirmText: '«{name}» будет удалён, его дети станут корнями.',
       deleteFailed: 'Не удалось удалить',
@@ -543,6 +554,7 @@ export const messages = {
       addPerson: 'Добавить человека',
       showMore: 'Показать ещё',
       showLess: 'Скрыть',
+      loading: 'Загрузка…',
     },
     labels: {
       designation: 'Титул',
@@ -571,7 +583,7 @@ export const messages = {
       register: 'Тіркелу',
       logout: 'Шығу',
       language: 'Тіл',
-      userMenu: 'Пайдаланушы мәзірі',
+      breadcrumb: 'Навигация тізбегі',
     },
     home: {
       kicker: 'Цифрлық шежіре кеңістігіне қош келдіңіз',
@@ -632,6 +644,8 @@ export const messages = {
       toPlaceholder: 'Қайда...',
       searchLabel: 'Адамды іздеу',
       pathLabel: 'Адамдар арасындағы жолды табу',
+      resultsFor: 'Сұраныс бойынша нәтижелер',
+      recordsFound: 'жазба табылды',
     },
     tree: {
       heroKicker: 'Шежіре картасы',
@@ -671,6 +685,9 @@ export const messages = {
         path: 'тармақ',
       },
       notFound: 'Адам табылмады немесе жасырын',
+      loadFailed: 'Шежірені жүктеу мүмкін болмады',
+      childrenLoadFailed: 'Балаларын жүктеу мүмкін болмады',
+      retry: 'Қайталау',
       deleteConfirmTitle: 'Жазбаны жою керек пе?',
       deleteConfirmText: '«{name}» жойылады, оның балалары түбірге айналады.',
       deleteFailed: 'Жою мүмкін болмады',
@@ -818,6 +835,7 @@ export const messages = {
       addPerson: 'Адам қосу',
       showMore: 'Толығырақ',
       showLess: 'Жасыру',
+      loading: 'Жүктелуде…',
     },
     labels: {
       designation: 'Лауазым',

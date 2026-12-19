@@ -250,16 +250,16 @@ describe('TreePage delete', () => {
   }
   const confirm = () => wrapper.findAll('.confirm-actions button')[1]
 
-  it('deletes, drops the person and loaded descendants, and moves to the parent', async () => {
+  it('deletes, drops the person, turns its children into roots, and moves to the parent', async () => {
     treeStore.deletePerson = vi.fn().mockResolvedValue()
     await openDeleteDialog()
     await confirm().trigger('click')
     await flushPromises()
 
     expect(treeStore.deletePerson).toHaveBeenCalledWith(6)
-    const ids = new Set(treeStore.persons.map((p) => p.id))
-    expect(ids.has(6)).toBe(false)
-    expect(GRANDCHILD_IDS.some((id) => ids.has(id))).toBe(false)
+    const byId = new Map(treeStore.persons.map((p) => [p.id, p]))
+    expect(byId.has(6)).toBe(false)
+    for (const id of GRANDCHILD_IDS) expect(byId.get(id)?.parent_id).toBeNull()
     expect(router.currentRoute.value.fullPath).toBe('/tree/4')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(treeStore.loadFocus).toHaveBeenLastCalledWith(4)
@@ -294,4 +294,127 @@ describe('TreePage delete', () => {
     await flushPromises()
     expect(wrapper.find('[role="dialog"] [role="alert"]').text()).toBe('Could not delete')
   })
+
+  it('the page unmounting while the delete is in flight does not navigate afterwards', async () => {
+    let resolveDelete
+    treeStore.deletePerson = vi.fn(() => new Promise((resolve) => (resolveDelete = resolve)))
+    await openDeleteDialog()
+    await confirm().trigger('click')
+    const replace = vi.spyOn(router, 'replace')
+    wrapper.unmount()
+    wrapper = null
+    resolveDelete()
+    await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
+    // the store still reflects the deletion (children re-parented)
+    expect(treeStore.persons.some((p) => p.id === 6)).toBe(false)
+  })
+
+  it('a delete finishing after the user moved to another person does not pull the route back', async () => {
+    let resolveDelete
+    treeStore.deletePerson = vi.fn(() => new Promise((resolve) => (resolveDelete = resolve)))
+    await openDeleteDialog()
+    await confirm().trigger('click')
+    await navigate('/tree/9')
+    resolveDelete()
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/tree/9')
+    expect(treeStore.persons.some((p) => p.id === 6)).toBe(false)
+  })
+
+  it('a new selection closes the dialog and hides «⋯» until the person has loaded', async () => {
+    treeStore.deletePerson = vi.fn()
+    await openDeleteDialog()
+    await navigate('/tree/4')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('.selected-card [role="progressbar"]').exists()).toBe(true)
+    expect(wrapper.find('.selected-card button[aria-label="More"]').exists()).toBe(false)
+    await resolveFocus(4)
+    expect(wrapper.find('.selected-card button[aria-label="More"]').exists()).toBe(true)
+  })
 })
+
+describe('TreePage load errors', () => {
+  const retryBtn = () => wrapper.find('.selected-card__load-error button')
+
+  it('children of the selection failed: the card keeps the person, says so, and «Retry» reloads', async () => {
+    await mountAt('/tree/6')
+    treeStore.loadedParentIds = new Set([1, 2, 4]) // children of 6 failed
+    await resolveFocus(6)
+    expect(cardName().text()).toBe('Сақаба')
+    expect(wrapper.find('.selected-card__load-error').text()).toContain('Could not load children')
+    expect(canvasSelectedId()).toBe(6)
+
+    await retryBtn().trigger('click')
+    await flushPromises()
+    expect(treeStore.loadFocus).toHaveBeenCalledTimes(2)
+    expect(treeStore.loadFocus).toHaveBeenLastCalledWith(6)
+    treeStore.loadedParentIds = new Set([1, 2, 4, 6])
+    await resolveFocus(6)
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(false)
+  })
+
+  it('a failing ancestor children request is reported too', async () => {
+    await mountAt('/tree/6')
+    treeStore.loadedParentIds = new Set([1, 4, 6])
+    await resolveFocus(6)
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(true)
+  })
+
+  it('roots failed to load: an error with «Retry», not the empty tree', async () => {
+    let fail = true
+    treeStore.fetchRoots = vi.fn(async () => {
+      if (fail) {
+        treeStore.error = 'boom'
+        return
+      }
+      treeStore.error = null
+      treeStore.persons = fixture.map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set(fixtureLoaded)
+    })
+    useAuthStore().token = 'x'
+    await mountAt('/tree')
+    expect(wrapper.text()).toContain('Could not load the tree')
+    expect(wrapper.text()).not.toContain('No persons in the tree yet.')
+    expect(wrapper.find('a[href="/person/new"]').exists()).toBe(false)
+
+    fail = false
+    await wrapper.find('.tree-page__status button').trigger('click')
+    await flushPromises()
+    expect(treeStore.fetchRoots).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('Could not load the tree')
+    expect(wrapper.find('[data-node-id="1"]').exists()).toBe(true)
+  })
+
+  it('children of a root failed on /tree: card with «Retry» that reloads them', async () => {
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.persons = fixture.filter((p) => p.parent_id == null).map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set()
+    })
+    let fail = true
+    treeStore.fetchNodeChildren = vi.fn(async (parentId) => {
+      if (fail && parentId === 1) throw new Error('boom')
+      const kids = fixture.filter((p) => p.parent_id === parentId).map((p) => ({ ...p }))
+      treeStore.persons = [...treeStore.persons, ...kids]
+      treeStore.loadedParentIds = new Set([...treeStore.loadedParentIds, parentId])
+    })
+    await mountAt('/tree')
+    expect(wrapper.find('.selected-card__load-error').text()).toContain('Could not load children')
+    expect(wrapper.find('[data-node-id="2"]').exists()).toBe(false)
+
+    fail = false
+    await retryBtn().trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(false)
+    expect(wrapper.find('.selected-card').exists()).toBe(false)
+    expect(wrapper.find('[data-node-id="2"]').exists()).toBe(true)
+  })
+})
+
+describe('TreePage sheet height', () => {
+  it('exposes SHEET_H as the --sheet-h custom property', async () => {
+    await mountAt('/tree')
+    expect(wrapper.find('.tree-page').element.style.getPropertyValue('--sheet-h')).toBe('168px')
+  })
+})
+

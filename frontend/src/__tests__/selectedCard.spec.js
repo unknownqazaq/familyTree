@@ -106,3 +106,38 @@ describe('SelectedCard «⋯» menu', () => {
     expect(w.find('.selected-card__menu').exists()).toBe(false)
   })
 })
+
+describe('SelectedCard while loading', () => {
+  it('hides «⋯» and closes an open menu while the next selection loads', async () => {
+    const w = mountCard({ canEdit: true, canDelete: true })
+    await moreBtn(w).trigger('click')
+    expect(w.find('.selected-card__menu').exists()).toBe(true)
+    await w.setProps({ loading: true })
+    expect(moreBtn(w).exists()).toBe(false)
+    expect(w.find('.selected-card__menu').exists()).toBe(false)
+    await w.setProps({ loading: false })
+    expect(moreBtn(w).attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('SelectedCard load error', () => {
+  it('keeps the person and shows the message with «Retry», which emits retry', async () => {
+    const w = mountCard({ loadError: 'Could not load children', canAdd: true })
+    expect(w.find('h2').text()).toBe('Сақаба')
+    const alert = w.find('.selected-card__load-error')
+    expect(alert.attributes('role')).toBe('alert')
+    expect(alert.text()).toContain('Could not load children')
+    await alert.find('button').trigger('click')
+    expect(w.emitted('retry')).toHaveLength(1)
+  })
+
+  it('works without a person (roots view)', () => {
+    const w = mountCard({ person: null, loadError: 'Could not load children' })
+    expect(w.find('h2').exists()).toBe(false)
+    expect(w.find('.selected-card__load-error button').text()).toBe('Retry')
+  })
+
+  it('no load error → no retry button', () => {
+    expect(mountCard().find('.selected-card__load-error').exists()).toBe(false)
+  })
+})

@@ -1,5 +1,9 @@
 <template>
-  <section class="selected-card" :aria-busy="loading ? 'true' : undefined">
+  <section
+    class="selected-card"
+    :class="{ 'selected-card--load-error': person && loadError }"
+    :aria-busy="loading ? 'true' : undefined"
+  >
     <div v-if="loading" class="selected-card__progress" role="progressbar" :aria-label="t('tree.loading')">
       <span class="selected-card__progress-bar"></span>
     </div>
@@ -9,7 +13,7 @@
     <template v-else-if="person">
       <div class="selected-card__head">
         <h2 class="selected-card__name" :title="person.name">{{ person.name }}</h2>
-        <div v-if="canEdit || canDelete" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
+        <div v-if="(canEdit || canDelete) && !loading" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
           <button
             ref="moreBtn"
             type="button"
@@ -40,6 +44,11 @@
 
       <p class="selected-card__meta">{{ meta }}</p>
 
+      <div v-if="loadError" class="selected-card__load-error" role="alert">
+        <span>{{ loadError }}</span>
+        <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
+      </div>
+
       <div class="selected-card__actions">
         <router-link :to="`/person/${person.id}`" class="btn btn-ghost">{{ t('tree.actions.profile') }}</router-link>
         <router-link v-if="canAdd" :to="`/person/new?parent=${person.id}`" class="btn btn-primary">
@@ -47,13 +56,19 @@
         </router-link>
       </div>
     </template>
+
+    <div v-if="loadError && !(person && !error)" class="selected-card__load-error" role="alert">
+      <span>{{ loadError }}</span>
+      <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
+    </div>
   </section>
 </template>
 
 <script setup>
 /**
  * Card of the selected person: top-right on desktop, a bottom sheet
- * (SHEET_H high) on phones. Shows an error instead of the person when given.
+ * (--sheet-h = SHEET_H high) on phones. `error` replaces the person (not
+ * found); `loadError` is shown next to it with a «Retry» button (emits retry).
  */
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -68,11 +83,13 @@ const props = defineProps({
   canDelete: { type: Boolean, default: false },
   canAdd: { type: Boolean, default: false },
   error: { type: String, default: null },
-  /** Selection still loading: shows a thin progress bar. */
+  /** Selection still loading: shows a thin progress bar and hides «⋯». */
   loading: { type: Boolean, default: false },
+  /** Part of the tree failed to load (e.g. children): message + «Retry». */
+  loadError: { type: String, default: null },
 })
 
-const emit = defineEmits(['delete'])
+const emit = defineEmits(['delete', 'retry'])
 const { t } = useI18n()
 
 const menuId = `selected-card-menu-${useId()}`
@@ -109,10 +126,16 @@ function onDelete() {
   emit('delete')
 }
 
-// A different person (or none) closes the menu.
+// A different person (or none), or the next selection starting to load, closes the menu.
 watch(
   () => props.person?.id,
   () => closeMenu(false),
+)
+watch(
+  () => props.loading,
+  (loading) => {
+    if (loading) closeMenu(false)
+  },
 )
 
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown))
@@ -244,6 +267,29 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   min-height: 21px;
 }
 
+.selected-card__load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--danger);
+}
+.selected-card__retry {
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+  font: 500 14px var(--font);
+  cursor: pointer;
+}
+.selected-card__retry:hover {
+  background: var(--bg-2);
+  color: var(--accent-hover);
+}
+
 .selected-card__actions {
   display: flex;
   flex-wrap: wrap;
@@ -256,7 +302,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   font-size: 14px;
 }
 
-/* Phone: bottom sheet, height = SHEET_H (utils/treeNav.js) */
+/* Phone: bottom sheet; --sheet-h is set by TreePage from SHEET_H (utils/treeNav.js) */
 @media (max-width: 640px) {
   .selected-card {
     top: auto;
@@ -264,7 +310,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
     right: 0;
     bottom: 0;
     width: auto;
-    height: 168px;
+    height: var(--sheet-h);
     padding: 16px 16px 12px;
     border-width: 1px 0 0;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
@@ -275,6 +321,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  /* one name line leaves room for the error row inside the fixed-height sheet */
+  .selected-card--load-error .selected-card__name {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
   .selected-card__actions .btn {
     flex: 1;

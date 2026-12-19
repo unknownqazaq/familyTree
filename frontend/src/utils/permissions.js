@@ -23,9 +23,9 @@ export function canEditPerson(person, user) {
   return isCreator(person, user) || user.role === 'staff' || user.role === 'admin'
 }
 
-/** Creator or admin. */
+/** Creator or admin; nobody when the record has no creator (the backend refuses). */
 export function canDeletePerson(person, user) {
-  if (!person || !user) return false
+  if (!person || !user || person.created_by == null) return false
   return isCreator(person, user) || user.role === 'admin'
 }
 
