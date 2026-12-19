@@ -36,7 +36,8 @@
   --edge: #b9c7c3;
 
   --danger: #c0392b;
-  --warn: #b7791f;
+  --danger-contrast: #ffffff;
+  --warn: #8f5d0e;
 
   --shadow-1: 0 1px 2px rgba(18, 32, 30, 0.06), 0 1px 3px rgba(18, 32, 30, 0.08);
   --shadow-2: 0 8px 24px rgba(18, 32, 30, 0.12);
@@ -67,6 +68,7 @@
   --edge: #3b4f4c;
 
   --danger: #ef7a6c;
+  --danger-contrast: #072321;
   --warn: #e0a84a;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);

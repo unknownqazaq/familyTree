@@ -82,7 +82,7 @@ button { font-family: var(--font); }
 }
 .btn-ghost:hover:not(:disabled), .btn-secondary:hover:not(:disabled) { background: var(--bg-2); }
 
-.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger { background: var(--danger); color: var(--danger-contrast); }
 .btn-danger:hover:not(:disabled) { filter: brightness(0.92); }
 
 .btn-success { background: var(--accent); color: var(--accent-contrast); }
