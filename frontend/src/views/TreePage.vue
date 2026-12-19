@@ -21,7 +21,7 @@
       <TreeCanvas
         ref="canvasRef"
         :layout="layout"
-        :selected-id="selectedId"
+        :selected-id="focusId"
         :insets="insets"
         @select="onSelect"
         @expand-collapsed="showAllAncestors = true"
@@ -84,7 +84,8 @@ import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils'
-import { buildPathIds, computeVisibleNodes } from '../utils/treeAccordion'
+import { buildPathIds, computeVisibleNodes, effectiveSelectedId } from '../utils/treeAccordion'
+import { isWife } from '../utils/lineage'
 import { chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
 import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
 import { afterDeleteRoute, parseId, SHEET_H } from '../utils/treeNav'
@@ -160,8 +161,21 @@ async function select(id) {
     loadRootChildren(seq)
     return
   }
-  // loadFocus swallows failed children requests; a path node left unloaded means one failed.
-  childrenFailed.value = buildPathIds(loaded.id, personById.value).some((pid) => !treeStore.loadedParentIds.has(pid))
+  // loadFocus swallows failed children requests; a path node (or a wife of
+  // one, whose sons are shown in his column) left unloaded means one failed.
+  childrenFailed.value = expectedLoadedIds(loaded.id).some((pid) => !treeStore.loadedParentIds.has(pid))
+}
+
+/** Path nodes to the selection, and every wife of theirs that has children. */
+function expectedLoadedIds(id) {
+  const pathIds = buildPathIds(effectiveSelectedId(id, personById.value), personById.value)
+  const wifeIds = pathIds.flatMap((pid) =>
+    (childrenByParentId.value.get(pid) ?? []).filter((c) => {
+      const p = personById.value.get(c)
+      return isWife(p) && p.has_children
+    }),
+  )
+  return [...pathIds, ...wifeIds]
 }
 
 /** Without a selection the roots and their children are visible (spec). */
@@ -215,6 +229,8 @@ const childrenByParentId = computed(() => buildChildrenByParentId(treeStore.pers
 const rootIds = computed(() => buildRootIds(treeStore.persons, personById.value))
 // The person may have been removed from the store (deleted) before the route moves on.
 const selectedId = computed(() => (person.value && personById.value.has(person.value.id) ? person.value.id : null))
+/** The pill the tree centres on: a selected wife hands it to her husband. */
+const focusId = computed(() => effectiveSelectedId(selectedId.value, personById.value))
 
 const visibleArgs = computed(() => ({
   personById: personById.value,
@@ -236,6 +252,8 @@ const layoutOptions = computed(() => {
   return {
     measureText: pillMeasure?.measureText,
     badgeText: (badge) => t(`tree.badge.${badge}`),
+    motherText: (name) => t('tree.motherOf', { name }),
+    noSonsText: () => t('tree.noSonsYet'),
   }
 })
 
@@ -278,7 +296,9 @@ const insets = computed(() => {
 const collapseBeforeDepth = computed(() => {
   if (showAllAncestors.value) return 0
   const { left, right } = insets.value
-  return chooseCollapseDepth(layout0.value.columns, model0.value.pathIds.length, viewportWidth.value - left - right, MIN_SCALE)
+  // generations on the path (wives are not generations): the focus depth + 1
+  const focusDepth = model0.value.nodes.find((n) => n.id === focusId.value && n.kind !== 'mother')?.depth ?? -1
+  return chooseCollapseDepth(layout0.value.columns, focusDepth + 1, viewportWidth.value - left - right, MIN_SCALE)
 })
 
 const model = computed(() =>
@@ -290,8 +310,11 @@ const layout = computed(() =>
   collapseBeforeDepth.value === 0 ? layout0.value : layoutAccordion(model.value.nodes, layoutOptions.value),
 )
 
+// A selected wife is her `mother` node: no generation of her own.
 const selectedNode = computed(() => model0.value.nodes.find((n) => n.id === selectedId.value) ?? null)
-const generation = computed(() => (selectedNode.value ? selectedNode.value.depth + 1 : 0))
+const generation = computed(() =>
+  selectedNode.value && selectedNode.value.kind !== 'mother' ? selectedNode.value.depth + 1 : 0,
+)
 const selectedChildCount = computed(() => selectedNode.value?.childCount ?? null)
 
 const canvasRef = ref(null)
@@ -322,7 +345,13 @@ function onPhoneQueryChange(e) {
 const hasCrumbs = computed(() => ui.breadcrumb.length > 0)
 watch(
   () => model0.value.pathIds,
-  (ids) => ui.setBreadcrumb(ids.map((id) => ({ id, name: personById.value.get(id)?.name ?? '' }))),
+  // People only: a wife is not a generation, and a crumb always selects a person.
+  (ids) =>
+    ui.setBreadcrumb(
+      ids
+        .filter((id) => !isWife(personById.value.get(id)))
+        .map((id) => ({ id, name: personById.value.get(id)?.name ?? '' })),
+    ),
   { immediate: true },
 )
 

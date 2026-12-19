@@ -45,3 +45,48 @@ describe('computeRelation', () => {
     expect(computeRelation([], line(1)).kind).toBe('none')
   })
 })
+
+describe('computeRelation with wives', () => {
+  const P = (id, kind) => ({ id, name: `p${id}`, ...(kind ? { kind } : {}) })
+  // 1..5 -> 96(gen6) -> 103 wife -> 110 -> ...
+  const base = [P(1), P(2), P(3), P(4), P(5), P(96)]
+  const baygazy = [...base, P(103, 'wife'), P(110)]
+  const barghana = [...base, P(103, 'wife'), P(111)]
+  const zhantory = [...base, P(107, 'wife'), P(113)]
+  const sakaba = [...baygazy, P(120), P(121), P(122), P(123), P(1012)]
+  const dauyl = [...baygazy, P(130), P(131), P(132), P(133), P(134), P(610)]
+
+  it('sons of one wife', () => {
+    const r = computeRelation(baygazy, barghana)
+    expect(r.kind).toBe('common')
+    expect(r.lca.id).toBe(96)
+    expect(r.lcaGen).toBe(6)
+    expect(r.lcaMother.id).toBe(103)
+  })
+  it('sons of different wives', () => {
+    const r = computeRelation(baygazy, zhantory)
+    expect(r.lcaGen).toBe(6)
+    expect(r.lcaMother).toBeNull()
+  })
+  it('generations skip wives', () => {
+    const r = computeRelation(sakaba, dauyl)
+    expect(r.lca.id).toBe(110)
+    expect(r.lcaGen).toBe(7)
+    expect(r.downA).toBe(5)
+    expect(r.downB).toBe(6)
+    expect(r.lcaMother).toBeNull()
+  })
+  it('rows carry mothers', () => {
+    const r = computeRelation([...baygazy, P(120), P(1012)], zhantory)
+    expect(r.rows[0].gen).toBe(7)
+    expect(r.rows[0].aMother.id).toBe(103)
+    expect(r.rows[0].bMother.id).toBe(107)
+  })
+  it('wife as target is computed from her husband', () => {
+    const r = computeRelation([...base, P(103, 'wife')], baygazy)
+    expect(r.kind).toBe('ancestor')
+    expect(r.aIsWife).toBe(true)
+    expect(r.bIsWife).toBe(false)
+    expect(computeRelation([...base, P(103, 'wife')], base)).toMatchObject({ kind: 'same', aIsWife: true })
+  })
+})

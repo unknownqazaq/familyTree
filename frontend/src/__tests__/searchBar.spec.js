@@ -24,6 +24,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('SearchBar', () => {
+  it('shows the alternative name next to the name', async () => {
+    store.searchPersons = vi.fn(async () => [{ id: 1, name: 'Сақаба', alt_name: 'Шаңия' }])
+    const w = mountBar()
+    await w.find('input').setValue('Са')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(w.find('.search-item').text()).toBe('Сақаба (Шаңия)')
+  })
+
   it('shows modelValue and follows changes', async () => {
     const w = mountBar({ modelValue: 'Сеңге' })
     expect(w.find('input').element.value).toBe('Сеңге')

@@ -47,10 +47,12 @@
       </div>
 
       <template v-else-if="relation">
-        <p v-if="relation.kind === 'same'" class="relation__message">{{ t('relation.same') }}</p>
+        <p v-if="relation.kind === 'same'" class="relation__message">{{ sameMessage }}</p>
         <p v-else-if="relation.kind === 'none'" class="relation__message">{{ t('relation.none') }}</p>
         <template v-else>
           <h2 class="relation__headline">{{ headline }}</h2>
+          <p v-for="note in spouseNotes" :key="note" class="relation__spouses">{{ note }}</p>
+          <p v-if="viaMother" class="relation__via-mother">{{ viaMother }}</p>
           <p v-if="summary" class="relation__summary">{{ summary }}</p>
           <div class="relation__table-wrap">
             <RelationTable
@@ -58,8 +60,8 @@
               :name-a="nameA"
               :name-b="nameB"
               :show-gen="showGen"
-              :a-id="computedIds.a"
-              :b-id="computedIds.b"
+              :a-id="tableIds.a"
+              :b-id="tableIds.b"
             />
           </div>
         </template>
@@ -91,7 +93,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { buildPersonById } from '../utils/treeUtils'
-import { buildLineage } from '../utils/lineage'
+import { buildLineage, displayName, isWife } from '../utils/lineage'
 import { computeRelation } from '../utils/relation'
 import { parseId } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
@@ -233,12 +235,89 @@ function retry() {
   if (computedIds.a != null && computedIds.b != null) compute(computedIds.a, computedIds.b)
 }
 
-const nameA = computed(() => personById.value.get(computedIds.a)?.name ?? '')
-const nameB = computed(() => personById.value.get(computedIds.b)?.name ?? '')
+/**
+ * A wife is the direct ancestor of the other person through her own son:
+ * the relation is an `ancestor` one (computed from her husband), the
+ * ancestor side is the wife (`aIsWife`/`bIsWife`), and the first row below
+ * the husband carries her as the descendant's `aMother`/`bMother`.
+ * @returns {'a'|'b'|null} her side
+ */
+const motherSide = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'ancestor') return null
+  const [side, wifeId, otherSide, isW] =
+    r.ancestor === 'a' ? ['a', computedIds.a, 'b', r.aIsWife] : ['b', computedIds.b, 'a', r.bIsWife]
+  if (!isW) return null
+  const mother = r.rows[1]?.[otherSide + 'Mother']
+  return mother && mother.id === wifeId ? side : null
+})
+
+/**
+ * Who each side's line ends at. Wives are stripped before computing, so a
+ * wife's line ends at her husband: he is named in the sentences and the
+ * table, and a separate «{wife} — жена {husband}» line says who she is.
+ * The exception is the branch mother of the other person's line
+ * (`motherSide`), who is the subject of her own sentence.
+ */
+const sides = computed(() => {
+  const r = relation.value
+  const out = {}
+  for (const key of ['a', 'b']) {
+    const id = computedIds[key]
+    const p = personById.value.get(id)
+    const husband =
+      r?.[key + 'IsWife'] && motherSide.value !== key && isWife(p) ? personById.value.get(p.parent_id) : null
+    out[key] = husband
+      ? { id: husband.id, name: displayName(husband), wife: { wife: displayName(p), husband: husband.name } }
+      : { id, name: p ? displayName(p) : '', wife: null }
+  }
+  return out
+})
+const nameA = computed(() => sides.value.a.name)
+const nameB = computed(() => sides.value.b.name)
+/** Table highlight: the person, or the husband standing in for a wife. */
+const tableIds = computed(() => ({ a: sides.value.a.id, b: sides.value.b.id }))
+/** «Күнбөпе — жена 18.Жанжігіт» for each wife whose husband stands in for her. */
+const spouseNotes = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'ancestor' && r?.kind !== 'common') return []
+  return ['a', 'b'].map((k) => sides.value[k].wife).filter(Boolean).map((w) => t('relation.spouses', w))
+})
+
+const motherOfLine = computed(() => {
+  const side = motherSide.value
+  if (!side) return null
+  const other = side === 'a' ? 'b' : 'a'
+  return { a: displayName(personById.value.get(computedIds[side])), b: sides.value[other].name }
+})
+
+/**
+ * `same` also comes out for a wife and her own husband (wives are stripped),
+ * and for two wives of one husband: say so instead of «the same person».
+ */
+const sameMessage = computed(() => {
+  const r = relation.value
+  const { a, b } = computedIds
+  if (r?.kind !== 'same' || a === b || (!r.aIsWife && !r.bIsWife)) return t('relation.same')
+  const pa = personById.value.get(a)
+  const pb = personById.value.get(b)
+  const husband = (w) => personById.value.get(w?.parent_id)?.name ?? ''
+  if (r.aIsWife && r.bIsWife) {
+    return t('relation.coWives', { a: displayName(pa), b: displayName(pb), husband: husband(pa) })
+  }
+  const [wife, w] = r.aIsWife ? [pa, pa] : [pb, pb]
+  return t('relation.spouses', { wife: displayName(wife), husband: husband(w) })
+})
+
+const viaMother = computed(() => {
+  const m = relation.value?.kind === 'common' ? relation.value.lcaMother : null
+  return m ? t('relation.viaMother', { name: displayName(m) }) : ''
+})
 
 const headline = computed(() => {
   const r = relation.value
   if (r?.kind === 'common') return t('relation.headline', { a: nameA.value, b: nameB.value, lca: r.lca.name })
+  if (motherOfLine.value) return t('relation.motherOfLine', motherOfLine.value)
   if (r?.kind === 'ancestor') {
     const [x, y] = r.ancestor === 'a' ? [nameA.value, nameB.value] : [nameB.value, nameA.value]
     return t('relation.ancestor', { x, y, n: t('plural.generations', r.distance) })
@@ -405,6 +484,12 @@ onBeforeUnmount(() => {
   font-size: 22px;
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+.relation__spouses,
+.relation__via-mother {
+  font-size: 14px;
+  color: var(--text-2);
+  margin-top: -6px;
 }
 .relation__summary {
   font-size: 15px;

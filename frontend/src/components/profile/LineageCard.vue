@@ -20,9 +20,21 @@
         v-for="(item, i) in items"
         :key="item.type === 'node' ? item.person.id : `gap-${i}`"
         class="lineage__row"
-        :class="{ 'lineage__row--current': item.type === 'node' && item.person.id === currentId }"
+        :class="{
+          'lineage__row--current': item.type === 'node' && item.person.id === currentId,
+          'lineage__row--mother': isMotherRow(item),
+        }"
       >
-        <template v-if="item.type === 'node'">
+        <template v-if="isMotherRow(item)">
+          <span v-if="numbered" class="lineage__gen" aria-hidden="true"></span>
+          <span class="lineage__dot lineage__dot--mother" aria-hidden="true"></span>
+          <i18n-t keypath="profile.throughMother" tag="span" scope="global" class="lineage__mother">
+            <template #name>
+              <router-link :to="'/person/' + item.person.id" class="lineage__mother-link">{{ item.person.name }}</router-link>
+            </template>
+          </i18n-t>
+        </template>
+        <template v-else-if="item.type === 'node'">
           <span v-if="numbered" class="lineage__gen">{{ item.gen }}</span>
           <span class="lineage__dot" aria-hidden="true"></span>
           <router-link
@@ -49,12 +61,16 @@
 <script setup>
 /**
  * Line of ancestors, root first: generation number, dot, linked name; the
- * person is highlighted. A gap item (collapseLineage) is a button that emits
+ * person is highlighted. A wife (branch mother, gen null) is not a generation:
+ * she is a «через мать: {name}» row without a number between father and son,
+ * or, on her own profile, the highlighted row without a number.
+ * A gap item (collapseLineage) is a button that emits
  * `expand`. `hidden`: the line is cut by a hidden record — no generation
  * numbers and a «hidden records above» first row. `error` emits `retry`.
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isWife } from '../../utils/lineage'
 
 const props = defineProps({
   /** LineageItem[] from collapseLineage. */
@@ -68,6 +84,7 @@ const emit = defineEmits(['expand', 'retry'])
 const { t } = useI18n()
 
 const numbered = computed(() => props.status === 'root')
+const isMotherRow = (item) => item.type === 'node' && isWife(item.person) && item.person.id !== props.currentId
 </script>
 
 <style scoped>
@@ -136,6 +153,29 @@ const numbered = computed(() => props.status === 'root')
 .lineage__dot--gap {
   border-style: dashed;
   border-color: var(--edge);
+}
+.lineage__dot--mother {
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border-width: 0;
+  background: var(--edge);
+}
+.lineage__row--mother {
+  min-height: 30px;
+}
+.lineage__mother {
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lineage__mother-link {
+  color: var(--text);
+  font-weight: 600;
 }
 .lineage__row--hidden .lineage__dot {
   border-style: dashed;

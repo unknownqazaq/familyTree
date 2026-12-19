@@ -127,6 +127,20 @@ describe('SearchOverlay keyboard', () => {
     return wrapper.find('input')
   }
 
+  it('shows the alternative name in results', async () => {
+    treeStore.searchPersons = vi.fn(async () => {
+      treeStore.searchResults = [{ id: 1, name: 'Сақаба', alt_name: 'Шаңия' }]
+    })
+    const input = await open()
+    await input.setValue('Са')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await input.setValue('Сақ')
+    vi.advanceTimersByTime(300)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(wrapper.find('.result').text()).toBe('Сақаба (Шаңия)')
+  })
+
   it('Esc closes even when focus has left the dialog', async () => {
     await open()
     outside.focus()

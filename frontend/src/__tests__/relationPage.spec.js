@@ -23,6 +23,7 @@ const P = (id, name, parent_id) => ({
   id,
   name,
   parent_id,
+  kind: id === 109 ? 'wife' : 'person',
   access: 'public',
   status: 'published',
   created_by: 1,
@@ -34,7 +35,11 @@ const NAMES = {
   86: 'Орта жүз',
   88: 'Керей',
   89: 'Абақ',
+  103: '18.Жанжігіт',
+  109: 'Күнбөпе',
   110: 'Байғазы',
+  111: 'Барғана',
+  112: 'Жанторы',
   1012: 'Сақаба(Шаңия)',
   610: 'Дауыл',
 }
@@ -42,8 +47,8 @@ const NAMES = {
 function chain(ids) {
   return ids.map((id, i) => P(id, NAMES[id] ?? `N${id}`, i === 0 ? null : ids[i - 1]))
 }
-const CHAIN_1012 = chain([84, 86, 88, 89, 92, 96, 103, 110, 125, 926, 930, 952, 1012])
-const CHAIN_610 = chain([84, 86, 88, 89, 92, 96, 103, 110, 123, 294, 301, 606, 607, 610])
+const CHAIN_1012 = chain([84, 86, 88, 89, 92, 103, 109, 110, 125, 926, 930, 952, 1012])
+const CHAIN_610 = chain([84, 86, 88, 89, 92, 103, 109, 110, 123, 294, 301, 606, 607, 610])
 
 let db // id → person
 let overrides // url → () => response (throws for errors)
@@ -112,6 +117,8 @@ beforeEach(() => {
   mockApi()
   seed(CHAIN_1012)
   seed(CHAIN_610)
+  seed([{ ...P(113, 'Айғаным', 103), kind: 'wife' }, P(111, NAMES[111], 109), P(112, NAMES[112], 103), P(1013, 'Альт', 110)])
+  db.get(1013).alt_name = 'Шаңия'
 })
 
 afterEach(() => {
@@ -126,7 +133,8 @@ describe('RelationPage from the query', () => {
     expect(inputs()[1].element.value).toBe('Дауыл')
     expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
     const summary = wrapper.find('.relation__summary').text()
-    expect(summary).toContain('8 колено')
+    expect(summary).toContain('7 колено')
+    expect(summary).not.toContain('8 колено')
     expect(summary).toContain('на 5 колен')
     expect(summary).toContain('на 6 колен')
     const table = wrapper.find('table.relation-table')
@@ -135,10 +143,12 @@ describe('RelationPage from the query', () => {
     expect(lca.text()).toContain('Байғазы')
     expect(lca.find('td[colspan="2"]').exists()).toBe(true)
     expect(bodyRows()).toHaveLength(6)
-    // Generation numbers: LCA 8, rows 9…14.
-    expect(lca.find('th').text()).toBe('8')
-    expect(bodyRows().map((r) => r.find('th').text())).toEqual(['9', '10', '11', '12', '13', '14'])
-    // A ends at row 13 (gen 13), B at 14; A's column is empty below.
+    // Generation numbers: LCA 7 (the wife is no generation), rows 8…13.
+    expect(lca.find('th').text()).toBe('7')
+    expect(bodyRows().map((r) => r.find('th').text())).toEqual(['8', '9', '10', '11', '12', '13'])
+    // the wife is above the common ancestor: no note anywhere
+    expect(table.text()).not.toContain('мать:')
+    // A ends at row 12, B at 13; A's column is empty below.
     expect(bodyRows()[5].findAll('td')[0].text()).toBe('')
     // A and B are highlighted and link to their profiles.
     const hits = table.findAll('.relation-table__cell--hit')
@@ -213,12 +223,12 @@ describe('RelationPage from the query', () => {
   it('ancestor', async () => {
     await mountAt('/relation?a=610&b=110')
     expect(headline().text()).toBe('Байғазы — предок Дауыл, на 6 колен выше')
-    // One line, from the ancestor (gen 8) down to the person (gen 14).
+    // One line, from the ancestor (gen 7) down to the person (gen 13).
     const rows = wrapper.findAll('.relation-table tbody tr')
     expect(rows).toHaveLength(7)
     expect(rows[0].text()).toContain('Байғазы')
     expect(rows[6].text()).toContain('Дауыл')
-    expect(rows.map((r) => r.find('th').text())).toEqual(['8', '9', '10', '11', '12', '13', '14'])
+    expect(rows.map((r) => r.find('th').text())).toEqual(['7', '8', '9', '10', '11', '12', '13'])
     expect(wrapper.findAll('.relation-table__cell--hit').map((c) => c.text())).toEqual(['Байғазы', 'Дауыл'])
   })
 
@@ -380,14 +390,14 @@ describe('RelationPage summary wording', () => {
     i18n.global.locale.value = 'en'
     await mountAt('/relation?a=1012&b=610')
     const summary = wrapper.find('.relation__summary').text()
-    expect(summary).toContain('The common ancestor is Байғазы, generation 8.')
+    expect(summary).toContain('The common ancestor is Байғазы, generation 7.')
     expect(summary).not.toContain('Generation')
   })
 
-  it('Kazakh keeps «8-буын»', async () => {
+  it('Kazakh keeps «7-буын»', async () => {
     i18n.global.locale.value = 'kk'
     await mountAt('/relation?a=1012&b=610')
-    expect(wrapper.find('.relation__summary').text()).toContain('Байғазы, 8-буын.')
+    expect(wrapper.find('.relation__summary').text()).toContain('Байғазы, 7-буын.')
   })
 })
 
@@ -415,5 +425,99 @@ describe('/path', () => {
     await r.push('/path?a=1012&b=610')
     expect(r.currentRoute.value.path).toBe('/relation')
     expect(r.currentRoute.value.query).toEqual({ a: '1012', b: '610' })
+  })
+})
+
+describe('RelationPage wives', () => {
+  it('through a branch mother: headline and «мать —» under it', async () => {
+    await mountAt('/relation?a=110&b=111')
+    expect(headline().text()).toBe('Байғазы и Барғана — родственники через 18.Жанжігіт')
+    expect(wrapper.find('.relation__via-mother').text()).toBe('мать — Күнбөпе')
+    // the sons right under the common ancestor are marked with their mother
+    expect(wrapper.find('.relation-table').text()).toContain('мать: Күнбөпе')
+  })
+
+  it('A = wife, B = her son\'s descendant: «мать ветки»', async () => {
+    await mountAt('/relation?a=109&b=1012')
+    expect(headline().text()).toBe('Күнбөпе — мать ветки, из которой Сақаба(Шаңия)')
+    // her son's row says so
+    expect(wrapper.find('.relation-table').text()).toContain('мать: Күнбөпе')
+  })
+
+  const spouses = () => wrapper.findAll('.relation__spouses').map((p) => p.text())
+
+  it('A = wife, B = her husband\'s direct son: the husband is the ancestor, not her', async () => {
+    await mountAt('/relation?a=109&b=112')
+    expect(headline().text()).toBe('18.Жанжігіт — предок Жанторы, на 1 колено выше')
+    expect(headline().text()).not.toContain('Күнбөпе')
+    expect(spouses()).toEqual(['Күнбөпе — жена 18.Жанжігіт'])
+    expect(inputs()[0].element.value).toBe('Күнбөпе')
+    // the husband's row is the highlighted one
+    expect(wrapper.findAll('.relation-table__cell--hit').map((c) => c.text())).toEqual(['18.Жанжігіт', 'Жанторы'])
+  })
+
+  it('A = wife, B = a co-wife\'s son: the husband is the ancestor', async () => {
+    await mountAt('/relation?a=113&b=110')
+    expect(headline().text()).toBe('18.Жанжігіт — предок Байғазы, на 1 колено выше')
+    expect(spouses()).toEqual(['Айғаным — жена 18.Жанжігіт'])
+  })
+
+  it('A = wife, B = her husband\'s father: he is the ancestor of the husband', async () => {
+    await mountAt('/relation?a=109&b=92')
+    expect(headline().text()).toBe('N92 — предок 18.Жанжігіт, на 1 колено выше')
+    expect(spouses()).toEqual(['Күнбөпе — жена 18.Жанжігіт'])
+    // the single line is the husband's
+    expect(wrapper.find('.relation-table thead').text()).toContain('18.Жанжігіт')
+    expect(wrapper.find('.relation-table thead').text()).not.toContain('Күнбөпе')
+  })
+
+  it('own son\'s line is unchanged: «мать ветки», no spouses note', async () => {
+    await mountAt('/relation?a=109&b=110')
+    expect(headline().text()).toBe('Күнбөпе — мать ветки, из которой Байғазы')
+    expect(spouses()).toEqual([])
+  })
+
+  it('a branch mother and her son\'s wife: the sentence names the son', async () => {
+    seed([{ ...P(114, 'Келін', 110), kind: 'wife' }])
+    await mountAt('/relation?a=109&b=114')
+    expect(headline().text()).toBe('Күнбөпе — мать ветки, из которой Байғазы')
+    expect(spouses()).toEqual(['Келін — жена Байғазы'])
+  })
+
+  it('common ancestor with a wife: her husband is the one at the колено', async () => {
+    seed([P(95, 'Басқа', 89)])
+    await mountAt('/relation?a=109&b=95')
+    expect(headline().text()).toBe('18.Жанжігіт и Басқа — родственники через Абақ')
+    expect(spouses()).toEqual(['Күнбөпе — жена 18.Жанжігіт'])
+    const summary = wrapper.find('.relation__summary').text()
+    expect(summary).not.toContain('Күнбөпе')
+    expect(summary).toContain('18.Жанжігіт ниже него на 2 колена')
+    const head = wrapper.find('.relation-table thead').text()
+    expect(head).toContain('18.Жанжігіт')
+    expect(head).not.toContain('Күнбөпе')
+    expect(wrapper.findAll('.relation-table__cell--hit').map((c) => c.text())).toEqual(['Басқа', '18.Жанжігіт'])
+  })
+
+  it('B = wife in the common case', async () => {
+    seed([P(95, 'Басқа', 89)])
+    await mountAt('/relation?a=95&b=113')
+    expect(headline().text()).toBe('Басқа и 18.Жанжігіт — родственники через Абақ')
+    expect(spouses()).toEqual(['Айғаным — жена 18.Жанжігіт'])
+  })
+
+  it('a wife and her husband: «жена», not «один и тот же человек»', async () => {
+    await mountAt('/relation?a=109&b=103')
+    expect(wrapper.find('.relation__message').text()).toBe('Күнбөпе — жена 18.Жанжігіт')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('two wives of one husband', async () => {
+    await mountAt('/relation?a=109&b=113')
+    expect(wrapper.find('.relation__message').text()).toBe('Күнбөпе и Айғаным — жёны 18.Жанжігіт')
+  })
+
+  it('the same person twice keeps «один и тот же человек»', async () => {
+    await mountAt('/relation?a=110&b=110')
+    expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
   })
 })

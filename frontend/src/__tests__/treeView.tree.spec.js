@@ -10,6 +10,7 @@ import {
   buildPersonById,
   buildRootIds,
   collectDescendantIds,
+  compareSiblings,
   computeNextCollapsedState,
 } from '../utils/treeUtils.js'
 
@@ -47,6 +48,31 @@ describe('buildChildrenByParentId', () => {
     expect(map.get(2).sort()).toEqual([3, 4]) // bob → carol, dave
     expect(map.get(3)).toEqual([])            // carol → none
     expect(map.get(4)).toEqual([])            // dave → none
+  })
+
+  it('orders children by sort_order (missing last), then by name', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null },
+      { id: 2, name: 'Вера', parent_id: 1 },
+      { id: 3, name: 'Анна', parent_id: 1 },
+      { id: 4, name: 'Жан', parent_id: 1, sort_order: 2 },
+      { id: 5, name: 'Яков', parent_id: 1, sort_order: 1 },
+      { id: 6, name: 'Борис', parent_id: 1, sort_order: null },
+    ]
+    expect(buildChildrenByParentId(list).get(1)).toEqual([5, 4, 3, 6, 2])
+  })
+
+  it('names in Kazakh alphabet order, not codepoint order (Ә after А, before Б)', () => {
+    // musl/C collation on the server would give Аян, Ярослав, Әлем.
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null },
+      { id: 2, name: 'Аян', parent_id: 1 },
+      { id: 3, name: 'Ярослав', parent_id: 1 },
+      { id: 4, name: 'Әлем', parent_id: 1 },
+      { id: 5, name: 'Қуат', parent_id: 1 },
+      { id: 6, name: 'Кең', parent_id: 1 },
+    ]
+    expect(buildChildrenByParentId(list).get(1)).toEqual([2, 4, 6, 5, 3])
   })
 
   it('ignores parent_id that is not in the list', () => {
@@ -260,5 +286,18 @@ describe('buildD3HierarchyInput', () => {
     const collapsed = new Set()
     // Should not throw or hang
     expect(() => buildD3HierarchyInput([10], pById, byParent, collapsed)).not.toThrow()
+  })
+})
+
+describe('compareSiblings', () => {
+  it('sort_order first (missing last), then name in the kk collation', () => {
+    const list = [
+      { name: 'Ярослав' },
+      { name: 'Әлем' },
+      { name: 'Аян' },
+      { name: 'Борис', sort_order: 2 },
+      { name: 'Ұлан', sort_order: 1 },
+    ]
+    expect([...list].sort(compareSiblings).map((p) => p.name)).toEqual(['Ұлан', 'Борис', 'Аян', 'Әлем', 'Ярослав'])
   })
 })

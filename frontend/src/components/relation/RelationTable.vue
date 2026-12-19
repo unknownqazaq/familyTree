@@ -47,6 +47,9 @@
             >
               {{ (row.a ?? row.b).name }}
             </router-link>
+            <small v-if="motherOf(row, row.a ? 'a' : 'b', true)" class="relation-table__mother">
+              {{ t('relation.motherNote', { name: displayName(motherOf(row, row.a ? 'a' : 'b', true)) }) }}
+            </small>
           </td>
         </tr>
       </template>
@@ -68,6 +71,9 @@
             >
               {{ row[side].name }}
             </router-link>
+            <small v-if="row[side] && row[side + 'Mother']" class="relation-table__mother">
+              {{ t('relation.motherNote', { name: displayName(row[side + 'Mother']) }) }}
+            </small>
           </td>
         </tr>
       </template>
@@ -86,6 +92,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayName } from '../../utils/lineage'
 
 const props = defineProps({
   /** Relation from computeRelation, of kind 'common' or 'ancestor'. */
@@ -105,6 +112,15 @@ const descendantName = computed(() => (props.relation.ancestor === 'a' ? props.n
 
 function genLabel(gen) {
   return props.showGen ? String(gen) : '—'
+}
+
+/**
+ * Branch mother of the son shown in a single-line row. The first row is the
+ * ancestor himself: his mother is above the table, so no note.
+ */
+function motherOf(row, side, single) {
+  if (single && row.gen === props.relation.rows[0].gen) return null
+  return row[side + 'Mother'] ?? null
 }
 
 function isHit(person) {
@@ -172,6 +188,15 @@ tbody .relation-table__gen {
   border-radius: 999px;
   color: var(--text-2);
   font-weight: 500;
+}
+.relation-table__mother {
+  display: block;
+  padding: 2px 12px 0;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .relation-table__link:hover {
   background: var(--bg-2);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
 import { buildPathIds, computeVisibleNodes } from '../utils/treeAccordion.js'
 import { persons, loadedParentIds, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
+import * as wives from './fixtures/wivesTree.js'
 
 const personById = buildPersonById(persons)
 const childrenByParentId = buildChildrenByParentId(persons)
@@ -115,5 +116,149 @@ describe('computeVisibleNodes — collapseBeforeDepth', () => {
     const { nodes } = compute({ selectedId: 6, collapseBeforeDepth: 4 })
     expect(byId(nodes, 'collapsed')).toBeUndefined()
     expect(ids(nodes, 0)).toEqual([1, 9])
+  })
+})
+
+describe('computeVisibleNodes — wives as branch-mother labels', () => {
+  const W = {
+    personById: buildPersonById(wives.persons),
+    childrenByParentId: buildChildrenByParentId(wives.persons),
+  }
+  W.rootIds = buildRootIds(wives.persons, W.personById)
+  const computeW = (extra = {}) =>
+    computeVisibleNodes({ ...W, loadedParentIds: wives.loadedParentIds, selectedId: null, ...extra })
+
+  describe('a son (Байғазы) selected', () => {
+    const { pathIds, nodes } = computeW({ selectedId: 201 })
+    const husband = byId(nodes, 96)
+
+    it('shows all 12 sons in the column after the husband, grouped by mother in sort order', () => {
+      expect(husband.depth).toBe(1)
+      expect(ids(nodes, 2)).toEqual([103, 201, 202, 203, 107, 204, 205, 206, 110, 207, 208, 209, 113, 210, 211, 212])
+      const sons = nodes.filter((n) => wives.SON_IDS.includes(n.id))
+      expect(sons).toHaveLength(12)
+      sons.forEach((n) => {
+        expect(n.depth).toBe(husband.depth + 1)
+        expect(n.parentId).toBe(96)
+      })
+      expect(byId(nodes, 201).motherId).toBe(103)
+      expect(byId(nodes, 212).motherId).toBe(113)
+    })
+
+    it('wives are mother nodes, not columns', () => {
+      const mothers = nodes.filter((n) => n.kind === 'mother')
+      expect(mothers.map((n) => n.id)).toEqual(wives.WIFE_IDS)
+      mothers.forEach((m) => {
+        expect(m.depth).toBe(2)
+        expect(m.parentId).toBe(96)
+        expect(m.empty).toBe(false)
+        expect(m.person).toBe(W.personById.get(m.id))
+      })
+      expect(byId(nodes, 103).label).toBe('Күнбөпе')
+    })
+
+    it('Байғазы is selected, the husband is on the path, the Күнбөпе label is not selected', () => {
+      expect(pathIds).toEqual([95, 96, 103, 201])
+      expect(byId(nodes, 201).kind).toBe('selected')
+      expect(husband.kind).toBe('path')
+      expect(byId(nodes, 103).selected).toBe(false)
+      expect(byId(nodes, 103).onPath).toBe(true)
+      expect(byId(nodes, 107).onPath).toBe(false)
+    })
+
+    it("the husband's count is the number of sons, not wives", () => {
+      expect(husband.childCount).toBe(12)
+    })
+  })
+
+  it("the husband's count is null while one wife's children are not loaded", () => {
+    const loaded = new Set([...wives.loadedParentIds].filter((id) => id !== 113))
+    const { nodes } = computeW({ selectedId: 201, loadedParentIds: loaded })
+    expect(byId(nodes, 96).childCount).toBeNull()
+  })
+
+  it('a wife selected: her husband is selected, her label is selected, all groups visible', () => {
+    const { pathIds, nodes } = computeW({ selectedId: 103 })
+    expect(pathIds).toEqual([95, 96])
+    expect(byId(nodes, 96).kind).toBe('selected')
+    expect(byId(nodes, 103).kind).toBe('mother')
+    expect(byId(nodes, 103).selected).toBe(true)
+    expect(byId(nodes, 107).selected).toBe(false)
+    expect(ids(nodes, 2)).toHaveLength(16)
+  })
+
+  it('a wife without children gives an empty mother node; direct sons come first', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null, has_children: true },
+      { id: 2, name: 'Әйел', parent_id: 1, kind: 'wife', sort_order: 1 },
+      { id: 3, name: 'Ұлы', parent_id: 1 },
+    ]
+    const personById2 = buildPersonById(list)
+    const { nodes } = computeVisibleNodes({
+      personById: personById2,
+      childrenByParentId: buildChildrenByParentId(list),
+      rootIds: [1],
+      loadedParentIds: new Set([1, 2]),
+      selectedId: 1,
+    })
+    expect(ids(nodes, 1)).toEqual([3, 2])
+    expect(byId(nodes, 2)).toMatchObject({ kind: 'mother', empty: true, depth: 1, parentId: 1 })
+    expect(byId(nodes, 3).motherId).toBeUndefined()
+    expect(byId(nodes, 1).childCount).toBe(1)
+  })
+
+  it('a childless wife (has_children: false) counts as loaded without a request', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null, has_children: true },
+      { id: 2, name: 'Әйел', parent_id: 1, kind: 'wife', has_children: false },
+      { id: 3, name: 'Бәйбіше', parent_id: 1, kind: 'wife', has_children: true },
+      { id: 4, name: 'Ұлы', parent_id: 3 },
+    ]
+    const args = {
+      personById: buildPersonById(list),
+      childrenByParentId: buildChildrenByParentId(list),
+      rootIds: [1],
+      selectedId: 1,
+    }
+    const { nodes } = computeVisibleNodes({ ...args, loadedParentIds: new Set([1, 3]) })
+    expect(byId(nodes, 1).childCount).toBe(1)
+    expect(byId(nodes, 2)).toMatchObject({ kind: 'mother', empty: true, childCount: 0 })
+    expect(byId(nodes, 3)).toMatchObject({ empty: false, childCount: 1 })
+
+    // a wife with children that are not loaded yet still makes the count unknown
+    const pending = computeVisibleNodes({ ...args, loadedParentIds: new Set([1]) }).nodes
+    expect(byId(pending, 1).childCount).toBeNull()
+    expect(byId(pending, 3)).toMatchObject({ empty: false, childCount: null })
+  })
+
+  it('collapsing counts generations without wives; a wife between collapsed nodes is collapsed too', () => {
+    const list = [
+      ...wives.persons,
+      { id: 300, name: 'Байғазы ұлы', parent_id: 201, has_children: false, access: 'public', status: 'published' },
+    ]
+    const personById2 = buildPersonById(list)
+    const args = {
+      personById: personById2,
+      childrenByParentId: buildChildrenByParentId(list),
+      rootIds: [95],
+      loadedParentIds: new Set([...wives.loadedParentIds, 201]),
+      selectedId: 300,
+    }
+    const { nodes } = computeVisibleNodes({ ...args, collapseBeforeDepth: 3 })
+    const c = byId(nodes, 'collapsed')
+    expect(c.collapsedIds).toEqual([95, 96, 103, 201])
+    expect(c.depth).toBe(2)
+    expect(c.label).toBe('Машан › … › Байғазы')
+    expect(byId(nodes, 300).parentId).toBe('collapsed')
+
+    // k = 2: the husband folds; Күнбөпе's label and the sons stay in column 2
+    const k2 = computeVisibleNodes({ ...args, collapseBeforeDepth: 2 }).nodes
+    expect(byId(k2, 'collapsed').collapsedIds).toEqual([95, 96])
+    expect(byId(k2, 103).parentId).toBe('collapsed')
+    expect(byId(k2, 201).parentId).toBe('collapsed')
+    expect(byId(k2, 300).parentId).toBe(201)
+
+    // k beyond the selection's generation: nothing collapses
+    expect(byId(computeVisibleNodes({ ...args, collapseBeforeDepth: 4 }).nodes, 'collapsed')).toBeUndefined()
   })
 })

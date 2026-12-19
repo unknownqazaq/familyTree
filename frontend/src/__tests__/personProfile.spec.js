@@ -8,12 +8,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }))
 import api from '../api'
 import i18n from '../i18n'
 import { useAuthStore } from '../stores/auth'
 import { safeRemoveItem } from '../utils/storage'
 import PersonProfile from '../views/PersonProfile.vue'
+import { buildChildrenByParentId } from '../utils/treeUtils'
 
 const Blank = { template: '<div />' }
 const P = (id, name, parent_id, extra = {}) => ({
@@ -103,6 +104,7 @@ beforeEach(() => {
   overrides = new Map()
   api.get.mockReset()
   api.post.mockReset()
+  api.put.mockReset()
   api.post.mockResolvedValue({ data: { access_token: 'a', refresh_token: 'r' } })
   overrides.set('/auth/me', async () => ({ data: { id: 1, role: 'user' } }))
   mockApi()
@@ -200,6 +202,25 @@ describe('PersonProfile sections', () => {
     await mountAt('/person/125')
     expect(section('children').find('h2').text()).toBe('Дети · 2')
     expect(chipNames('children')).toEqual(['Бала', 'Қыз'])
+  })
+
+  it('children and siblings in the client order (kk names), not the server\'s codepoint order', async () => {
+    // postgres on musl sorts by codepoint: Ә after Я.
+    const server = [P(301, 'Аян', 125), P(302, 'Ярослав', 125), P(303, 'Әлем', 125)]
+    children.set(125, server)
+    children.set(89, [P(401, 'Аян', 89), P(402, 'Ярослав', 89), P(403, 'Әлем', 89), { ...CHAIN[4] }])
+    await mountAt('/person/125')
+    expect(chipNames('children')).toEqual(['Аян', 'Әлем', 'Ярослав'])
+    expect(chipNames('siblings')).toEqual(['Аян', 'Әлем', 'Ярослав'])
+    // the same order the tree uses
+    const byParent = buildChildrenByParentId([CHAIN[4], ...server])
+    expect(byParent.get(125).map((id) => server.find((p) => p.id === id).name)).toEqual(['Аян', 'Әлем', 'Ярослав'])
+  })
+
+  it('a manual order (sort_order) wins over names', async () => {
+    children.set(125, [P(301, 'Аян', 125, { sort_order: 2 }), P(302, 'Ярослав', 125, { sort_order: 1 }), P(303, 'Әлем', 125)])
+    await mountAt('/person/125')
+    expect(chipNames('children')).toEqual(['Ярослав', 'Аян', 'Әлем'])
   })
 
   it('no children message', async () => {
@@ -429,5 +450,252 @@ describe('PersonProfile across a user change', () => {
     expect(wrapper.find('h1').text()).toBe('ЕСЕНТАЙ')
     expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
     expect(wrapper.text()).not.toContain('Абақ')
+  })
+})
+
+describe('PersonProfile with branch mothers (wives)', () => {
+  // Алаш → Орта жүз → Керей → Абақ → Бөрте → 18.Жанжігіт; his wives
+  // Күнбөпе, Жүзбике, Бейбіт, Ешіге (records under him) and their sons;
+  // Сайболат is his direct son. Күнбөпе → Байғазы → … → Сақаба(Шаңия).
+  // Birth order is set by hand (sort_order): by name alone the order would be
+  // Бейбіт, Ешіге, Жүзбике, Күнбөпе, Сайболат.
+  const W = (id, name, sort_order) => P(id, name, 100, { kind: 'wife', has_children: true, sort_order })
+  const WIVES = [W(103, 'Күнбөпе', 2), W(104, 'Жүзбике', 3), W(105, 'Бейбіт', 4), W(106, 'Ешіге', 5)]
+  // Sons in birth order (sort_order = position).
+  const ordered = (list) => list.map((p, i) => ({ ...p, sort_order: i + 1 }))
+  const SONS = {
+    103: ordered([P(111, 'Байғазы', 103, { has_children: true }), P(112, 'Барғана', 103), P(113, 'Елқазы', 103)]),
+    104: ordered([P(121, 'Жанторы', 104), P(122, 'Байторы', 104), P(123, 'Елторы', 104)]),
+    105: ordered([P(131, 'Қойкелді', 105), P(132, 'Қойсоймас', 105), P(133, 'Қоймын', 105)]),
+    106: ordered([P(141, 'Жанбыл', 106), P(142, 'Жанболат', 106)]),
+  }
+  const DIRECT = P(150, 'Сайболат', 100, { sort_order: 1 })
+  const LINE = [
+    P(90, 'Бөрте', 89),
+    P(100, '18.Жанжігіт', 90, { has_children: true }),
+    P(201, 'ЕСЕНТАЙ', 111),
+    P(202, 'Дүтбай', 201),
+    P(203, 'Кәрібай', 202),
+    P(204, 'Сеңге', 203),
+    P(205, 'Сақаба', 204, { alt_name: 'Шаңия' }),
+  ]
+
+  beforeEach(() => {
+    seed([...LINE, ...WIVES, DIRECT, ...Object.values(SONS).flat()])
+    // Server order: direct son and wives as the children endpoint sorts them.
+    children.set(100, [DIRECT, ...WIVES])
+    for (const [wid, sons] of Object.entries(SONS)) children.set(Number(wid), sons)
+  })
+
+  it('generation skips the wife; the line shows «через мать» without a number', async () => {
+    await mountAt('/person/205')
+    expect(wrapper.find('.profile__head').text()).toContain('12 колено')
+    const mother = wrapper.find('.lineage__row--mother')
+    expect(mother.text()).toContain('через мать: Күнбөпе')
+    expect(mother.find('.lineage__gen').text()).toBe('')
+    expect(mother.find('a[href="/person/103"]').exists()).toBe(true)
+    // Numbers stay honest after the mother row: Байғазы is 7.
+    const baigazy = wrapper.findAll('.lineage__row').find((r) => r.text().includes('Байғазы'))
+    expect(baigazy.find('.lineage__gen').text()).toBe('7')
+    expect(wrapper.find('.profile__clan').text()).toBe('Орта жүз › Керей › Абақ')
+  })
+
+  it('«жүз › род» skips wives', async () => {
+    seed([
+      P(1, 'Түбі', null),
+      P(2, 'Әке', 1, { has_children: true }),
+      P(3, 'Ана', 2, { kind: 'wife', has_children: true }),
+      P(4, 'Ұл', 3),
+      P(5, 'Немере', 4),
+    ])
+    await mountAt('/person/5')
+    expect(wrapper.find('.profile__clan').text()).toBe('Әке › Ұл')
+    expect(wrapper.find('.profile__head').text()).toContain('4 колено')
+  })
+
+  it('alt name: «также: Шаңия» under the name; no line without it', async () => {
+    await mountAt('/person/205')
+    expect(wrapper.find('h1').text()).toBe('Сақаба')
+    expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия')
+    wrapper.unmount()
+    await mountAt('/person/204')
+    expect(wrapper.find('.profile__alt').exists()).toBe(false)
+  })
+
+  it('wife profile: «мать ветки» badge, no generation, «Сыновья · 3», no siblings', async () => {
+    await mountAt('/person/103')
+    const head = wrapper.find('.profile__head')
+    expect(head.find('.profile__mother').text()).toBe('мать ветки')
+    expect(head.text()).not.toContain('колено')
+    expect(section('children').find('h2').text()).toBe('Сыновья · 3')
+    expect(chipNames('children')).toEqual(['Байғазы', 'Барғана', 'Елқазы'])
+    expect(section('siblings').exists()).toBe(false)
+    // Her own row in the line: highlighted, no number, no «через мать».
+    expect(wrapper.find('.lineage__row--current .lineage__gen').text()).toBe('')
+    expect(wrapper.find('.lineage__row--mother').exists()).toBe(false)
+  })
+
+  it('husband profile: direct sons first, then a group per wife linking to her', async () => {
+    await mountAt('/person/100')
+    const kids = section('children')
+    expect(kids.find('h2').text()).toBe('Дети · 12')
+    const groups = kids.findAll('.profile__group')
+    expect(groups).toHaveLength(5)
+    // First group: direct sons, no title.
+    expect(groups[0].find('.profile__group-title').exists()).toBe(false)
+    expect(groups[0].findAll('.chip__label').map((n) => n.text())).toEqual(['Сайболат'])
+    const titled = groups.slice(1)
+    expect(titled.map((g) => g.find('.profile__group-title a').attributes('href'))).toEqual([
+      '/person/103',
+      '/person/104',
+      '/person/105',
+      '/person/106',
+    ])
+    expect(titled[0].find('.profile__group-title').text()).toBe('Күнбөпе: дети')
+    expect(titled[0].findAll('.chip__label').map((n) => n.text())).toEqual(['Байғазы', 'Барғана', 'Елқазы'])
+    expect(titled[3].findAll('.chip__label').map((n) => n.text())).toEqual(['Жанбыл', 'Жанболат'])
+    // Wives are not chips of their own.
+    expect(chipNames('children')).not.toContain('Күнбөпе')
+  })
+
+  it('a wife without sons still gets her group with «сыновей пока нет»', async () => {
+    db.set(106, { ...db.get(106), has_children: false })
+    children.set(100, [DIRECT, ...WIVES.slice(0, 3), { ...WIVES[3], has_children: false }])
+    children.delete(106)
+    await mountAt('/person/100')
+    expect(urlCalls('/persons/106/children')).toBe(0)
+    const last = section('children').findAll('.profile__group').at(-1)
+    expect(last.find('.profile__group-title').text()).toBe('Ешіге: дети')
+    expect(last.text()).toContain('сыновей пока нет')
+    expect(section('children').find('h2').text()).toBe('Дети · 10')
+  })
+
+  it("a wife's sons failing to load is a list error with retry", async () => {
+    let fail = true
+    overrides.set('/persons/104/children', async () => {
+      if (fail) throw networkError()
+      return { data: SONS[104] }
+    })
+    await mountAt('/person/100')
+    expect(section('children').text()).toContain('Не удалось загрузить список')
+    fail = false
+    await section('children').find('button').trigger('click')
+    await flushPromises()
+    expect(section('children').find('h2').text()).toBe('Дети · 12')
+  })
+
+  it("late wives' sons for a previous :id are dropped", async () => {
+    const slow = deferred()
+    overrides.set('/persons/103/children', () => slow.promise)
+    await mountAt('/person/100')
+    await router.push('/person/150')
+    await flushPromises()
+    slow.resolve({ data: SONS[103] })
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Сайболат')
+    expect(section('children').text()).toContain('Детей в шежіре нет')
+  })
+
+  it('siblings: sons of the same mother; wives never appear', async () => {
+    await mountAt('/person/111')
+    expect(chipNames('siblings')).toEqual(['Барғана', 'Елқазы'])
+    expect(section('siblings').find('h2').text()).toBe('Братья · 2')
+    wrapper.unmount()
+    // A direct son of the husband: his only «siblings» would be wives → none.
+    await mountAt('/person/150')
+    expect(section('siblings').exists()).toBe(false)
+  })
+
+  describe('«⋯ → Порядок детей»', () => {
+    const signIn = (role = 'user') => {
+      const auth = useAuthStore()
+      auth.token = 'token'
+      auth.user = { id: 1, role }
+    }
+    const menuButtons = () => wrapper.findAll('[role="menu"] button').map((b) => b.text())
+    const openOrder = async () => {
+      await moreBtn().trigger('click')
+      await wrapper.findAll('[role="menu"] button').find((b) => b.text() === 'Порядок детей').trigger('click')
+    }
+
+    it('an editor gets it with ≥ 2 children; an anonymous visitor has no menu', async () => {
+      await mountAt('/person/100')
+      expect(moreBtn().exists()).toBe(false)
+      wrapper.unmount()
+      signIn()
+      await mountAt('/person/100')
+      await moreBtn().trigger('click')
+      expect(menuButtons()).toEqual(['Порядок детей'])
+    })
+
+    it('not offered with fewer than 2 children, nor to a non-editor', async () => {
+      signIn()
+      await mountAt('/person/89') // Абақ: one child
+      await moreBtn().trigger('click')
+      expect(menuButtons()).toEqual([])
+      wrapper.unmount()
+      useAuthStore().user = { id: 2, role: 'user' }
+      await mountAt('/person/100')
+      await moreBtn().trigger('click')
+      expect(menuButtons()).toEqual([])
+    })
+
+    it('the panel: the husband\'s own children as one list, then each wife\'s sons', async () => {
+      signIn()
+      await mountAt('/person/100')
+      await openOrder()
+      const lists = wrapper.findAll('.order__list')
+      expect(lists).toHaveLength(5)
+      expect(lists[0].findAll('.order__name').map((n) => n.text())).toEqual([
+        'Сайболат',
+        'Күнбөпе',
+        'Жүзбике',
+        'Бейбіт',
+        'Ешіге',
+      ])
+      expect(wrapper.findAll('.order__group-title').map((h) => h.text())).toEqual([
+        'Дети',
+        'Күнбөпе: дети',
+        'Жүзбике: дети',
+        'Бейбіт: дети',
+        'Ешіге: дети',
+      ])
+    })
+
+    it('the panel starts in the profile\'s order, not the server\'s', async () => {
+      signIn()
+      // the server (codepoint order on musl) puts Әлем last; no sort_order set
+      children.set(106, [P(141, 'Аян', 106), P(142, 'Ярослав', 106), P(143, 'Әлем', 106)])
+      await mountAt('/person/100')
+      const group = section('children').findAll('.profile__group').at(-1)
+      expect(group.findAll('.chip__label').map((n) => n.text())).toEqual(['Аян', 'Әлем', 'Ярослав'])
+      await openOrder()
+      const last = wrapper.findAll('.order__list').at(-1)
+      expect(last.findAll('.order__name').map((n) => n.text())).toEqual(['Аян', 'Әлем', 'Ярослав'])
+    })
+
+    it('saving sends the changed list, closes, reloads the children and returns focus', async () => {
+      signIn('staff')
+      api.put.mockImplementation(async () => ({ data: [] }))
+      await mountAt('/person/100')
+      const before = urlCalls('/persons/100/children')
+      await openOrder()
+      await wrapper.findAll('.order__list')[0].find('button[aria-label="Ниже"]').trigger('click')
+      await wrapper.find('.order__save').trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith('/persons/100/children/order', { ids: [103, 150, 104, 105, 106] })
+      expect(wrapper.find('.order__list').exists()).toBe(false)
+      expect(urlCalls('/persons/100/children')).toBe(before + 1)
+      expect(document.activeElement).toBe(moreBtn().element)
+    })
+
+    it('a wife profile orders her sons', async () => {
+      signIn()
+      await mountAt('/person/103')
+      await openOrder()
+      const lists = wrapper.findAll('.order__list')
+      expect(lists).toHaveLength(1)
+      expect(lists[0].findAll('.order__name').map((n) => n.text())).toEqual(['Байғазы', 'Барғана', 'Елқазы'])
+    })
   })
 })

@@ -37,7 +37,7 @@
 
     <PersonForm
       :initial-data="personData"
-      :initial-parent="parentPerson"
+      :initial-parent="isEdit ? editParent : parentPerson"
       :is-edit="isEdit"
       :loading="loading"
       :error="error"
@@ -60,6 +60,7 @@ import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
+import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()
 const router = useRouter()
@@ -98,13 +99,23 @@ watch(
   { immediate: true }
 )
 
+// Edit mode: the current parent, so the form shows it and knows whether it is
+// a wife («Жена — мать ветки» is off under a wife). A hidden parent stays null.
+const editParent = ref(null)
+
 watch(
   () => route.params.id,
   async (newId) => {
+    editParent.value = null
     if (newId) {
       const person = await treeStore.fetchPerson(parseInt(newId))
+      if (route.params.id !== newId) return
       if (person) {
         personData.value = person
+        if (person.parent_id != null) {
+          const { person: parent } = await treeStore.fetchPersonResult(person.parent_id)
+          if (route.params.id === newId && parent) editParent.value = parent
+        }
       }
     } else {
       personData.value = null
@@ -112,6 +123,16 @@ watch(
   },
   { immediate: true }
 )
+
+/** Server validation messages the form can explain; others show as they come. */
+const SERVER_ERRORS = {
+  'wife must have a parent': 'personForm.errors.wifeNeedsParent',
+  'parent cannot be a wife': 'personForm.errors.parentIsWife',
+  'wife cannot have wives': 'personForm.errors.wifeHasWives',
+  'alt_name too long': 'personForm.errors.altNameTooLong',
+  'parent not found': 'personForm.errors.parentNotFound',
+  'invalid kind': 'person.saveFailed',
+}
 
 function openImportDialog() {
   if (!canUseExcel.value) {
@@ -326,18 +347,7 @@ async function exportToExcel() {
     const XLSX = await loadXlsx()
     await treeStore.fetchFullTree()
 
-    const rows = treeStore.persons.map((person) => ({
-      id: person.id,
-      row_key: '',
-      parent_key: '',
-      name: person.name,
-      parent_id: person.parent_id ?? '',
-      parent_name: '',
-      designation: person.designation ?? '',
-      reference: person.reference ?? '',
-      history: person.history ?? '',
-      access: person.access ?? 'private',
-    }))
+    const rows = buildExportRows(treeStore.persons, t)
 
     const worksheet = XLSX.utils.json_to_sheet(rows)
     const workbook = XLSX.utils.book_new()
@@ -420,6 +430,8 @@ async function handleSubmit(formData) {
     const msg = e.response?.data?.error
     if (status === 500 && msg === 'failed to create person') {
       error.value = t('person.saveFailed') + '. ' + t('person.saveFailedHint')
+    } else if (status === 400 && SERVER_ERRORS[msg]) {
+      error.value = t(SERVER_ERRORS[msg])
     } else {
       error.value = msg || t('person.saveFailed')
     }

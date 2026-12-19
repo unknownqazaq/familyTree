@@ -17,18 +17,35 @@ export function buildPersonById(persons) {
 }
 
 /**
- * Build a Map<parentId, childId[]> from a flat person list.
+ * Birth order of siblings: `sort_order` (missing last), then the name in the
+ * Kazakh collation. The one client rule for the tree, the profile and the
+ * order panel. The server's `ORDER BY sort_order NULLS LAST, name` is not
+ * relied on: on musl (postgres alpine) names sort by codepoint, so Ә/Қ/Ұ/Ө/Ү
+ * come after Я; and the flat /api/tree is ordered by id.
+ */
+export function compareSiblings(a, b) {
+  const sa = a.sort_order ?? Infinity
+  const sb = b.sort_order ?? Infinity
+  if (sa !== sb) return sa < sb ? -1 : 1
+  return String(a.name ?? '').localeCompare(String(b.name ?? ''), 'kk')
+}
+
+/**
+ * Build a Map<parentId, childId[]> from a flat person list; each child list
+ * is in birth order (compareSiblings).
  * @param {Array} persons
  * @returns {Map}
  */
 export function buildChildrenByParentId(persons) {
-  const map = new Map()
-  persons.forEach((p) => map.set(p.id, []))
+  const kids = new Map()
+  persons.forEach((p) => kids.set(p.id, []))
   persons.forEach((p) => {
-    if (p.parent_id != null && map.has(p.parent_id)) {
-      map.get(p.parent_id).push(p.id)
+    if (p.parent_id != null && kids.has(p.parent_id)) {
+      kids.get(p.parent_id).push(p)
     }
   })
+  const map = new Map()
+  kids.forEach((list, id) => map.set(id, list.sort(compareSiblings).map((p) => p.id)))
   return map
 }
 

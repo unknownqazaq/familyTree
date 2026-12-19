@@ -8,7 +8,7 @@ import { buildPathIds } from './treeAccordion'
 
 /**
  * @typedef {{ id: number, name?: string, parent_id?: number|null }} Person
- * @typedef {{ type: 'node', person: Person, gen: number } | { type: 'gap', count: number }} LineageItem
+ * @typedef {{ type: 'node', person: Person, gen: number|null } | { type: 'gap', count: number }} LineageItem
  */
 
 /**
@@ -22,18 +22,65 @@ export function buildLineage(personId, personById) {
 }
 
 /**
- * Collapse a long line: first `head` nodes, one gap, last `tail` nodes.
- * `gen` is the 1-based position in the line.
+ * A wife is a branch mother, not a generation (колено).
+ * @param {Person|null|undefined} person
+ * @returns {boolean}
+ */
+export function isWife(person) {
+  return person?.kind === 'wife'
+}
+
+/**
+ * Generation number per position; `null` for wives, counting non-wives only.
+ * @param {Person[]} line
+ * @returns {(number|null)[]}
+ */
+export function generationNumbers(line) {
+  let n = 0
+  return line.map((p) => (isWife(p) ? null : ++n))
+}
+
+/**
+ * Collapse a long line: first `head` non-wife nodes, one gap, last `tail`
+ * non-wife nodes. A wife sticks to the son after her (shown or hidden with
+ * him); a trailing wife sticks to the node before her. `gap.count` counts
+ * hidden non-wives.
  * @param {Person[]} line
  * @param {{ max?: number, head?: number, tail?: number }} [opts]
  * @returns {LineageItem[]}
  */
 export function collapseLineage(line, { max = 10, head = 3, tail = 6 } = {}) {
-  const node = (person, i) => ({ type: 'node', person, gen: i + 1 })
-  if (line.length <= max) return line.map(node)
+  const gens = generationNumbers(line)
+  const node = (person, i) => ({ type: 'node', person, gen: gens[i] })
+  // group into units: [wives..., non-wife]; trailing wives join the last unit
+  const units = []
+  let pending = []
+  line.forEach((p, i) => {
+    pending.push(i)
+    if (!isWife(p)) {
+      units.push(pending)
+      pending = []
+    }
+  })
+  if (pending.length) {
+    if (units.length) units[units.length - 1].push(...pending)
+    else units.push(pending)
+  }
+  const flat = (us) => us.flat().map((i) => node(line[i], i))
+  if (units.length <= max) return flat(units)
   return [
-    ...line.slice(0, head).map(node),
-    { type: 'gap', count: line.length - head - tail },
-    ...line.slice(line.length - tail).map((p, i) => node(p, line.length - tail + i)),
+    ...flat(units.slice(0, head)),
+    { type: 'gap', count: units.length - head - tail },
+    ...flat(units.slice(units.length - tail)),
   ]
+}
+
+/**
+ * Name for display: «Сақаба (Шаңия)» when an alternative name is set.
+ * @param {{ name?: string, alt_name?: string|null }|null|undefined} person
+ * @returns {string}
+ */
+export function displayName(person) {
+  const alt = typeof person?.alt_name === 'string' ? person.alt_name.trim() : ''
+  return alt ? `${person.name} (${alt})` : (person?.name ?? '')
 }

@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"family-tree/internal/models"
@@ -13,6 +14,23 @@ type mockPersonRepo struct {
 	persons  map[int]*models.Person
 	editors  map[[2]int]bool // [personID, userID] → true
 	createFn func(*models.Person) error
+
+	orderCalls      []orderCall
+	updateCalls     int
+	publishCalls    int
+	childrenCalls   int
+	childrenUserCal int
+}
+
+type orderCall struct {
+	parent  int
+	ordered []int
+	cleared []int
+}
+
+func (m *mockPersonRepo) SetChildOrder(parentID int, ordered []int, cleared []int) error {
+	m.orderCalls = append(m.orderCalls, orderCall{parentID, ordered, cleared})
+	return nil
 }
 
 func newMockRepo() *mockPersonRepo {
@@ -44,6 +62,7 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 }
 
 func (m *mockPersonRepo) Update(p *models.Person) error {
+	m.updateCalls++
 	m.persons[p.ID] = p
 	return nil
 }
@@ -76,6 +95,7 @@ func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.P
 	return nil, nil
 }
 func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
+	m.childrenCalls++
 	var out []models.Person
 	for _, p := range m.persons {
 		if p.ParentID != nil && *p.ParentID == pid {
@@ -85,6 +105,7 @@ func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
 	return out, nil
 }
 func (m *mockPersonRepo) GetChildrenForUser(parentID, userID int) ([]models.Person, error) {
+	m.childrenUserCal++
 	var out []models.Person
 	for _, p := range m.persons {
 		if p.ParentID == nil || *p.ParentID != parentID {
@@ -111,6 +132,7 @@ func (m *mockPersonRepo) GetAllForUser(uid int) ([]models.Person, error)   { ret
 func (m *mockPersonRepo) GetPending() ([]models.Person, error)             { return nil, nil }
 func (m *mockPersonRepo) GetRecent(limit int) ([]models.Person, error)     { return nil, nil }
 func (m *mockPersonRepo) Publish(id int) error {
+	m.publishCalls++
 	if p, ok := m.persons[id]; ok {
 		p.Status = "published"
 	}
@@ -504,5 +526,207 @@ func TestReject_SetsRejected(t *testing.T) {
 	}
 	if repo.persons[1].Status != StatusRejected {
 		t.Fatalf("expected rejected, got %s", repo.persons[1].Status)
+	}
+}
+
+// ─── kind / alt_name / sort_order ────────────────────────────────────────────
+
+func strp(s string) *string { return &s }
+func intp(i int) *int       { return &i }
+
+func TestCreate_WifeWithoutParent(t *testing.T) {
+	repo := newMockRepo()
+	called := false
+	repo.createFn = func(*models.Person) error { called = true; return nil }
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife"}, 1)
+	if err == nil || err.Error() != "wife must have a parent" {
+		t.Fatalf("got %v", err)
+	}
+	if called {
+		t.Fatal("repo.Create must not be called")
+	}
+}
+
+func TestCreate_WifeUnderWife(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W1", Kind: "wife", ParentID: intp(1)}
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W2", Kind: "wife", ParentID: intp(3)}, 1)
+	if err == nil || err.Error() != "parent cannot be a wife" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_WifeUnderPerson_OK(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	if err != nil || p.Kind != "wife" {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestCreate_DefaultKindIsPerson(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1)
+	if err != nil || p.Kind != "person" {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestUpdate_ToWife_WithWifeChildren(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", ParentID: intp(2)}
+	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "user")
+	if err == nil || err.Error() != "wife cannot have wives" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_InvalidKind(t *testing.T) {
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Kind: "husband"}, 1)
+	if err == nil || err.Error() != "invalid kind" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_AltNameTooLong(t *testing.T) {
+	long := strings.Repeat("ұ", 256)
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: &long}, 1)
+	if err == nil || err.Error() != "alt_name too long" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_EmptyAltNameBecomesNil(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: strp("  ")}, 1)
+	if err != nil || p.AltName != nil {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestUpdate_ParentChange_ResetsSortOrder(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "C", Access: "private", Status: "published", Kind: "person", ParentID: intp(1), SortOrder: intp(3), CreatedBy: intp(1)}
+	svc := NewPersonService(repo)
+	p, err := svc.Update(3, &models.UpdatePersonParams{ParentID: intp(2)}, 1, "user")
+	if err != nil || p.SortOrder != nil {
+		t.Fatalf("expected nil sort order, got %v %v", p.SortOrder, err)
+	}
+	repo.persons[3].SortOrder = intp(3)
+	p, err = svc.Update(3, &models.UpdatePersonParams{ParentID: intp(2)}, 1, "user")
+	if err != nil || p.SortOrder == nil || *p.SortOrder != 3 {
+		t.Fatalf("same parent must keep sort order, got %v %v", p.SortOrder, err)
+	}
+}
+
+func TestUpdate_KindAndAltName_KeepStatus(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "C", Access: "public", Status: "published", ParentID: intp(1), CreatedBy: intp(1)}
+	p, err := NewPersonService(repo).Update(3, &models.UpdatePersonParams{Kind: strp("wife"), AltName: strp("Alt")}, 1, "user")
+	if err != nil || p.Status != "published" || p.Kind != "wife" || p.AltName == nil || *p.AltName != "Alt" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+// ─── ReorderChildren ─────────────────────────────────────────────────────────
+
+func reorderRepo() *mockPersonRepo {
+	m := newMockRepo() // person 1 created by user 1
+	parent := 1
+	other := 99
+	for _, id := range []int{5, 6, 7} {
+		m.persons[id] = &models.Person{ID: id, Name: "c", ParentID: &parent, Access: "public", Status: "published", CreatedBy: &other}
+	}
+	m.persons[8] = &models.Person{ID: 8, Name: "hidden", ParentID: &parent, Access: "private", Status: "published", CreatedBy: &other}
+	return m
+}
+
+func TestReorder_ParentNotFound(t *testing.T) {
+	m := reorderRepo()
+	_, err := NewPersonService(m).ReorderChildren(404, []int{5}, 1, "user")
+	if err == nil || err.Error() != "person not found" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestReorder_NotEditor(t *testing.T) {
+	m := reorderRepo()
+	_, err := NewPersonService(m).ReorderChildren(1, []int{5}, 42, "user")
+	if err == nil || err.Error() != "not authorized to edit this person" {
+		t.Fatalf("got %v", err)
+	}
+	if len(m.orderCalls) != 0 {
+		t.Fatal("SetChildOrder must not be called")
+	}
+}
+
+func TestReorder_ForeignId(t *testing.T) {
+	m := reorderRepo()
+	for _, ids := range [][]int{{5, 999}, {8}} { // unknown, and hidden
+		_, err := NewPersonService(m).ReorderChildren(1, ids, 1, "user")
+		if err == nil || err.Error() != "invalid child order" {
+			t.Fatalf("ids %v: got %v", ids, err)
+		}
+	}
+	if len(m.orderCalls) != 0 {
+		t.Fatal("SetChildOrder must not be called")
+	}
+}
+
+func TestReorder_DuplicateId(t *testing.T) {
+	m := reorderRepo()
+	_, err := NewPersonService(m).ReorderChildren(1, []int{5, 5}, 1, "user")
+	if err == nil || err.Error() != "invalid child order" {
+		t.Fatalf("got %v", err)
+	}
+	if len(m.orderCalls) != 0 {
+		t.Fatal("SetChildOrder must not be called")
+	}
+}
+
+func TestReorder_HiddenChildUntouched(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, []int{7, 5}, 1, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.orderCalls) != 1 {
+		t.Fatalf("calls: %d", len(m.orderCalls))
+	}
+	c := m.orderCalls[0]
+	if c.parent != 1 || len(c.ordered) != 2 || c.ordered[0] != 7 || c.ordered[1] != 5 ||
+		len(c.cleared) != 1 || c.cleared[0] != 6 {
+		t.Fatalf("unexpected call %+v", c)
+	}
+}
+
+func TestReorder_EmptyClearsAllVisible(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, nil, 1, "user"); err != nil {
+		t.Fatal(err)
+	}
+	c := m.orderCalls[0]
+	if len(c.ordered) != 0 || len(c.cleared) != 3 {
+		t.Fatalf("unexpected call %+v", c)
+	}
+}
+
+func TestReorder_AdminSeesAll(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, []int{8, 5}, 999, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if m.childrenUserCal != 0 || m.childrenCalls == 0 {
+		t.Fatalf("admin must use GetChildren (user=%d admin=%d)", m.childrenUserCal, m.childrenCalls)
+	}
+	c := m.orderCalls[0]
+	if len(c.cleared) != 2 {
+		t.Fatalf("cleared %v", c.cleared)
+	}
+}
+
+func TestReorder_DoesNotTouchStatus(t *testing.T) {
+	m := reorderRepo()
+	if _, err := NewPersonService(m).ReorderChildren(1, []int{7, 5}, 1, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if m.updateCalls != 0 || m.publishCalls != 0 {
+		t.Fatalf("update=%d publish=%d", m.updateCalls, m.publishCalls)
 	}
 }

@@ -25,11 +25,13 @@
     <header class="card profile__head">
       <div class="profile__title-row">
         <h1 class="profile__name">{{ person.name }}</h1>
-        <span v-if="generation" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
+        <span v-if="isMother" class="badge profile__mother">{{ t('tree.branchMother') }}</span>
+        <span v-else-if="generation" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
         <span v-if="badge" class="badge profile__badge" :class="`profile__badge--${badge}`">
           {{ t(`tree.badge.${badge}`) }}
         </span>
       </div>
+      <p v-if="person.alt_name" class="profile__alt">{{ t('profile.alsoKnownAs', { alt: person.alt_name }) }}</p>
       <p v-if="person.designation" class="profile__designation">{{ person.designation }}</p>
       <p v-if="clan" class="profile__clan">{{ clan }}</p>
 
@@ -64,6 +66,11 @@
                 {{ t('profile.addChild') }}
               </router-link>
             </li>
+            <li v-if="orderGroups.length" role="none">
+              <button type="button" class="profile__menu-item" role="menuitem" @click="openOrder">
+                {{ t('profile.childOrder') }}
+              </button>
+            </li>
           </ul>
         </div>
       </div>
@@ -80,7 +87,7 @@
 
     <div class="profile__main">
       <section class="card profile__section profile__children">
-        <h2 class="profile__section-title">{{ kids.state === 'ready' ? t('profile.children', { n: kids.items.length }) : t('profile.childrenTitle') }}</h2>
+        <h2 class="profile__section-title">{{ childrenTitle }}</h2>
         <div v-if="kids.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
           <span v-for="n in 3" :key="n"></span>
         </div>
@@ -88,8 +95,22 @@
           <span>{{ t('profile.listFailed') }}</span>
           <button type="button" class="profile__retry" @click="loadChildren(person.id)">{{ t('tree.retry') }}</button>
         </div>
-        <p v-else-if="kids.items.length === 0" class="profile__empty">{{ t('profile.noChildren') }}</p>
-        <PersonChips v-else :people="kids.items" />
+        <p v-else-if="kids.items.length === 0 && kids.groups.length === 0" class="profile__empty">
+          {{ t('profile.noChildren') }}
+        </p>
+        <PersonChips v-else-if="kids.groups.length === 0" :people="kids.items" />
+        <div v-else class="profile__groups">
+          <div v-if="kids.items.length" class="profile__group">
+            <PersonChips :people="kids.items" />
+          </div>
+          <div v-for="g in kids.groups" :key="g.mother.id" class="profile__group">
+            <h3 class="profile__group-title">
+              <router-link :to="`/person/${g.mother.id}`">{{ t('profile.childrenOfMother', { name: g.mother.name }) }}</router-link>
+            </h3>
+            <PersonChips v-if="g.items.length" :people="g.items" />
+            <p v-else class="profile__empty profile__empty--group">{{ t('tree.noSonsYet') }}</p>
+          </div>
+        </div>
       </section>
 
       <section v-if="showSiblings" class="card profile__section profile__siblings">
@@ -125,6 +146,8 @@
       </section>
     </div>
 
+    <ChildOrderPanel v-if="orderOpen" :parent="person" :groups="orderGroups" @close="onOrderClose" />
+
     <div class="profile__toast-region" role="status" aria-live="polite">
       <p v-if="toast" class="profile__toast">{{ toast }}</p>
     </div>
@@ -134,7 +157,9 @@
 <script setup>
 /**
  * Person profile: header with actions, lineage column (root → person),
- * children, siblings, reference/history. Loading order (spec): the record
+ * children, siblings, reference/history. A wife (branch mother) is no
+ * generation: her profile shows a «мать ветки» badge and her sons; a husband's
+ * children are his direct sons, then one group per wife with her sons. Loading order (spec): the record
  * first, then children, siblings and the line in parallel. Every load is
  * tagged with a request number so answers for a previous :id are dropped.
  */
@@ -143,13 +168,14 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
-import { buildPersonById } from '../utils/treeUtils'
-import { buildLineage, collapseLineage } from '../utils/lineage'
+import { buildPersonById, compareSiblings } from '../utils/treeUtils'
+import { buildLineage, collapseLineage, generationNumbers, isWife } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'
 import PersonChips from '../components/profile/PersonChips.vue'
+import ChildOrderPanel from '../components/profile/ChildOrderPanel.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
 const TOAST_MS = 2000
@@ -164,7 +190,14 @@ const { t } = useI18n()
 /** 'loading' | 'ready' | 'notFound' | 'error' */
 const pageState = ref('loading')
 const person = ref(null)
-const kids = reactive({ state: 'loading', items: [] })
+/**
+ * All lists are in birth order (compareSiblings, the tree's rule), not the
+ * server's order.
+ * all: every visible child (wives and direct sons mixed);
+ * items: children that are not wives (a husband's direct sons, or everyone);
+ * groups: one per wife among the children, with her sons.
+ */
+const kids = reactive({ state: 'loading', all: [], items: [], groups: [] })
 /** state 'none': no parent. A hidden parent is told by the line (showSiblings). */
 const sibs = reactive({ state: 'none', items: [] })
 /** 'loading' | 'root' | 'hidden' | 'error' */
@@ -181,12 +214,15 @@ async function load(id) {
   bumpAll()
   const mine = seq.page
   closeMenu(false)
+  orderOpen.value = false
   pageState.value = 'loading'
   person.value = null
   lineExpanded.value = false
   lineStatus.value = 'loading'
   kids.state = 'loading'
+  kids.all = []
   kids.items = []
+  kids.groups = []
   sibs.state = 'none'
   sibs.items = []
   if (id == null || Number.isNaN(id)) {
@@ -211,13 +247,28 @@ function reload() {
   load(parseId(route.params.id))
 }
 
+/**
+ * The children list, then (same counter, so a new :id drops them) each wife's
+ * sons in parallel. A wife known to have no children is not asked.
+ */
 async function loadChildren(id) {
   const mine = ++seq.children
   kids.state = 'loading'
   try {
     const data = await treeStore.getChildren(id)
     if (mine !== seq.children) return
-    kids.items = Array.isArray(data) ? data : []
+    const list = (Array.isArray(data) ? data : []).slice().sort(compareSiblings)
+    const wives = list.filter(isWife)
+    const sons = await Promise.all(
+      wives.map((w) => (w.has_children === false ? [] : treeStore.getChildren(w.id))),
+    )
+    if (mine !== seq.children) return
+    kids.all = list
+    kids.items = list.filter((c) => !isWife(c))
+    kids.groups = wives.map((mother, i) => ({
+      mother,
+      items: (Array.isArray(sons[i]) ? sons[i] : []).filter((c) => !isWife(c)).sort(compareSiblings),
+    }))
     kids.state = 'ready'
   } catch {
     if (mine !== seq.children) return
@@ -227,7 +278,8 @@ async function loadChildren(id) {
 
 async function loadSiblings(p) {
   const mine = ++seq.siblings
-  if (p.parent_id == null) {
+  // A wife has no brothers here: her «siblings» would be her husband's sons.
+  if (p.parent_id == null || isWife(p)) {
     sibs.state = 'none'
     return
   }
@@ -235,7 +287,9 @@ async function loadSiblings(p) {
   try {
     const data = await treeStore.getChildren(p.parent_id)
     if (mine !== seq.siblings) return
-    sibs.items = (Array.isArray(data) ? data : []).filter((c) => c.id !== p.id)
+    // Children of the same parent except wives: for a son of a wife, sons of
+    // the same mother (half-brothers are on the father's profile).
+    sibs.items = (Array.isArray(data) ? data : []).filter((c) => c.id !== p.id && !isWife(c)).sort(compareSiblings)
     sibs.state = 'ready'
   } catch {
     if (mine !== seq.siblings) return
@@ -265,12 +319,19 @@ const line = computed(() => {
   return buildLineage(person.value.id, buildPersonById(treeStore.persons))
 })
 const lineItems = computed(() => collapseLineage(line.value, lineExpanded.value ? { max: Infinity } : undefined))
-const generation = computed(() => (lineStatus.value === 'root' ? line.value.length : 0))
-/** «жүз › род › …»: up to three nodes after the root, not the person themself. */
+const isMother = computed(() => isWife(person.value))
+/** Generations count non-wives only; a wife has none (null). */
+const generation = computed(() =>
+  lineStatus.value === 'root' && line.value.length ? generationNumbers(line.value).at(-1) : null,
+)
+/** «жүз › род › …»: up to three non-wife nodes after the root, not the person themself. */
 const clan = computed(() => {
-  if (lineStatus.value !== 'root' || line.value.length <= 2) return ''
-  return line.value
-    .slice(1, Math.min(4, line.value.length - 1))
+  if (lineStatus.value !== 'root') return ''
+  const men = line.value.filter((p) => !isWife(p))
+  // A wife is not in `men`, so for her the whole list is above her.
+  const end = Math.min(4, isMother.value ? men.length : men.length - 1)
+  return men
+    .slice(1, end)
     .map((p) => p.name)
     .join(' › ')
 })
@@ -289,9 +350,53 @@ const showSiblings = computed(
     !(sibs.state === 'ready' && sibs.items.length === 0),
 )
 
+const childCount = computed(() => kids.items.length + kids.groups.reduce((n, g) => n + g.items.length, 0))
+const childrenTitle = computed(() => {
+  const ready = kids.state === 'ready'
+  if (isMother.value) return ready ? t('profile.sons', { n: childCount.value }) : t('profile.sonsTitle')
+  return ready ? t('profile.children', { n: childCount.value }) : t('profile.childrenTitle')
+})
+
 const badge = computed(() => visibilityBadge(person.value))
 const canEdit = computed(() => canEditPerson(person.value, authStore.user))
 const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
+
+// ─── «Порядок детей» ─────────────────────────────────────────────────────────
+/**
+ * The lists the order panel offers, each with ≥ 2 children (a single child
+ * has no order): the person's own children as one list (for a husband: his
+ * wives and direct sons together, so the request keeps the sons' order), then
+ * each wife's sons — for a wife the viewer may edit. Only what the profile
+ * loaded, i.e. what the viewer can see; the server leaves hidden ones alone.
+ */
+const orderGroups = computed(() => {
+  if (!canEdit.value || kids.state !== 'ready') return []
+  const user = authStore.user
+  const wives = kids.groups.filter((g) => canEditPerson(g.mother, user))
+  const lists = [
+    { title: kids.groups.length ? t('profile.childrenTitle') : null, parentId: person.value.id, children: kids.all },
+    ...wives.map((g) => ({
+      title: t('profile.childrenOfMother', { name: g.mother.name }),
+      parentId: g.mother.id,
+      children: g.items,
+    })),
+  ]
+  return lists.filter((g) => g.children.length >= 2)
+})
+const orderOpen = ref(false)
+
+function openOrder() {
+  closeMenu(false)
+  orderOpen.value = true
+}
+
+/** Back to «⋯»; after a save the children are reloaded in their new order. */
+async function onOrderClose({ saved } = {}) {
+  orderOpen.value = false
+  if (saved && person.value) loadChildren(person.value.id)
+  await nextTick()
+  moreBtn.value?.focus()
+}
 
 // ─── «⋯» menu ────────────────────────────────────────────────────────────────
 const menuId = `profile-menu-${useId()}`
@@ -444,6 +549,16 @@ onBeforeUnmount(() => {
 .profile__badge--rejected { color: var(--danger); }
 .profile__badge--private { color: var(--text-2); }
 
+.profile__mother {
+  align-self: center;
+  color: var(--accent);
+}
+.profile__alt {
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
 .profile__designation {
   margin-top: 4px;
   font-size: 16px;
@@ -492,7 +607,14 @@ onBeforeUnmount(() => {
 }
 .profile__menu-item {
   display: block;
+  width: 100%;
   padding: 8px 12px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
   border-radius: 6px;
   color: var(--text);
   font-size: 14px;
@@ -523,6 +645,18 @@ onBeforeUnmount(() => {
   margin-left: 6px;
   font-weight: 500;
 }
+
+.profile__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.profile__group-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.profile__empty--group { font-size: 14px; }
 
 .profile__field + .profile__field {
   margin-top: 16px;

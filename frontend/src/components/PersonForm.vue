@@ -7,12 +7,33 @@
     </div>
 
     <div class="form-group">
+      <label for="person-alt-name">{{ t('personForm.altName') }}</label>
+      <input id="person-alt-name" v-model="form.alt_name" type="text" maxlength="255" :placeholder="t('personForm.altNameHint')" />
+    </div>
+
+    <div class="form-group">
       <label>{{ t('person.parentLabel') }}</label>
       <SearchBar :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
       <div v-if="selectedParent" class="selected-parent">
         {{ t('person.selected') }} {{ selectedParent.name }}
-        <button type="button" class="btn-remove" @click="clearParent">&times;</button>
+        <!-- No «×» when editing: the server ignores a null parent_id on update. -->
       </div>
+    </div>
+
+    <div class="form-group wife-flag" :class="{ 'is-disabled': !wifeAllowed }">
+      <label class="wife-check">
+        <input
+          id="person-is-wife"
+          v-model="form.isWife"
+          type="checkbox"
+          :disabled="!wifeAllowed"
+          aria-describedby="person-is-wife-hint"
+        />
+        <span>
+          <span class="wife-check-label">{{ t('personForm.isWife') }}</span>
+          <span id="person-is-wife-hint" class="wife-check-hint">{{ t('personForm.isWifeHint') }}</span>
+        </span>
+      </label>
     </div>
 
     <div class="form-group">
@@ -94,6 +115,10 @@
           />
           <span v-if="nameError" class="field-error">{{ nameError }}</span>
         </div>
+        <div class="form-group">
+          <label for="s-alt-name">{{ t('personForm.altName') }}</label>
+          <input id="s-alt-name" v-model="form.alt_name" type="text" maxlength="255" :placeholder="t('personForm.altNameHint')" />
+        </div>
       </template>
 
       <!-- Step 2: Relations -->
@@ -112,6 +137,21 @@
             <button type="button" class="btn-remove" @click="clearParent">&times;</button>
           </div>
           <p v-else class="field-hint">{{ steps[1].skipHint }}</p>
+        </div>
+        <div class="form-group wife-flag" :class="{ 'is-disabled': !wifeAllowed }">
+          <label class="wife-check">
+            <input
+              id="person-is-wife"
+              v-model="form.isWife"
+              type="checkbox"
+              :disabled="!wifeAllowed"
+              aria-describedby="person-is-wife-hint"
+            />
+            <span>
+              <span class="wife-check-label">{{ t('personForm.isWife') }}</span>
+              <span id="person-is-wife-hint" class="wife-check-hint">{{ t('personForm.isWifeHint') }}</span>
+            </span>
+          </label>
         </div>
       </template>
 
@@ -155,9 +195,17 @@
             <span class="review-label">{{ t('person.nameLabel').replace(' *', '') }}</span>
             <strong class="review-value">{{ form.name }}</strong>
           </div>
+          <div v-if="altName" class="review-row">
+            <span class="review-label">{{ t('personForm.altName') }}</span>
+            <strong class="review-value">{{ altName }}</strong>
+          </div>
           <div class="review-row">
             <span class="review-label">{{ t('person.parentLabel') }}</span>
             <strong class="review-value">{{ selectedParent?.name || '—' }}</strong>
+          </div>
+          <div v-if="kind === 'wife'" class="review-row">
+            <span class="review-label">{{ t('personForm.isWife') }}</span>
+            <strong class="review-value">✓</strong>
           </div>
           <div v-if="form.designation" class="review-row">
             <span class="review-label">{{ t('person.designationLabel') }}</span>
@@ -207,6 +255,7 @@
 import { ref, reactive, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SearchBar from './SearchBar.vue'
+import { isWife } from '../utils/lineage'
 
 const props = defineProps({
   initialData: { type: Object, default: null },
@@ -227,6 +276,9 @@ const form = reactive({
   reference: '',
   history: '',
   access: 'public',
+  alt_name: '',
+  /** «Жена — мать ветки»: sent as kind 'wife' (only while a parent that is not a wife is chosen). */
+  isWife: false,
 })
 
 const selectedParent = ref(null)
@@ -260,6 +312,8 @@ watch(
       form.reference   = data.reference   || ''
       form.history     = data.history     || ''
       form.access      = data.access      || 'public'
+      form.alt_name    = data.alt_name    || ''
+      form.isWife      = isWife(data)
     }
   },
   { immediate: true }
@@ -268,13 +322,29 @@ watch(
 watch(
   () => props.initialParent,
   (parent) => {
-    if (parent) {
-      selectedParent.value = parent
-      form.parent_id = parent.id
-    }
+    // Never keep a previous parent: the form is reused across :id / ?parent.
+    selectedParent.value = parent ?? null
+    if (parent) form.parent_id = parent.id
+    // Edit keeps the id from initialData (a hidden parent has no record);
+    // create follows the query, which no longer names a parent.
+    else if (!props.isEdit) form.parent_id = null
   },
   { immediate: true }
 )
+
+/**
+ * A wife hangs under her husband: a parent must be chosen and must not be a
+ * wife himself. A parent whose record isn't loaded (edit mode, hidden) is
+ * not known to be a wife; the server checks it anyway.
+ */
+const wifeAllowed = computed(() => form.parent_id != null && !isWife(selectedParent.value))
+// Losing the parent (or picking a wife) unticks the box, so it never stays checked while disabled.
+watch(wifeAllowed, (ok) => {
+  if (!ok) form.isWife = false
+})
+
+const altName = computed(() => form.alt_name.trim())
+const kind = computed(() => (form.isWife && wifeAllowed.value ? 'wife' : 'person'))
 
 function validateName() {
   if (!form.name.trim()) {
@@ -306,7 +376,11 @@ function onSubmit() {
     validateName()
     return
   }
-  emit('submit', { ...form })
+  const { isWife: _wife, ...fields } = form
+  // Editing sends '' for an emptied alt name: the server clears it ('' → NULL),
+  // while null would mean «not sent» and keep the old one.
+  const alt = altName.value || (props.isEdit ? '' : null)
+  emit('submit', { ...fields, alt_name: alt, kind: kind.value })
 }
 </script>
 
@@ -370,6 +444,43 @@ function onSubmit() {
 .form-group.has-error select {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+/* ── «Жена — мать ветки» ───────────────────────────────────────────────── */
+.wife-flag .wife-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-2);
+  font-weight: 400;
+  cursor: pointer;
+}
+.wife-check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.wife-check-label {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+}
+.wife-check-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.wife-flag.is-disabled .wife-check {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* ── Stepper wrapper ─────────────────────────────────────────────────────── */
