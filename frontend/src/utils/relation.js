@@ -14,12 +14,40 @@
  *   | { kind: 'common', lca: Person, lcaGen: number, downA: number, downB: number, rows: RelationRow[] }} Relation
  */
 
+const isWife = (p) => p?.kind === 'wife'
+
+/** Drop wives; remember each son's mother (the wife right before him). */
+function stripWives(line) {
+  const out = []
+  const mothers = new Map()
+  line.forEach((p, i) => {
+    if (isWife(p)) return
+    out.push(p)
+    if (i > 0 && isWife(line[i - 1])) mothers.set(p.id, line[i - 1])
+  })
+  return { line: out, mothers, endsWithWife: isWife(line[line.length - 1]) }
+}
+
 /**
+ * Wives are not generations: they are stripped before computing. A wife as
+ * A or B is computed from her husband (`aIsWife`/`bIsWife`). Rows carry
+ * `aMother`/`bMother`; `common` carries `lcaMother`.
  * @param {Person[]} lineA
  * @param {Person[]} lineB
  * @returns {Relation}
  */
-export function computeRelation(lineA, lineB) {
+export function computeRelation(origA, origB) {
+  const sa = stripWives(origA)
+  const sb = stripWives(origB)
+  const flags = { aIsWife: sa.endsWithWife, bIsWife: sb.endsWithWife }
+  const r = computeStripped(sa.line, sb.line, sa.mothers, sb.mothers)
+  return { ...r, ...flags }
+}
+
+function computeStripped(lineA, lineB, mA, mB) {
+  const ma = (p) => (p ? (mA.get(p.id) ?? null) : null)
+  const mb = (p) => (p ? (mB.get(p.id) ?? null) : null)
+  const row = (gen, a, b) => ({ gen, a, b, aMother: ma(a), bMother: mb(b) })
   if (!lineA.length || !lineB.length) return { kind: 'none' }
   if (lineA[0].id !== lineB[0].id) return { kind: 'none' }
   const lastA = lineA[lineA.length - 1]
@@ -34,10 +62,10 @@ export function computeRelation(lineA, lineB) {
     const aIsAncestor = i === lineA.length - 1
     const anc = aIsAncestor ? lineA[i] : lineB[i]
     const longer = aIsAncestor ? lineB : lineA
-    const rows = [{ gen: i + 1, a: anc, b: anc }]
+    const rows = [row(i + 1, anc, anc)]
     for (let g = i + 2; g <= longer.length; g++) {
       const p = longer[g - 1]
-      rows.push({ gen: g, a: aIsAncestor ? null : p, b: aIsAncestor ? p : null })
+      rows.push(row(g, aIsAncestor ? null : p, aIsAncestor ? p : null))
     }
     return {
       kind: 'ancestor',
@@ -47,15 +75,21 @@ export function computeRelation(lineA, lineB) {
     }
   }
 
+  const lcaMother = () => {
+    const x = ma(lineA[i + 1])
+    const y = mb(lineB[i + 1])
+    return x && y && x.id === y.id ? x : null
+  }
   const rows = []
   const maxLen = Math.max(lineA.length, lineB.length)
   for (let g = i + 2; g <= maxLen; g++) {
-    rows.push({ gen: g, a: lineA[g - 1] ?? null, b: lineB[g - 1] ?? null })
+    rows.push(row(g, lineA[g - 1] ?? null, lineB[g - 1] ?? null))
   }
   return {
     kind: 'common',
     lca: lineA[i],
     lcaGen: i + 1,
+    lcaMother: lcaMother(),
     downA: lineA.length - 1 - i,
     downB: lineB.length - 1 - i,
     rows,
