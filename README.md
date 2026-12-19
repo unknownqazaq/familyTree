@@ -6,7 +6,7 @@
 
 - **Backend:** Go 1.22, Gin, sqlx, PostgreSQL 16, JWT
 - **Frontend:** Vue 3, Pinia, Vue Router, d3-hierarchy, vue-i18n, Vite
-- **Infra:** Docker, Nginx, Fly.io / Render
+- **Infra:** Docker, Nginx
 
 ## Quick Start (Docker)
 
@@ -137,7 +137,13 @@ frontend/
 
 ## Deployment
 
-См. [DEPLOY.md](DEPLOY.md) для инструкций по Render и Fly.io.
+Продакшен работает на VPS через Docker Compose: `deploy/docker-compose.server.yml` (проект `familytree`, PostgreSQL 17). Секреты лежат в `deploy/.env` на сервере, `POSTGRES_PASSWORD` и `JWT_SECRET` обязательны.
+
+```bash
+docker compose -f deploy/docker-compose.server.yml up -d --build
+```
+
+Nginx слушает только `127.0.0.1:8088` и подключается к внешней сети `familytree_edge`, через которую трафик приходит от обратного прокси (Caddy).
 
 ## License
 
