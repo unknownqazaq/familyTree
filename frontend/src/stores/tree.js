@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import api from '../api'
+import { buildPersonById } from '../utils/treeUtils'
+import { buildPathIds } from '../utils/treeAccordion'
 
 export const useTreeStore = defineStore('tree', () => {
   const persons = ref([])
@@ -175,8 +177,24 @@ export const useTreeStore = defineStore('tree', () => {
     }
 
     if (toAdd.length > 0) {
-      persons.value = [...persons.value, ...toAdd]
+      // Re-check after awaits: a concurrent load may have added some of them.
+      const current = new Set(persons.value.map((p) => p.id))
+      const fresh = toAdd.filter((p) => !current.has(p.id))
+      if (fresh.length > 0) persons.value = [...persons.value, ...fresh]
     }
+  }
+
+  /**
+   * Load a person, their ancestors, and the children of every node on the path.
+   * Returns the person object from the store, or null if it can't be loaded.
+   * A failing children request doesn't affect the others.
+   */
+  async function loadFocus(personId) {
+    await loadAncestorChain(personId)
+    if (!persons.value.some((p) => p.id === personId)) return null
+    const pathIds = buildPathIds(personId, buildPersonById(persons.value))
+    await Promise.allSettled(pathIds.map((id) => fetchNodeChildren(id)))
+    return persons.value.find((p) => p.id === personId) ?? null
   }
 
   async function searchPersons(query) {
@@ -232,6 +250,7 @@ export const useTreeStore = defineStore('tree', () => {
     updatePerson,
     deletePerson,
     loadAncestorChain,
+    loadFocus,
     searchPersons,
     findPath,
     getChildren,
