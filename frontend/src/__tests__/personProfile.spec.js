@@ -1,0 +1,290 @@
+/**
+ * PersonProfile (/person/:id): header, lineage column, children, siblings,
+ * actions menu by rights, stale responses after an :id change, not found.
+ * Real Pinia stores; only `api.get` is mocked (per URL).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+vi.mock('../api', () => ({ default: { get: vi.fn() } }))
+import api from '../api'
+import i18n from '../i18n'
+import { useAuthStore } from '../stores/auth'
+import PersonProfile from '../views/PersonProfile.vue'
+
+const Blank = { template: '<div />' }
+const P = (id, name, parent_id, extra = {}) => ({
+  id,
+  name,
+  parent_id,
+  access: 'public',
+  status: 'published',
+  created_by: 1,
+  has_children: false,
+  ...extra,
+})
+
+// Алаш → Орта жүз → Керей → Абақ → ЕСЕНТАЙ
+const CHAIN = [P(84, 'Алаш', null), P(86, 'Орта жүз', 84), P(88, 'Керей', 86), P(89, 'Абақ', 88), P(125, 'ЕСЕНТАЙ', 89)]
+
+let db // id → person
+let children // parent id → person[]
+let overrides // url → async () => response (throws for errors)
+let wrapper
+let router
+
+const notFound = () => Object.assign(new Error('404'), { response: { status: 404 } })
+const networkError = () => Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })
+
+function mockApi() {
+  api.get.mockImplementation(async (url) => {
+    if (overrides.has(url)) return overrides.get(url)()
+    let m = url.match(/^\/persons\/(\d+)\/children$/)
+    if (m) return { data: (children.get(Number(m[1])) ?? []).map((p) => ({ ...p })) }
+    m = url.match(/^\/persons\/(\d+)$/)
+    if (m) {
+      const p = db.get(Number(m[1]))
+      if (!p) throw notFound()
+      return { data: { ...p } }
+    }
+    throw notFound()
+  })
+}
+
+function seed(list) {
+  for (const p of list) db.set(p.id, p)
+}
+
+function deferred() {
+  let resolve
+  const promise = new Promise((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+async function mountAt(path) {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/tree', name: 'tree', component: Blank },
+      { path: '/tree/:id', name: 'tree-person', component: Blank },
+      { path: '/relation', name: 'relation', component: Blank },
+      { path: '/person/new', name: 'new-person', component: Blank },
+      { path: '/person/:id', name: 'person-profile', component: Blank },
+      { path: '/person/:id/edit', name: 'edit-person', component: Blank },
+    ],
+  })
+  router.push(path)
+  await router.isReady()
+  wrapper = mount(PersonProfile, { global: { plugins: [router, i18n] }, attachTo: document.body })
+  await flushPromises()
+  return wrapper
+}
+
+const lineNames = () => wrapper.findAll('.lineage__name').map((n) => n.text())
+const section = (cls) => wrapper.find(`.profile__${cls}`)
+const chipNames = (cls) => section(cls).findAll('.chip__label').map((n) => n.text())
+const moreBtn = () => wrapper.find('button[aria-haspopup="menu"]')
+const urlCalls = (url) => api.get.mock.calls.filter(([u]) => u === url).length
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  i18n.global.locale.value = 'ru'
+  db = new Map()
+  children = new Map()
+  overrides = new Map()
+  api.get.mockReset()
+  mockApi()
+  seed(CHAIN)
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+})
+
+describe('PersonProfile header and line', () => {
+  it('renders name, generation and line', async () => {
+    await mountAt('/person/125')
+    expect(wrapper.find('h1').text()).toBe('ЕСЕНТАЙ')
+    expect(wrapper.find('.profile__head').text()).toContain('5 колено')
+    expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
+    expect(wrapper.find('.profile__clan').text()).toBe('Орта жүз › Керей › Абақ')
+    // Each ancestor links to its profile; the person is marked current.
+    const current = wrapper.find('.lineage [aria-current="page"]')
+    expect(current.text()).toContain('ЕСЕНТАЙ')
+    expect(wrapper.find('.lineage a[href="/person/86"]').exists()).toBe(true)
+  })
+
+  it('header actions link to the tree and the relation page', async () => {
+    await mountAt('/person/125')
+    expect(wrapper.find('.profile__actions a[href="/tree/125"]').text()).toBe('Открыть в дереве')
+    expect(wrapper.find('.profile__actions a[href="/relation?a=125"]').text()).toBe('Как мы связаны с…')
+    expect(wrapper.find('.profile__actions button.profile__share').text()).toBe('Поделиться')
+  })
+
+  it('collapses a long line', async () => {
+    const long = [P(1, 'N1', null)]
+    for (let i = 2; i <= 13; i++) long.push(P(i, `N${i}`, i - 1))
+    seed(long)
+    await mountAt('/person/13')
+    expect(lineNames()).toEqual(['N1', 'N2', 'N3', 'N8', 'N9', 'N10', 'N11', 'N12', 'N13'])
+    const gap = wrapper.find('.lineage__gap')
+    expect(gap.text()).toContain('ещё 4')
+    await gap.trigger('click')
+    expect(lineNames()).toHaveLength(13)
+    expect(wrapper.find('.lineage__gap').exists()).toBe(false)
+  })
+
+  it('hidden ancestor', async () => {
+    db.delete(89) // parent of 125 → 404
+    await mountAt('/person/125')
+    expect(wrapper.text()).not.toContain('колено')
+    expect(wrapper.find('.lineage').text()).toContain('Выше — скрытые записи')
+    expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
+    expect(wrapper.find('.lineage__gen').exists()).toBe(false)
+    expect(section('siblings').exists()).toBe(false)
+  })
+
+  it('line network error shows retry', async () => {
+    let fail = true
+    overrides.set('/persons/88', async () => {
+      if (fail) throw networkError()
+      return { data: { ...db.get(88) } }
+    })
+    await mountAt('/person/125')
+    expect(wrapper.find('.lineage').text()).toContain('Не удалось загрузить линию')
+    expect(wrapper.find('.profile__head').text()).not.toContain('колено')
+    const before = urlCalls('/persons/88')
+
+    fail = false
+    await wrapper.find('.lineage button.lineage__retry').trigger('click')
+    await flushPromises()
+    expect(urlCalls('/persons/88')).toBe(before + 1)
+    expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
+    expect(wrapper.find('.profile__head').text()).toContain('5 колено')
+  })
+})
+
+describe('PersonProfile sections', () => {
+  it('siblings exclude the person', async () => {
+    children.set(89, [P(201, 'A', 89, { has_children: true }), P(202, 'B', 89), { ...CHAIN[4] }])
+    await mountAt('/person/125')
+    expect(chipNames('siblings')).toEqual(['A', 'B'])
+    expect(section('siblings').find('h2').text()).toBe('Братья · 2')
+    // Pills: with children → branch look + «›», without → outline.
+    const [a, b] = section('siblings').findAll('a.chip')
+    expect(a.attributes('href')).toBe('/person/201')
+    expect(a.classes()).toContain('chip--branch')
+    expect(a.text()).toContain('›')
+    expect(b.classes()).toContain('chip--leaf')
+    expect(b.text()).not.toContain('›')
+  })
+
+  it('lists children with a count', async () => {
+    children.set(125, [P(301, 'Бала', 125), P(302, 'Қыз', 125)])
+    await mountAt('/person/125')
+    expect(section('children').find('h2').text()).toBe('Дети · 2')
+    expect(chipNames('children')).toEqual(['Бала', 'Қыз'])
+  })
+
+  it('no children message', async () => {
+    await mountAt('/person/125')
+    expect(section('children').text()).toContain('Детей в шежіре нет')
+    expect(section('children').findAll('.chip')).toHaveLength(0)
+  })
+
+  it('children fetch error shows retry', async () => {
+    let fail = true
+    overrides.set('/persons/125/children', async () => {
+      if (fail) throw networkError()
+      return { data: [P(301, 'Бала', 125)] }
+    })
+    await mountAt('/person/125')
+    expect(section('children').text()).toContain('Не удалось загрузить список')
+    fail = false
+    await section('children').find('button').trigger('click')
+    await flushPromises()
+    expect(chipNames('children')).toEqual(['Бала'])
+  })
+
+  it('reference and history keep line breaks; empty → «Сведений пока нет»', async () => {
+    db.set(125, { ...db.get(125), reference: 'a\nb', history: 'c' })
+    await mountAt('/person/125')
+    const info = section('info')
+    expect(info.text()).toContain('a\nb')
+    expect(info.text()).toContain('c')
+    expect(info.text()).not.toContain('Сведений пока нет')
+    wrapper.unmount()
+
+    db.set(125, { ...db.get(125), reference: '', history: '' })
+    await mountAt('/person/125')
+    expect(section('info').text()).toContain('Сведений пока нет')
+    expect(section('info').find('a').exists()).toBe(false) // anonymous: no «Изменить»
+  })
+
+  it('root person: no siblings section', async () => {
+    await mountAt('/person/84')
+    expect(section('siblings').exists()).toBe(false)
+    expect(wrapper.find('.profile__head').text()).toContain('1 колено')
+  })
+})
+
+describe('PersonProfile menu', () => {
+  it('menu by rights', async () => {
+    await mountAt('/person/125')
+    expect(moreBtn().exists()).toBe(false)
+    wrapper.unmount()
+
+    const auth = useAuthStore()
+    auth.token = 'token'
+    auth.user = { id: 1, role: 'user' }
+    await mountAt('/person/125')
+    await moreBtn().trigger('click')
+    const items = wrapper.findAll('[role="menu"] a')
+    expect(items.map((a) => [a.text(), a.attributes('href')])).toEqual([
+      ['Изменить', '/person/125/edit'],
+      ['Добавить ребёнка', '/person/new?parent=125'],
+    ])
+  })
+
+  it('signed-in non-creator gets only «Добавить ребёнка»', async () => {
+    const auth = useAuthStore()
+    auth.token = 'token'
+    auth.user = { id: 2, role: 'user' }
+    await mountAt('/person/125')
+    await moreBtn().trigger('click')
+    expect(wrapper.findAll('[role="menu"] a').map((a) => a.text())).toEqual(['Добавить ребёнка'])
+  })
+})
+
+describe('PersonProfile navigation and states', () => {
+  it('ignores stale responses after :id change', async () => {
+    seed([P(1, 'Бірінші', null), P(2, 'Екінші', null)])
+    const slow = deferred()
+    overrides.set('/persons/1/children', () => slow.promise)
+    children.set(2, [P(22, 'Екіншінің баласы', 2)])
+
+    await mountAt('/person/1')
+    await router.push('/person/2')
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Екінші')
+    expect(chipNames('children')).toEqual(['Екіншінің баласы'])
+
+    slow.resolve({ data: [P(11, 'Біріншінің баласы', 1)] })
+    await flushPromises()
+    expect(chipNames('children')).toEqual(['Екіншінің баласы'])
+    expect(wrapper.find('h1').text()).toBe('Екінші')
+  })
+
+  it('not found', async () => {
+    await mountAt('/person/999')
+    expect(wrapper.text()).toContain('Человек не найден или скрыт')
+    const link = wrapper.find('a[href="/tree"]')
+    expect(link.text()).toBe('К дереву')
+    expect(wrapper.find('h1').exists()).toBe(false)
+  })
+})

@@ -1,294 +1,628 @@
 <template>
-  <div class="profile-view" v-if="person">
-    <nav class="breadcrumb">
-      <router-link to="/">Home</router-link>
-      <span class="sep">/</span>
-      <router-link to="/tree">Tree</router-link>
-      <span class="sep">/</span>
-      <span class="current">{{ person.name }}</span>
-    </nav>
-
-    <div class="profile-header card">
-      <div class="header-content">
-        <div class="avatar-lg">{{ initials }}</div>
-        <div class="header-info">
-          <div class="header-top">
-            <h1>{{ person.name }}</h1>
-            <span :class="['badge', person.access === 'public' ? 'badge-public' : 'badge-private']">
-              {{ person.access }}
-            </span>
-          </div>
-          <p v-if="person.designation" class="designation">{{ person.designation }}</p>
-          <p class="meta">Added {{ formatDate(person.created_at) }}</p>
-        </div>
-        <div class="header-actions">
-          <router-link v-if="canEdit" :to="`/person/${person.id}/edit`" class="btn-primary">
-            Edit Person
-          </router-link>
-          <router-link :to="`/tree/${person.id}`" class="btn-secondary">
-            View in Tree
-          </router-link>
-        </div>
-      </div>
+  <div v-if="pageState === 'loading'" class="profile profile--skeleton" aria-busy="true" :aria-label="t('profile.loading')">
+    <div class="card profile__head">
+      <span class="profile__sk profile__sk--title"></span>
+      <span class="profile__sk profile__sk--line"></span>
+      <span class="profile__sk profile__sk--line profile__sk--short"></span>
     </div>
+    <div class="card profile__line profile__sk-card"></div>
+    <div class="profile__main">
+      <div class="card profile__sk-card"></div>
+    </div>
+  </div>
 
-    <div class="profile-body">
-      <div class="profile-left">
-        <div class="card info-card">
-          <div v-if="person.reference" class="info-field">
-            <span class="field-label">REFERENCE</span>
-            <p class="field-value">{{ person.reference }}</p>
-          </div>
-          <div v-if="person.history" class="info-field">
-            <span class="field-label">HISTORY</span>
-            <p class="field-value">{{ person.history }}</p>
-          </div>
-          <div v-if="!person.reference && !person.history" class="no-info">
-            No additional information recorded.
-          </div>
-        </div>
+  <div v-else-if="pageState === 'notFound'" class="card profile__not-found">
+    <p role="alert">{{ t('tree.notFound') }}</p>
+    <router-link to="/tree" class="btn btn-primary">{{ t('profile.toTree') }}</router-link>
+  </div>
 
-        <div class="card mini-tree-card">
-          <h4 class="mini-tree-title">Family Tree Context</h4>
-          <div class="mini-tree-placeholder">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  <div v-else class="profile">
+    <header class="card profile__head">
+      <div class="profile__title-row">
+        <h1 class="profile__name">{{ person.name }}</h1>
+        <span v-if="generation" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
+        <span v-if="badge" class="badge profile__badge" :class="`profile__badge--${badge}`">
+          {{ t(`tree.badge.${badge}`) }}
+        </span>
+      </div>
+      <p v-if="person.designation" class="profile__designation">{{ person.designation }}</p>
+      <p v-if="clan" class="profile__clan">{{ clan }}</p>
+
+      <div class="profile__actions">
+        <router-link :to="`/tree/${person.id}`" class="btn btn-primary">{{ t('profile.openInTree') }}</router-link>
+        <router-link :to="`/relation?a=${person.id}`" class="btn btn-ghost">{{ t('profile.relation') }}</router-link>
+        <button type="button" class="btn btn-ghost profile__share" @click="onShare">{{ t('profile.share') }}</button>
+
+        <div v-if="canEdit || canAdd" ref="moreRoot" class="profile__more" @keydown="onMenuKeydown">
+          <button
+            ref="moreBtn"
+            type="button"
+            class="btn btn-ghost profile__more-btn"
+            aria-haspopup="menu"
+            :aria-label="t('tree.actions.more')"
+            :aria-expanded="menuOpen ? 'true' : 'false'"
+            :aria-controls="menuId"
+            @click="menuOpen ? closeMenu(false) : openMenu()"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
             </svg>
-            <p>Tree visualization</p>
-          </div>
-          <router-link :to="`/tree/${person.id}`" class="btn-ghost">Open Full Tree →</router-link>
+          </button>
+          <ul v-if="menuOpen" :id="menuId" ref="menuEl" class="profile__menu" role="menu">
+            <li v-if="canEdit" role="none">
+              <router-link :to="`/person/${person.id}/edit`" class="profile__menu-item" role="menuitem">
+                {{ t('profile.edit') }}
+              </router-link>
+            </li>
+            <li v-if="canAdd" role="none">
+              <router-link :to="`/person/new?parent=${person.id}`" class="profile__menu-item" role="menuitem">
+                {{ t('profile.addChild') }}
+              </router-link>
+            </li>
+          </ul>
         </div>
       </div>
+    </header>
 
-      <div class="profile-right">
-        <div class="card relations-card">
-          <div class="relations-section">
-            <span class="section-overline">PARENT</span>
-            <RelationshipCard v-if="parent" :person="parent" />
-            <p v-else class="no-relation">No parent recorded</p>
-          </div>
-          <div class="relations-section">
-            <span class="section-overline">CHILDREN ({{ children.length }})</span>
-            <div v-if="children.length > 0" class="children-list">
-              <RelationshipCard v-for="child in children" :key="child.id" :person="child" />
-            </div>
-            <p v-else class="no-relation">No children recorded</p>
-          </div>
+    <LineageCard
+      class="profile__line"
+      :items="lineItems"
+      :status="lineStatus"
+      :current-id="person.id"
+      @expand="lineExpanded = true"
+      @retry="loadLine(person.id)"
+    />
+
+    <div class="profile__main">
+      <section class="card profile__section profile__children">
+        <h2 class="profile__section-title">{{ t('profile.children', { n: kids.items.length }) }}</h2>
+        <div v-if="kids.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
+          <span v-for="n in 3" :key="n"></span>
         </div>
-      </div>
+        <div v-else-if="kids.state === 'error'" class="profile__list-error" role="alert">
+          <span>{{ t('profile.listFailed') }}</span>
+          <button type="button" class="profile__retry" @click="loadChildren(person.id)">{{ t('tree.retry') }}</button>
+        </div>
+        <p v-else-if="kids.items.length === 0" class="profile__empty">{{ t('profile.noChildren') }}</p>
+        <PersonChips v-else :people="kids.items" />
+      </section>
+
+      <section v-if="showSiblings" class="card profile__section profile__siblings">
+        <h2 class="profile__section-title">{{ t('profile.siblings', { n: sibs.items.length }) }}</h2>
+        <div v-if="sibs.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
+          <span v-for="n in 3" :key="n"></span>
+        </div>
+        <div v-else-if="sibs.state === 'error'" class="profile__list-error" role="alert">
+          <span>{{ t('profile.listFailed') }}</span>
+          <button type="button" class="profile__retry" @click="loadSiblings(person)">{{ t('tree.retry') }}</button>
+        </div>
+        <PersonChips v-else :people="sibs.items" />
+      </section>
+
+      <section class="card profile__section profile__info">
+        <h2 class="profile__section-title">{{ t('profile.info') }}</h2>
+        <template v-if="person.reference || person.history">
+          <div v-if="person.reference" class="profile__field">
+            <h3 class="profile__field-label">{{ t('person.referenceLabel') }}</h3>
+            <p class="profile__text">{{ person.reference }}</p>
+          </div>
+          <div v-if="person.history" class="profile__field">
+            <h3 class="profile__field-label">{{ t('person.historyLabel') }}</h3>
+            <p class="profile__text">{{ person.history }}</p>
+          </div>
+        </template>
+        <p v-else class="profile__empty">
+          {{ t('profile.noInfo') }}
+          <router-link v-if="canEdit" :to="`/person/${person.id}/edit`" class="profile__empty-link">
+            {{ t('profile.edit') }}
+          </router-link>
+        </p>
+      </section>
     </div>
-  </div>
 
-  <div v-else-if="loading" class="loading-state">
-    <div class="spinner"></div>
-  </div>
-
-  <div v-else class="not-found card">
-    <h3>Person not found</h3>
-    <router-link to="/tree" class="btn-primary">Browse Tree</router-link>
+    <div class="profile__toast-region" role="status" aria-live="polite">
+      <p v-if="toast" class="profile__toast">{{ toast }}</p>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+/**
+ * Person profile: header with actions, lineage column (root → person),
+ * children, siblings, reference/history. Loading order (spec): the record
+ * first, then children, siblings and the line in parallel. Every load is
+ * tagged with a request number so answers for a previous :id are dropped.
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
-import RelationshipCard from '../components/profile/RelationshipCard.vue'
+import { buildPersonById } from '../utils/treeUtils'
+import { buildLineage, collapseLineage } from '../utils/lineage'
+import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
+import { shareLink } from '../utils/share'
+import LineageCard from '../components/profile/LineageCard.vue'
+import PersonChips from '../components/profile/PersonChips.vue'
+
+const PHONE_QUERY = '(max-width: 640px)'
+const TOAST_MS = 2000
+const ROUTE_NAME = 'person-profile'
 
 const route = useRoute()
 const treeStore = useTreeStore()
 const authStore = useAuthStore()
+const { t } = useI18n()
 
+// ─── Page state ──────────────────────────────────────────────────────────────
+/** 'loading' | 'ready' | 'notFound' */
+const pageState = ref('loading')
 const person = ref(null)
-const parent = ref(null)
-const children = ref([])
-const loading = ref(true)
+const kids = reactive({ state: 'loading', items: [] })
+/** state 'none': no parent, or the parent is hidden. */
+const sibs = reactive({ state: 'none', items: [] })
+/** 'loading' | 'root' | 'hidden' | 'error' */
+const lineStatus = ref('loading')
+const lineExpanded = ref(false)
 
-const initials = computed(() => {
-  if (!person.value?.name) return '?'
-  return person.value.name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
-})
-
-const canEdit = computed(() => authStore.isAuthenticated && (authStore.isAdmin || authStore.isStaff))
-
-function formatDate(dateStr) {
-  if (!dateStr) return ''
-  return new Date(dateStr).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+// One counter per loader; a new :id bumps them all so late answers are ignored.
+const seq = { page: 0, children: 0, siblings: 0, line: 0 }
+function bumpAll() {
+  for (const k of Object.keys(seq)) seq[k]++
 }
 
-onMounted(async () => {
-  const id = parseInt(route.params.id)
-  const data = await treeStore.fetchPerson(id)
-  if (data) {
-    person.value = data
-    if (data.parent_id) {
-      parent.value = await treeStore.fetchPerson(data.parent_id)
-    }
-    const childData = await treeStore.getChildren(id)
-    children.value = childData || []
+/** Route param → positive integer id, or NaN. */
+function parseId(raw) {
+  const id = Number(raw)
+  return Number.isInteger(id) && id > 0 ? id : NaN
+}
+
+async function load(id) {
+  bumpAll()
+  const mine = seq.page
+  closeMenu(false)
+  pageState.value = 'loading'
+  person.value = null
+  lineExpanded.value = false
+  lineStatus.value = 'loading'
+  kids.state = 'loading'
+  kids.items = []
+  sibs.state = 'none'
+  sibs.items = []
+  if (Number.isNaN(id)) {
+    pageState.value = 'notFound'
+    return
   }
-  loading.value = false
+  const data = await treeStore.fetchPerson(id)
+  if (mine !== seq.page) return
+  if (!data) {
+    pageState.value = 'notFound'
+    return
+  }
+  person.value = data
+  pageState.value = 'ready'
+  loadChildren(id)
+  loadSiblings(data)
+  loadLine(id)
+}
+
+async function loadChildren(id) {
+  const mine = ++seq.children
+  kids.state = 'loading'
+  try {
+    const data = await treeStore.getChildren(id)
+    if (mine !== seq.children) return
+    kids.items = Array.isArray(data) ? data : []
+    kids.state = 'ready'
+  } catch {
+    if (mine !== seq.children) return
+    kids.state = 'error'
+  }
+}
+
+async function loadSiblings(p) {
+  const mine = ++seq.siblings
+  if (p.parent_id == null) {
+    sibs.state = 'none'
+    return
+  }
+  sibs.state = 'loading'
+  try {
+    const data = await treeStore.getChildren(p.parent_id)
+    if (mine !== seq.siblings) return
+    sibs.items = (Array.isArray(data) ? data : []).filter((c) => c.id !== p.id)
+    sibs.state = 'ready'
+  } catch (e) {
+    if (mine !== seq.siblings) return
+    // A hidden or deleted parent: no section (spec).
+    sibs.state = e?.response?.status === 404 ? 'none' : 'error'
+  }
+}
+
+async function loadLine(id) {
+  const mine = ++seq.line
+  lineStatus.value = 'loading'
+  let status
+  try {
+    // loadAncestorChain stops at the first record already in the store, so a
+    // line cut by an earlier failure (e.g. before «Retry») resumes from the cut.
+    const top = buildLineage(id, buildPersonById(treeStore.persons))[0]
+    if (top?.parent_id != null) await treeStore.loadAncestorChain(top.parent_id)
+    status = await treeStore.loadAncestorChain(id)
+  } catch {
+    status = 'error'
+  }
+  if (mine !== seq.line) return
+  lineStatus.value = status
+}
+
+// ─── Derived ─────────────────────────────────────────────────────────────────
+/** Root first; read from the store, so a line reload never touches the header data. */
+const line = computed(() => {
+  if (!person.value || (lineStatus.value !== 'root' && lineStatus.value !== 'hidden')) return []
+  return buildLineage(person.value.id, buildPersonById(treeStore.persons))
+})
+const lineItems = computed(() => collapseLineage(line.value, lineExpanded.value ? { max: Infinity } : undefined))
+const generation = computed(() => (lineStatus.value === 'root' ? line.value.length : 0))
+/** «жүз › род › …»: up to three nodes after the root, not the person themself. */
+const clan = computed(() => {
+  if (lineStatus.value !== 'root' || line.value.length <= 2) return ''
+  return line.value
+    .slice(1, Math.min(4, line.value.length - 1))
+    .map((p) => p.name)
+    .join(' › ')
+})
+/** The parent is hidden when the line is cut right above the person. */
+const parentHidden = computed(() => lineStatus.value === 'hidden' && line.value.length === 1)
+const showSiblings = computed(
+  () => sibs.state !== 'none' && !parentHidden.value && !(sibs.state === 'ready' && sibs.items.length === 0),
+)
+
+const badge = computed(() => visibilityBadge(person.value))
+const canEdit = computed(() => canEditPerson(person.value, authStore.user))
+const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
+
+// ─── «⋯» menu ────────────────────────────────────────────────────────────────
+const menuId = `profile-menu-${useId()}`
+const menuOpen = ref(false)
+const moreRoot = ref(null)
+const moreBtn = ref(null)
+const menuEl = ref(null)
+
+const menuItems = () => Array.from(menuEl.value?.querySelectorAll('[role="menuitem"]') ?? [])
+
+function onDocumentPointerDown(e) {
+  if (!moreRoot.value?.contains(e.target)) closeMenu(false)
+}
+
+async function openMenu() {
+  menuOpen.value = true
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+  await nextTick()
+  menuItems()[0]?.focus()
+}
+
+function closeMenu(returnFocus) {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  if (returnFocus) moreBtn.value?.focus()
+}
+
+function onMenuKeydown(e) {
+  if (!menuOpen.value) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    closeMenu(true)
+    return
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const items = menuItems()
+  if (!items.length) return
+  e.preventDefault()
+  const i = items.indexOf(document.activeElement)
+  const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length
+  items[next].focus()
+}
+
+// ─── Share ───────────────────────────────────────────────────────────────────
+const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
+const isPhone = ref(Boolean(phoneQuery?.matches))
+function onPhoneQueryChange(e) {
+  isPhone.value = e.matches
+}
+
+const toast = ref('')
+let toastTimer = null
+function showToast(text) {
+  clearTimeout(toastTimer)
+  toast.value = text
+  toastTimer = setTimeout(() => {
+    toast.value = ''
+  }, TOAST_MS)
+}
+
+async function onShare() {
+  const p = person.value
+  if (!p) return
+  // Phones get the system share sheet; desktops copy. 'shared'/'cancelled' need no toast.
+  const result = await shareLink(`${window.location.origin}/person/${p.id}`, p.name, undefined, {
+    preferShare: isPhone.value,
+  })
+  if (result === 'copied') showToast(t('tree.shareCopied'))
+  else if (result === 'failed') showToast(t('tree.shareFailed'))
+}
+
+// ─── Lifecycle ───────────────────────────────────────────────────────────────
+// Reload on every :id change (ancestor/child/sibling links stay on this page);
+// ignore param changes while the page is leaving for another route.
+watch(
+  () => route.params.id,
+  (raw) => {
+    if (route.name === ROUTE_NAME) load(parseId(raw))
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  phoneQuery?.addEventListener?.('change', onPhoneQueryChange)
+})
+
+onBeforeUnmount(() => {
+  bumpAll()
+  closeMenu(false)
+  phoneQuery?.removeEventListener?.('change', onPhoneQueryChange)
+  clearTimeout(toastTimer)
 })
 </script>
 
 <style scoped>
-.profile-view { max-width: 1100px; margin: 0 auto; }
-
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 20px;
-  font-size: 13px;
-  color: var(--text-3);
-}
-.breadcrumb a { color: var(--accent); text-decoration: none; }
-.breadcrumb a:hover { text-decoration: underline; }
-.sep { color: var(--text-3); }
-.current { color: var(--text); font-weight: 500; }
-
-.profile-header {
-  border-bottom: 3px solid var(--accent);
-  margin-bottom: 24px;
-}
-
-.header-content {
-  display: flex;
-  align-items: flex-start;
+.profile {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-areas:
+    'head head'
+    'line main';
+  align-items: start;
   gap: 20px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.profile > .card,
+.profile__main > .card {
+  margin-bottom: 0;
+}
+
+.profile__head { grid-area: head; }
+.profile__line { grid-area: line; }
+.profile__main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* ── header ───────────────────────────────────────────────────────────── */
+.profile__title-row {
+  display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.profile__name {
+  font-size: 30px;
+  overflow-wrap: anywhere;
+}
+.profile__gen {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.profile__badge { align-self: center; }
+.profile__badge--pending { color: var(--warn); }
+.profile__badge--rejected { color: var(--danger); }
+.profile__badge--private { color: var(--text-2); }
+
+.profile__designation {
+  margin-top: 4px;
+  font-size: 16px;
+  color: var(--text-2);
+}
+.profile__clan {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-2);
 }
 
-.avatar-lg {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: var(--bg-2);
-  color: var(--accent-hover);
-  font-size: 24px;
-  font-weight: 700;
+.profile__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.header-info { flex: 1; }
-
-.header-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-
-h1 { font-size: 28px; font-weight: 700; color: var(--text); }
-
-.designation { font-size: 15px; color: var(--text-2); margin-bottom: 4px; }
-.meta { font-size: 12px; color: var(--text-3); }
-
-.header-actions {
-  display: flex;
   gap: 8px;
-  align-items: center;
+  margin-top: 18px;
+}
+
+.profile__more {
+  position: relative;
+  /* keep «⋯» (and its right-aligned menu) at the right edge, even on a wrapped row */
   margin-left: auto;
 }
-
-.profile-body {
-  display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 24px;
-}
-
-.profile-left  { display: flex; flex-direction: column; gap: 24px; }
-.profile-right { display: flex; flex-direction: column; gap: 16px; }
-.profile-left > .card, .profile-right > .card { margin-bottom: 0; }
-
-.info-field {
-  margin-bottom: 20px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-.info-field:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-
-.field-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.profile__more-btn {
+  width: 40px;
+  padding: 0;
   color: var(--text-2);
-  margin-bottom: 6px;
 }
-.field-value { font-size: 15px; color: var(--text); line-height: 1.6; }
-.no-info { font-size: 14px; color: var(--text-3); font-style: italic; }
-
-.mini-tree-card { display: flex; flex-direction: column; }
-.mini-tree-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 16px; }
-
-.mini-tree-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 32px;
+.profile__more-btn[aria-expanded='true'] {
   background: var(--bg-2);
+  color: var(--text);
+}
+.profile__menu {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  z-index: 10;
+  min-width: 190px;
+  padding: 4px;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  box-shadow: var(--shadow-2);
+}
+.profile__menu-item {
+  display: block;
+  padding: 8px 12px;
   border-radius: 6px;
-  color: var(--text-2);
-  font-size: 13px;
-  margin-bottom: 16px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.profile__menu-item:hover,
+.profile__menu-item:focus-visible {
+  background: var(--bg-2);
+  color: var(--text);
 }
 
-.relations-card {}
-
-.relations-section { margin-bottom: 24px; }
-.relations-section:last-child { margin-bottom: 0; }
-
-.section-overline {
-  display: block;
-  font-size: 11px;
+/* ── sections ─────────────────────────────────────────────────────────── */
+.profile__section { padding: 20px; }
+.profile__section-title {
+  margin-bottom: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-2);
-  margin-bottom: 12px;
 }
 
-.children-list { display: flex; flex-direction: column; gap: 8px; }
-.no-relation { font-size: 13px; color: var(--text-3); font-style: italic; }
+.profile__empty {
+  font-size: 15px;
+  color: var(--text-2);
+}
+.profile__empty-link {
+  margin-left: 6px;
+  font-weight: 500;
+}
 
-.loading-state {
+.profile__field + .profile__field {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.profile__field-label {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.profile__text {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.profile__list-error {
   display: flex;
-  justify-content: center;
-  padding: 80px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 14px;
+  color: var(--danger);
+}
+.profile__retry {
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+  font: 500 14px var(--font);
+  cursor: pointer;
+}
+.profile__retry:hover {
+  background: var(--bg-2);
+  color: var(--accent-hover);
 }
 
-.spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--bg-2);
-  border-top-color: var(--accent-hover);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+/* ── skeletons ────────────────────────────────────────────────────────── */
+.profile__chips-sk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
+.profile__chips-sk span,
+.profile__sk {
+  display: block;
+  background: var(--bg-2);
+  animation: profile-pulse 1.2s ease-in-out infinite alternate;
+}
+.profile__chips-sk span {
+  width: 110px;
+  height: 36px;
+  border-radius: 999px;
+}
+.profile__sk { border-radius: 7px; }
+.profile__sk--title { width: 45%; height: 32px; }
+.profile__sk--line { width: 30%; height: 14px; margin-top: 12px; }
+.profile__sk--short { width: 20%; }
+.profile__sk-card { min-height: 220px; }
+@keyframes profile-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile__chips-sk span,
+  .profile__sk { animation: none; }
+}
 
-.not-found {
-  text-align: center;
-  padding: 64px;
+/* ── not found ────────────────────────────────────────────────────────── */
+.profile__not-found {
+  max-width: 520px;
+  margin: 48px auto 0;
+  padding: 40px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 20px;
+  text-align: center;
+  font-size: 16px;
+  color: var(--text-2);
 }
 
+/* ── share toast ──────────────────────────────────────────────────────── */
+.profile__toast-region {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 40;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.profile__toast {
+  padding: 10px 16px;
+  background: var(--text);
+  color: var(--bg);
+  border-radius: var(--radius-field);
+  box-shadow: var(--shadow-2);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* ── phone: one column, the line card right after the header ──────────── */
 @media (max-width: 768px) {
-  .profile-body { grid-template-columns: 1fr; }
-  .header-content { flex-direction: column; }
-  .header-actions { margin-left: 0; }
+  .profile {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'head'
+      'line'
+      'main';
+    gap: 14px;
+  }
+  .profile__main { gap: 14px; }
+  .profile__name { font-size: 24px; }
+  .profile__actions .btn { flex: 1 1 auto; }
+  .profile__actions .profile__more { flex: none; }
 }
 </style>
