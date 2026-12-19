@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"family-tree/internal/models"
@@ -504,5 +505,101 @@ func TestReject_SetsRejected(t *testing.T) {
 	}
 	if repo.persons[1].Status != StatusRejected {
 		t.Fatalf("expected rejected, got %s", repo.persons[1].Status)
+	}
+}
+
+// ─── kind / alt_name / sort_order ────────────────────────────────────────────
+
+func strp(s string) *string { return &s }
+func intp(i int) *int       { return &i }
+
+func TestCreate_WifeWithoutParent(t *testing.T) {
+	repo := newMockRepo()
+	called := false
+	repo.createFn = func(*models.Person) error { called = true; return nil }
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife"}, 1)
+	if err == nil || err.Error() != "wife must have a parent" {
+		t.Fatalf("got %v", err)
+	}
+	if called {
+		t.Fatal("repo.Create must not be called")
+	}
+}
+
+func TestCreate_WifeUnderWife(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W1", Kind: "wife", ParentID: intp(1)}
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W2", Kind: "wife", ParentID: intp(3)}, 1)
+	if err == nil || err.Error() != "parent cannot be a wife" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_WifeUnderPerson_OK(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	if err != nil || p.Kind != "wife" {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestCreate_DefaultKindIsPerson(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1)
+	if err != nil || p.Kind != "person" {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestUpdate_ToWife_WithWifeChildren(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", ParentID: intp(2)}
+	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "user")
+	if err == nil || err.Error() != "wife cannot have wives" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_InvalidKind(t *testing.T) {
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Kind: "husband"}, 1)
+	if err == nil || err.Error() != "invalid kind" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_AltNameTooLong(t *testing.T) {
+	long := strings.Repeat("ұ", 256)
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: &long}, 1)
+	if err == nil || err.Error() != "alt_name too long" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_EmptyAltNameBecomesNil(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: strp("  ")}, 1)
+	if err != nil || p.AltName != nil {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestUpdate_ParentChange_ResetsSortOrder(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "C", Access: "private", Status: "published", Kind: "person", ParentID: intp(1), SortOrder: intp(3), CreatedBy: intp(1)}
+	svc := NewPersonService(repo)
+	p, err := svc.Update(3, &models.UpdatePersonParams{ParentID: intp(2)}, 1, "user")
+	if err != nil || p.SortOrder != nil {
+		t.Fatalf("expected nil sort order, got %v %v", p.SortOrder, err)
+	}
+	repo.persons[3].SortOrder = intp(3)
+	p, err = svc.Update(3, &models.UpdatePersonParams{ParentID: intp(2)}, 1, "user")
+	if err != nil || p.SortOrder == nil || *p.SortOrder != 3 {
+		t.Fatalf("same parent must keep sort order, got %v %v", p.SortOrder, err)
+	}
+}
+
+func TestUpdate_KindAndAltName_KeepStatus(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "C", Access: "public", Status: "published", ParentID: intp(1), CreatedBy: intp(1)}
+	p, err := NewPersonService(repo).Update(3, &models.UpdatePersonParams{Kind: strp("wife"), AltName: strp("Alt")}, 1, "user")
+	if err != nil || p.Status != "published" || p.Kind != "wife" || p.AltName == nil || *p.AltName != "Alt" {
+		t.Fatalf("got %+v %v", p, err)
 	}
 }

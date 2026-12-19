@@ -2,6 +2,8 @@ package services
 
 import (
 	"errors"
+	"strings"
+	"unicode/utf8"
 
 	"family-tree/internal/models"
 )
@@ -53,6 +55,11 @@ const (
 	StatusPending   = "pending"
 	StatusPublished = "published"
 	StatusRejected  = "rejected"
+
+	KindPerson = "person"
+	KindWife   = "wife"
+
+	maxAltNameLen = 255
 )
 
 // Get retrieves a person, enforcing access control.
@@ -89,6 +96,18 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 		status = StatusPending
 	}
 
+	kind := req.Kind
+	if kind == "" {
+		kind = KindPerson
+	}
+	altName, err := normalizeAltName(req.AltName)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.validateKind(0, kind, req.ParentID); err != nil {
+		return nil, err
+	}
+
 	person := &models.Person{
 		Name:        req.Name,
 		ParentID:    req.ParentID,
@@ -97,6 +116,8 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 		History:     req.History,
 		Access:      access,
 		Status:      status,
+		Kind:        kind,
+		AltName:     altName,
 		CreatedBy:   &userID,
 	}
 
@@ -121,6 +142,7 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	}
 
 	oldAccess := person.Access
+	oldParent := person.ParentID
 
 	if req.Name != nil {
 		person.Name = *req.Name
@@ -141,6 +163,26 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 		person.Access = *req.Access
 	}
 
+	if req.Kind != nil {
+		person.Kind = *req.Kind
+	}
+	if person.Kind == "" {
+		person.Kind = KindPerson
+	}
+	if req.AltName != nil {
+		altName, err := normalizeAltName(req.AltName)
+		if err != nil {
+			return nil, err
+		}
+		person.AltName = altName
+	}
+	if err := s.validateKind(person.ID, person.Kind, person.ParentID); err != nil {
+		return nil, err
+	}
+	if !sameParent(oldParent, person.ParentID) {
+		person.SortOrder = nil
+	}
+
 	if person.Access != oldAccess && role != "admin" && role != "staff" {
 		if person.Access == AccessPublic {
 			person.Status = StatusPending
@@ -154,6 +196,59 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	}
 
 	return person, nil
+}
+
+func sameParent(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// normalizeAltName trims, maps empty to nil and enforces the length limit.
+func normalizeAltName(v *string) (*string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	t := strings.TrimSpace(*v)
+	if t == "" {
+		return nil, nil
+	}
+	if utf8.RuneCountInString(t) > maxAltNameLen {
+		return nil, errors.New("alt_name too long")
+	}
+	return &t, nil
+}
+
+// validateKind checks kind/parent consistency. id is 0 for a new person.
+func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
+	if kind != KindPerson && kind != KindWife {
+		return errors.New("invalid kind")
+	}
+	if kind != KindWife {
+		return nil
+	}
+	if parentID == nil {
+		return errors.New("wife must have a parent")
+	}
+	parent, err := s.repo.GetByID(*parentID)
+	if err != nil {
+		return errors.New("parent not found")
+	}
+	if parent.Kind == KindWife {
+		return errors.New("parent cannot be a wife")
+	}
+	if id != 0 {
+		children, err := s.repo.GetChildren(id)
+		if err == nil {
+			for _, c := range children {
+				if c.Kind == KindWife {
+					return errors.New("wife cannot have wives")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Delete removes a person, enforcing ownership check.

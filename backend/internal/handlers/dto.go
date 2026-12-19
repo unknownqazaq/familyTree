@@ -10,6 +10,8 @@ type CreatePersonRequest struct {
 	Designation *string `json:"designation"`
 	History     *string `json:"history"`
 	Access      string  `json:"access"`
+	Kind        string  `json:"kind"`
+	AltName     *string `json:"alt_name"`
 }
 
 type UpdatePersonRequest struct {
@@ -19,6 +21,8 @@ type UpdatePersonRequest struct {
 	Designation *string `json:"designation"`
 	History     *string `json:"history"`
 	Access      *string `json:"access"`
+	Kind        *string `json:"kind"`
+	AltName     *string `json:"alt_name"`
 }
 
 type RegisterRequest struct {

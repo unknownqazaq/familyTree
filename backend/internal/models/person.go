@@ -11,6 +11,9 @@ type Person struct {
 	History     *string   `json:"history" db:"history"`
 	Access      string    `json:"access" db:"access"`
 	Status      string    `json:"status" db:"status"`
+	Kind        string    `json:"kind" db:"kind"`
+	SortOrder   *int      `json:"sort_order" db:"sort_order"`
+	AltName     *string   `json:"alt_name" db:"alt_name"`
 	CreatedBy   *int      `json:"created_by" db:"created_by"`
 	CreatedAt   time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at" db:"updated_at"`
@@ -26,6 +29,8 @@ type CreatePersonParams struct {
 	Designation *string
 	History     *string
 	Access      string
+	Kind        string
+	AltName     *string
 }
 
 // UpdatePersonParams holds the data for a partial person update (transport-agnostic).
@@ -36,6 +41,8 @@ type UpdatePersonParams struct {
 	Designation *string
 	History     *string
 	Access      *string
+	Kind        *string
+	AltName     *string
 }
 
 type TreeNode struct {
