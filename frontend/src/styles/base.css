@@ -51,8 +51,9 @@ h3 { font-size: 20px; font-weight: 600; }
 h4 { font-size: 16px; font-weight: 600; }
 h1, h2, h3, h4 { color: var(--text); }
 
-a { color: var(--accent); text-decoration: none; }
-a:hover { color: var(--accent-hover); }
+/* Zero specificity so any class (buttons, nav links) overrides the generic link colour. */
+:where(a) { color: var(--accent); text-decoration: none; }
+:where(a:hover) { color: var(--accent-hover); }
 
 /* Buttons */
 button { font-family: var(--font); }
@@ -79,7 +80,8 @@ button { font-family: var(--font); }
   cursor: not-allowed;
 }
 
-.btn-primary { background: var(--accent); color: var(--accent-contrast); }
+.btn-primary, .btn-primary:hover { color: var(--accent-contrast); }
+.btn-primary { background: var(--accent); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 
 .btn-ghost, .btn-secondary {
@@ -88,11 +90,15 @@ button { font-family: var(--font); }
   border-color: var(--line);
 }
 .btn-ghost:hover:not(:disabled), .btn-secondary:hover:not(:disabled) { background: var(--bg-2); }
+.btn-ghost:hover, .btn-secondary:hover { color: var(--text); }
 
-.btn-danger { background: var(--danger); color: var(--danger-contrast); }
+.btn-danger, .btn-danger:hover { color: var(--danger-contrast); }
+.btn-danger { background: var(--danger); }
 .btn-danger:hover:not(:disabled) { filter: brightness(0.92); }
 
-.btn-success { background: var(--accent); color: var(--accent-contrast); }
+.btn-success, .btn-success:hover { color: var(--accent-contrast); }
+.btn-success { background: var(--accent); }
+.btn-success:hover:not(:disabled) { background: var(--accent-hover); }
 
 /* Form elements */
 input, textarea, select {

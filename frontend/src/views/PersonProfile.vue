@@ -206,6 +206,7 @@ h1 { font-size: 28px; font-weight: 700; color: var(--text); }
 
 .profile-left  { display: flex; flex-direction: column; gap: 24px; }
 .profile-right { display: flex; flex-direction: column; gap: 16px; }
+.profile-left > .card, .profile-right > .card { margin-bottom: 0; }
 
 .info-field {
   margin-bottom: 20px;
