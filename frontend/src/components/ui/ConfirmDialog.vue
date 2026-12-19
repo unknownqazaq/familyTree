@@ -86,6 +86,17 @@ function trapFocus(e) {
   }
 }
 
+// While busy the focused confirm button is disabled and drops focus to <body>,
+// letting Esc/Tab escape the modal; take focus back when busy ends.
+watch(
+  () => props.busy,
+  async (busy) => {
+    if (busy || !props.open) return
+    await nextTick()
+    if (!panel.value?.contains(document.activeElement)) cancelBtn.value?.focus()
+  },
+)
+
 watch(
   () => props.open,
   async (open) => {

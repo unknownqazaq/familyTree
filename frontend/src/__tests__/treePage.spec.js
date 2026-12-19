@@ -75,6 +75,7 @@ beforeEach(() => {
     treeStore.loadedParentIds = new Set(fixtureLoaded)
   })
   treeStore.loadFocus = deferredLoadFocus()
+  treeStore.fetchNodeChildren = vi.fn(async () => {})
 })
 
 afterEach(() => {
@@ -158,6 +159,66 @@ describe('TreePage selection', () => {
     wrapper.unmount()
     wrapper = null
     expect(useUiStore().breadcrumb).toEqual([])
+  })
+})
+
+describe('TreePage without a selection', () => {
+  const ROOT_IDS = [1, 9]
+  // Roots only; children arrive through fetchNodeChildren.
+  beforeEach(() => {
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.persons = fixture.filter((p) => p.parent_id == null).map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set()
+    })
+    treeStore.fetchNodeChildren = vi.fn(async (parentId) => {
+      const kids = fixture.filter((p) => p.parent_id === parentId).map((p) => ({ ...p }))
+      treeStore.persons = [...treeStore.persons, ...kids]
+      treeStore.loadedParentIds = new Set([...treeStore.loadedParentIds, parentId])
+    })
+  })
+
+  it('/tree loads and shows the children of every root', async () => {
+    await mountAt('/tree')
+    expect(treeStore.fetchNodeChildren.mock.calls.map(([id]) => id).sort()).toEqual(ROOT_IDS)
+    expect(wrapper.find('[data-node-id="2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-node-id="3"]').exists()).toBe(true)
+    expect(wrapper.find('[data-node-id="4"]').exists()).toBe(false)
+  })
+
+  it('a not-found id also shows the roots with their children', async () => {
+    await mountAt('/tree/999999')
+    expect(treeStore.fetchNodeChildren).not.toHaveBeenCalled()
+    await resolveFocus(999999, null)
+    expect(treeStore.fetchNodeChildren.mock.calls.map(([id]) => id).sort()).toEqual(ROOT_IDS)
+    expect(wrapper.find('[data-node-id="2"]').exists()).toBe(true)
+    expect(wrapper.find('.selected-card [role="alert"]').exists()).toBe(true)
+  })
+
+  it('a found selection does not load root children', async () => {
+    await mountAt('/tree/1')
+    await resolveFocus(1)
+    expect(treeStore.fetchNodeChildren).not.toHaveBeenCalled()
+  })
+})
+
+describe('TreePage share', () => {
+  it('on desktop copies the /tree/:id link (even if a share sheet exists) and shows a toast', async () => {
+    const share = vi.fn()
+    const writeText = vi.fn().mockResolvedValue()
+    vi.stubGlobal('navigator', { ...globalThis.navigator, share, clipboard: { writeText } })
+    try {
+      await mountAt('/tree/6')
+      await resolveFocus(6)
+      await wrapper.find('.tree-fab__toggle').trigger('click')
+      const shareBtn = wrapper.findAll('.tree-fab__action').find((b) => b.text() === 'Share lineage')
+      await shareBtn.trigger('click')
+      await flushPromises()
+      expect(share).not.toHaveBeenCalled()
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/tree/6`)
+      expect(wrapper.find('.tree-page__toast-region').text()).toBe('Link copied')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

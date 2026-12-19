@@ -3,7 +3,7 @@
     type="button"
     class="pill"
     :class="`pill--${node.kind}`"
-    :style="{ width: `${node.w}px`, height: `${node.h}px`, borderRadius: `${node.h / 2}px` }"
+    :style="boxStyle"
     :tabindex="focused ? 0 : -1"
     :title="node.label"
     :aria-label="ariaLabel"
@@ -29,6 +29,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { visibilityBadge } from '../../utils/permissions.js'
+import { PILL } from '../../utils/treeLayout.js'
 
 const props = defineProps({
   /** PlacedNode from layoutAccordion (VisibleNode + x, y, w, h). */
@@ -41,6 +42,16 @@ const emit = defineEmits(['select', 'focus'])
 const { t } = useI18n()
 
 const badge = computed(() => visibilityBadge(props.node.person))
+
+// Padding, gap and label size come from PILL so layout widths match the render.
+const boxStyle = computed(() => ({
+  width: `${props.node.w}px`,
+  height: `${props.node.h}px`,
+  borderRadius: `${props.node.h / 2}px`,
+  padding: `0 ${PILL.padRight}px 0 ${PILL.padLeft}px`,
+  gap: `${PILL.gap}px`,
+  fontSize: `${PILL.fontSize}px`,
+}))
 
 const ariaLabel = computed(() => {
   const n = props.node
@@ -59,12 +70,10 @@ const ariaLabel = computed(() => {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  /* padding, gap, font-size: inline from PILL (utils/treeLayout.js) */
   margin: 0;
-  padding: 0 12px 0 14px;
   border: 1px solid transparent;
   font-family: var(--font);
-  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -92,6 +101,7 @@ const ariaLabel = computed(() => {
 }
 
 .pill__count {
+  /* sizes below must match PILL (count, chevron, badge) in utils/treeLayout.js */
   flex: none;
   font-size: 12px;
   font-weight: 600;

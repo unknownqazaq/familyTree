@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
 import { computeVisibleNodes } from '../utils/treeAccordion.js'
+import { vi } from 'vitest'
 import {
   LAYOUT,
+  PILL,
   chooseCollapseDepth,
   estimatePillWidth,
   fitToBox,
@@ -37,7 +39,53 @@ describe('estimatePillWidth', () => {
   })
 
   it('adds room for the chevron when children are not loaded', () => {
-    expect(estimatePillWidth('Сақаба', null, true)).toBe(Math.round(6 * 7.4 + 28) + 12)
+    const chrome = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack
+    expect(estimatePillWidth('Сақаба', null, true)).toBe(
+      Math.ceil(6 * PILL.fallbackCharW.label + chrome + PILL.gap + PILL.chevronW),
+    )
+  })
+
+  it('fallback leaves a typical 16-letter Kazakh name in full (not narrower than rendered)', () => {
+    // Golos Text 600 13px renders Cyrillic at about 8px per letter on average.
+    const w = estimatePillWidth('Бабырқожа Төлеген', 14, true)
+    const labelRoom = w - (PILL.padLeft + PILL.padRight + 2 * PILL.border) - PILL.gap - 2 * PILL.fallbackCharW.count
+    expect(labelRoom).toBeGreaterThanOrEqual(17 * 8)
+    expect(w).toBeLessThanOrEqual(LAYOUT.maxPillW)
+  })
+
+  it('uses measureText for the label, the count and the badge when given', () => {
+    const measureText = vi.fn((text, role) => ({ label: 100, count: 15, badge: 40 })[role])
+    const badgeText = vi.fn(() => 'на проверке')
+    const w = estimatePillWidth('Алаш', 3, true, { measureText, badge: 'pending', badgeText })
+    expect(measureText).toHaveBeenCalledWith('Алаш', 'label')
+    expect(measureText).toHaveBeenCalledWith('3', 'count')
+    expect(measureText).toHaveBeenCalledWith('на проверке', 'badge')
+    expect(badgeText).toHaveBeenCalledWith('pending')
+    const badgeW = 40 + 2 * PILL.badgePadX + 2 * PILL.badgeBorder
+    const chrome = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack
+    expect(w).toBe(Math.ceil(100 + chrome + PILL.gap + badgeW + PILL.gap + 15))
+  })
+
+  it('clamps measured widths to the min/max', () => {
+    expect(estimatePillWidth('x', null, false, { measureText: () => 1 })).toBe(LAYOUT.minPillW)
+    expect(estimatePillWidth('x', null, false, { measureText: () => 999 })).toBe(LAYOUT.maxPillW)
+  })
+})
+
+describe('layoutAccordion with measureText', () => {
+  it('sizes pills (and columns) with the measure function, badges included', () => {
+    const measureText = vi.fn((text, role) => (role === 'label' ? text.length * 10 : 8))
+    const nodes = visible({ selectedId: 4 }).nodes.map((n) =>
+      n.id === 5 ? { ...n, person: { ...n.person, status: 'pending' } } : n,
+    )
+    const layout = layoutAccordion(nodes, { measureText, badgeText: (b) => `badge-${b}` })
+    expect(measureText).toHaveBeenCalledWith('Керей', 'label')
+    expect(measureText).toHaveBeenCalledWith('badge-pending', 'badge')
+    const keri = layout.nodes.find((n) => n.id === 4)
+    expect(keri.w).toBe(estimatePillWidth('Керей', keri.childCount, keri.hasChildren, { measureText }))
+    const col = layout.columns.find((c) => c.depth === 2)
+    expect(col.w).toBe(Math.max(...layout.nodes.filter((n) => n.depth === 2).map((n) => n.w)))
+    expect(find(layout, 5).w).toBeGreaterThan(estimatePillWidth('Арғын', null, true, { measureText }))
   })
 })
 

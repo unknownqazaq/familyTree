@@ -82,6 +82,7 @@ import { chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
 import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
 import { afterDeleteRoute, SHEET_H } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
+import { createPillMeasure } from '../utils/pillMeasure'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import SelectedCard from '../components/tree/SelectedCard.vue'
 import TreeFab from '../components/tree/TreeFab.vue'
@@ -127,6 +128,7 @@ async function select(id) {
     notFound.value = false
     focusLoading.value = false
     showAllAncestors.value = false
+    loadRootChildren()
     return
   }
   focusLoading.value = true
@@ -144,6 +146,12 @@ async function select(id) {
   notFound.value = !loaded
   focusLoading.value = false
   showAllAncestors.value = false
+  if (!loaded) loadRootChildren()
+}
+
+/** Without a selection the roots and their children are visible (spec). */
+function loadRootChildren() {
+  return Promise.allSettled(rootIds.value.map((id) => treeStore.fetchNodeChildren(id)))
 }
 
 function onSelect(id) {
@@ -165,9 +173,24 @@ const visibleArgs = computed(() => ({
   selectedId: selectedId.value,
 }))
 
+// Pill widths from real text measurement (offscreen canvas); remeasured once
+// the fonts have loaded. Without a canvas the layout's estimate is used.
+const pillMeasure = createPillMeasure()
+const fontsVersion = ref(0)
+pillMeasure?.ready.then(() => {
+  fontsVersion.value++
+})
+const layoutOptions = computed(() => {
+  void fontsVersion.value // dependency: remeasure after the fonts load
+  return {
+    measureText: pillMeasure?.measureText,
+    badgeText: (badge) => t(`tree.badge.${badge}`),
+  }
+})
+
 // chooseCollapseDepth must see the UNcollapsed columns.
 const model0 = computed(() => computeVisibleNodes({ ...visibleArgs.value, collapseBeforeDepth: 0 }))
-const layout0 = computed(() => layoutAccordion(model0.value.nodes))
+const layout0 = computed(() => layoutAccordion(model0.value.nodes, layoutOptions.value))
 
 // ─── Card, permissions, layout insets ────────────────────────────────────────
 const canEdit = computed(() => canEditPerson(person.value, authStore.user))
@@ -183,9 +206,11 @@ const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(P
 const isPhone = ref(Boolean(phoneQuery?.matches))
 
 // Generation labels sit ~20px above the top pills, hence the larger top inset.
+// Phone right: clears the FAB (56 + 16 margin + 8). Desktop bottom: clears the
+// legend (bottom-left) and the FAB (bottom-right).
 const insets = computed(() => {
-  if (isPhone.value) return { top: 36, right: 16, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
-  return { top: 48, right: cardVisible.value ? 380 : 24, bottom: 24, left: 24 }
+  if (isPhone.value) return { top: 36, right: 80, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
+  return { top: 48, right: cardVisible.value ? 380 : 24, bottom: 80, left: 24 }
 })
 
 const collapseBeforeDepth = computed(() => {
@@ -199,7 +224,9 @@ const model = computed(() =>
     ? model0.value
     : computeVisibleNodes({ ...visibleArgs.value, collapseBeforeDepth: collapseBeforeDepth.value }),
 )
-const layout = computed(() => (collapseBeforeDepth.value === 0 ? layout0.value : layoutAccordion(model.value.nodes)))
+const layout = computed(() =>
+  collapseBeforeDepth.value === 0 ? layout0.value : layoutAccordion(model.value.nodes, layoutOptions.value),
+)
 
 const selectedNode = computed(() => model0.value.nodes.find((n) => n.id === selectedId.value) ?? null)
 const generation = computed(() => (selectedNode.value ? selectedNode.value.depth + 1 : 0))
@@ -284,7 +311,10 @@ function showToast(text) {
 async function onShare() {
   const p = person.value
   if (!p) return
-  const result = await shareLink(`${window.location.origin}/tree/${p.id}`, p.name)
+  // Phones get the system share sheet; desktops copy. 'shared'/'cancelled' need no toast.
+  const result = await shareLink(`${window.location.origin}/tree/${p.id}`, p.name, undefined, {
+    preferShare: isPhone.value,
+  })
   if (result === 'copied') showToast(t('tree.shareCopied'))
   else if (result === 'failed') showToast(t('tree.shareFailed'))
 }

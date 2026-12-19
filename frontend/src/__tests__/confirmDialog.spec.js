@@ -86,6 +86,37 @@ describe('ConfirmDialog', () => {
     expect(w.emitted('cancel')).toBeUndefined()
   })
 
+  it('puts focus back on «Cancel» when busy ends and focus was lost (disabled confirm)', async () => {
+    const w = mountDialog()
+    await nextTick()
+    confirmBtn(w).element.focus()
+    await w.setProps({ busy: true })
+    // A disabled button drops focus in browsers; emulate that.
+    confirmBtn(w).element.blur()
+    document.body.focus()
+    await w.setProps({ busy: false })
+    await nextTick()
+    expect(document.activeElement).toBe(cancelBtn(w).element)
+  })
+
+  it('leaves focus alone when busy ends and focus is still inside', async () => {
+    // Real Teleport here: the teleport stub re-creates its children on re-render.
+    wrapper = mount(ConfirmDialog, {
+      props: { open: true, title: 'T', message: 'M', confirmLabel: 'Delete' },
+      global: { plugins: [i18n()] },
+      attachTo: document.body,
+    })
+    await nextTick()
+    await wrapper.setProps({ busy: true })
+    const panel = document.body.querySelector('[role="dialog"]')
+    panel.setAttribute('tabindex', '-1')
+    panel.focus()
+    await wrapper.setProps({ busy: false })
+    await nextTick()
+    expect(document.body.querySelector('[role="dialog"]')).toBe(panel)
+    expect(document.activeElement).toBe(panel)
+  })
+
   it('traps Tab between its buttons', async () => {
     const w = mountDialog()
     await nextTick()

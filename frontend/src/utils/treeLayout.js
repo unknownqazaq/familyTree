@@ -6,6 +6,8 @@
  * Also viewport fitting and keyboard navigation over the placed nodes.
  */
 
+import { visibilityBadge } from './permissions.js'
+
 export const LAYOUT = {
   pillH: 32,
   rowStep: 40,
@@ -15,33 +17,85 @@ export const LAYOUT = {
   maxPillW: 240,
 }
 
-const CHAR_W = 7.4
+/**
+ * Pill box model. TreePill.vue renders with these numbers (padding, gap and
+ * fonts come from here), so the width estimate matches the rendered pill.
+ */
+export const PILL = {
+  padLeft: 14,
+  padRight: 12,
+  /** Widest border of any kind (path pill: 2px) per side. */
+  border: 2,
+  /** Flex gap between label, badge and count/chevron. */
+  gap: 6,
+  /** Label font; the widest weight of any kind (path/selected: 600). */
+  fontSize: 13,
+  fontWeight: 600,
+  countFontSize: 12,
+  countFontWeight: 600,
+  /** '›' at 16px. */
+  chevronW: 10,
+  badgeFontSize: 10,
+  badgeFontWeight: 600,
+  badgePadX: 6,
+  badgeBorder: 1,
+  /** Sub-pixel rounding safety. */
+  slack: 2,
+  /** Pure fallback (no canvas): generous per-character widths, px. */
+  fallbackCharW: { label: 8.4, count: 7.6, badge: 6.6 },
+  /** Fallback badge text length when no localized text is given. */
+  fallbackBadgeChars: 12,
+}
+
 const COLLAPSED_COLUMN_W = 160
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
 
+const fallbackMeasure = (text, role) => [...String(text)].length * PILL.fallbackCharW[role]
+
 /**
+ * @typedef {Object} PillMeasureOptions
+ * @property {(text: string, role: 'label'|'count'|'badge') => number} [measureText]
+ *   rendered text width in px for the pill's fonts; a per-character estimate if absent
+ * @property {(badge: 'pending'|'rejected'|'private') => string} [badgeText] localized badge text
+ */
+
+/**
+ * Rendered pill width: padding + borders + label [+ gap + badge] [+ gap + count | chevron].
  * @param {string} label
  * @param {number|null} childCount
  * @param {boolean} hasChildren
+ * @param {PillMeasureOptions & { badge?: string|null }} [options]
  * @returns {number}
  */
-export function estimatePillWidth(label, childCount, hasChildren) {
-  let w = Math.round(String(label ?? '').length * CHAR_W + 28)
-  if (childCount != null) w += 12 + String(childCount).length * CHAR_W
-  else if (hasChildren) w += 12
-  return clamp(w, LAYOUT.minPillW, LAYOUT.maxPillW)
+export function estimatePillWidth(label, childCount, hasChildren, { badge = null, measureText, badgeText } = {}) {
+  const measure = measureText ?? fallbackMeasure
+  let w = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack + measure(String(label ?? ''), 'label')
+  if (badge) {
+    const text = badgeText?.(badge)
+    const textW = text != null ? measure(text, 'badge') : PILL.fallbackBadgeChars * PILL.fallbackCharW.badge
+    w += PILL.gap + textW + 2 * PILL.badgePadX + 2 * PILL.badgeBorder
+  }
+  if (childCount != null) w += PILL.gap + measure(String(childCount), 'count')
+  else if (hasChildren) w += PILL.gap + PILL.chevronW
+  return clamp(Math.ceil(w), LAYOUT.minPillW, LAYOUT.maxPillW)
 }
 
 /**
  * @param {import('./treeAccordion.js').VisibleNode[]} nodes any order
+ * @param {PillMeasureOptions} [options] text measurement for pill widths
  * @returns {{ nodes: object[], edges: {from:*,to:*,d:string}[], columns: {depth:number,x:number,w:number}[], bounds: {x:number,y:number,w:number,h:number} }}
  */
-export function layoutAccordion(nodes) {
+export function layoutAccordion(nodes, options = {}) {
   const { pillH, rowStep, colGap, pad } = LAYOUT
   if (!nodes.length) return { nodes: [], edges: [], columns: [], bounds: { x: 0, y: 0, w: 0, h: 0 } }
 
-  const widthOf = new Map(nodes.map((n) => [n.id, estimatePillWidth(n.label, n.childCount, n.hasChildren)]))
+  const widthOf = new Map(
+    nodes.map((n) => [
+      n.id,
+      estimatePillWidth(n.label, n.childCount, n.hasChildren, { ...options, badge: visibilityBadge(n.person) }),
+    ]),
+  )
 
   const byDepth = new Map()
   nodes.forEach((n) => {
