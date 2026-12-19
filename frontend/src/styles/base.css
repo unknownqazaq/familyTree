@@ -136,6 +136,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
   line-height: 1.5;
 }
 
+.badge-public  { background: var(--node-branch-bg); border-color: transparent; color: var(--node-branch-text); }
+.badge-private { background: var(--bg-2); color: var(--warn); }
+
 /* Messages */
 .error-msg   { color: var(--danger); font-size: 13px; margin-top: 4px; }
 .success-msg { color: var(--accent); font-size: 13px; margin-top: 4px; }

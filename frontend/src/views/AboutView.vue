@@ -47,7 +47,7 @@
       <h2>Ready to Contribute?</h2>
       <p>Join the community and help preserve genealogical records for future generations.</p>
       <div class="cta-actions">
-        <router-link to="/register" class="btn-accent">Create Account</router-link>
+        <router-link to="/register" class="btn-primary">Create Account</router-link>
         <router-link to="/tree" class="btn-secondary">Explore the Tree</router-link>
       </div>
     </div>
@@ -72,12 +72,9 @@ const steps = [
   gap: 24px;
 }
 
-.card {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.about-hero, .about-cta {
   padding: 32px;
-  box-shadow: var(--shadow-1);
+  margin-bottom: 0;
 }
 
 .about-hero {
@@ -148,32 +145,4 @@ h1 { font-size: 32px; font-weight: 700; color: var(--text); margin-bottom: 16px;
 .about-cta p  { font-size: 15px; color: var(--text-2); margin-bottom: 24px; }
 
 .cta-actions { display: flex; justify-content: center; gap: 12px; }
-
-.btn-accent {
-  display: inline-block;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  border: none;
-  border-radius: 4px;
-  padding: 10px 24px;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-}
-.btn-accent:hover { background: var(--accent-hover); }
-
-.btn-secondary {
-  display: inline-block;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 10px 24px;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-}
-.btn-secondary:hover { background: var(--line); }
 </style>

@@ -72,7 +72,7 @@ h2 { font-size: 24px; font-weight: 600; color: var(--text); }
   box-shadow: var(--shadow-1);
   transition: box-shadow 0.2s;
 }
-.feature-card:hover { box-shadow: var(--shadow-1); }
+.feature-card:hover { box-shadow: var(--shadow-2); }
 
 .icon-wrap {
   width: 64px;

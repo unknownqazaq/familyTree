@@ -173,7 +173,7 @@
           </div>
           <div class="review-row">
             <span class="review-label">{{ t('person.accessLabel') }}</span>
-            <span class="access-pill" :class="form.access === 'public' ? 'is-public' : 'is-private'">
+            <span class="badge" :class="form.access === 'public' ? 'badge-public' : 'badge-private'">
               {{ form.access === 'public' ? t('common.public') : t('common.private') }}
             </span>
           </div>
@@ -432,12 +432,14 @@ function onSubmit() {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-contrast);
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .step-item.is-done .step-bubble {
   border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--node-branch-bg);
+  color: var(--node-branch-text);
 }
 
 .step-label {
@@ -559,16 +561,6 @@ function onSubmit() {
   color: var(--text-2);
   line-height: 1.5;
 }
-
-.access-pill {
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-
-.access-pill.is-public  { background: var(--node-branch-bg); color: var(--node-branch-text); }
-.access-pill.is-private { background: var(--bg-2); color: var(--warn); }
 
 /* ── Step navigation ─────────────────────────────────────────────────────── */
 .step-nav {

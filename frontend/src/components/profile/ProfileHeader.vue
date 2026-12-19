@@ -88,15 +88,6 @@ function formatDate(d) {
 
 h1 { font-size: 28px; font-weight: 700; color: var(--text); }
 
-.badge {
-  border-radius: 2px;
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 500;
-}
-.badge-public  { background: var(--node-branch-bg); color: var(--node-branch-text); }
-.badge-private { background: var(--bg-2); color: var(--warn); }
-
 .designation { font-size: 15px; color: var(--text-2); margin-bottom: 4px; }
 .meta        { font-size: 12px; color: var(--text-3); }
 
@@ -107,32 +98,4 @@ h1 { font-size: 28px; font-weight: 700; color: var(--text); }
   margin-left: auto;
   flex-wrap: wrap;
 }
-
-.btn-primary {
-  display: inline-block;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  border-radius: 4px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  border: none;
-  cursor: pointer;
-}
-.btn-primary:hover { background: var(--accent-hover); filter: brightness(0.9); }
-
-.btn-secondary {
-  display: inline-block;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
-.btn-secondary:hover { background: var(--bg-2); }
 </style>

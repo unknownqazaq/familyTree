@@ -10,7 +10,7 @@
       <div v-for="person in persons" :key="person.id" class="card pending-item">
         <div class="pending-header">
           <h3>{{ person.name }}</h3>
-          <span class="badge-private">{{ t('moderation.privateBadge') }}</span>
+          <span class="badge badge-private">{{ t('moderation.privateBadge') }}</span>
         </div>
 
         <div v-if="person.designation" class="field">
@@ -111,15 +111,6 @@ async function reject(id) {
   margin: 0;
 }
 
-.badge-private {
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--bg-2);
-  color: var(--warn);
-}
-
 .field {
   font-size: 14px;
   margin-bottom: 4px;
@@ -132,15 +123,7 @@ async function reject(id) {
 }
 
 .action-link {
-  display: inline-block;
-  padding: 8px 16px;
   text-decoration: none;
-  border-radius: 4px;
-}
-
-.btn-danger {
-  background: var(--danger);
-  color: var(--danger-contrast);
 }
 
 .loading {

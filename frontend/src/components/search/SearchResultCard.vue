@@ -86,15 +86,6 @@ function goToProfile() {
 
 .person-name { font-size: 15px; font-weight: 600; color: var(--text); }
 
-.badge {
-  border-radius: 2px;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 500;
-}
-.badge-public  { background: var(--node-branch-bg); color: var(--node-branch-text); }
-.badge-private { background: var(--bg-2); color: var(--warn); }
-
 .lineage     { font-size: 13px; color: var(--text-2); margin-bottom: 2px; }
 .designation { font-size: 13px; color: var(--text-2); }
 .excerpt {
@@ -114,16 +105,10 @@ function goToProfile() {
   flex-shrink: 0;
 }
 
-.btn-ghost {
-  background: transparent;
-  color: var(--accent);
-  border: 1px solid var(--line);
-  border-radius: 4px;
+.card-actions .btn-ghost {
+  min-height: 32px;
   padding: 4px 12px;
   font-size: 13px;
-  text-decoration: none;
   white-space: nowrap;
-  transition: background 0.15s;
 }
-.btn-ghost:hover { background: var(--bg-2); }
 </style>

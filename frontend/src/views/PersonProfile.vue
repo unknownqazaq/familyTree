@@ -151,14 +151,6 @@ onMounted(async () => {
 .sep { color: var(--line); }
 .current { color: var(--text); font-weight: 500; }
 
-.card {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 24px;
-  box-shadow: var(--shadow-1);
-}
-
 .profile-header {
   border-bottom: 3px solid var(--accent);
   margin-bottom: 24px;
@@ -196,15 +188,6 @@ onMounted(async () => {
 
 h1 { font-size: 28px; font-weight: 700; color: var(--text); }
 
-.badge {
-  border-radius: 2px;
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 500;
-}
-.badge-public  { background: var(--node-branch-bg); color: var(--node-branch-text); }
-.badge-private { background: var(--bg-2); color: var(--warn); }
-
 .designation { font-size: 15px; color: var(--text-2); margin-bottom: 4px; }
 .meta { font-size: 12px; color: var(--text-3); }
 
@@ -213,44 +196,6 @@ h1 { font-size: 28px; font-weight: 700; color: var(--text); }
   gap: 8px;
   align-items: center;
   margin-left: auto;
-}
-
-.btn-primary {
-  display: inline-block;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  border: none;
-  border-radius: 4px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-}
-.btn-primary:hover { opacity: 0.9; }
-
-.btn-secondary {
-  display: inline-block;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-}
-.btn-secondary:hover { background: var(--bg-2); }
-
-.btn-ghost {
-  background: transparent;
-  color: var(--accent);
-  border: none;
-  padding: 0;
-  font-size: 14px;
-  cursor: pointer;
-  text-decoration: none;
 }
 
 .profile-body {

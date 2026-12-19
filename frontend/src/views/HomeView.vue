@@ -98,9 +98,6 @@ const { t } = useI18n()
 }
 
 .hero-actions a {
-  display: inline-block;
-  padding: 11px 26px;
-  border-radius: 12px;
   font-weight: 700;
   text-decoration: none;
 }
@@ -117,7 +114,7 @@ const { t } = useI18n()
 
 .feature:hover {
   transform: translateY(-3px);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
 }
 
 .sr-only {
