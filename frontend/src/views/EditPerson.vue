@@ -37,6 +37,7 @@
 
     <PersonForm
       :initial-data="personData"
+      :initial-parent="parentPerson"
       :is-edit="isEdit"
       :loading="loading"
       :error="error"
@@ -77,6 +78,25 @@ const excelSuccess = ref(null)
 const { t } = useI18n()
 
 let xlsxPromise = null
+
+// Create mode: ?parent=<id> preselects the parent (e.g. «Add child» on the tree).
+const parentId = computed(() => {
+  if (isEdit.value) return null
+  const id = Number(route.query.parent)
+  return Number.isInteger(id) && id > 0 ? id : null
+})
+const parentPerson = ref(null)
+
+watch(
+  parentId,
+  async (id) => {
+    parentPerson.value = null
+    if (!id) return
+    const parent = await treeStore.fetchPerson(id)
+    if (parentId.value === id) parentPerson.value = parent
+  },
+  { immediate: true }
+)
 
 watch(
   () => route.params.id,
@@ -392,7 +412,9 @@ async function handleSubmit(formData) {
     } else {
       await treeStore.createPerson(formData)
     }
-    router.push('/tree')
+    // Back to where the user was: the edited person, or the new person's parent.
+    if (isEdit.value) router.push('/tree/' + route.params.id)
+    else router.push(parentId.value ? '/tree/' + parentId.value : '/tree')
   } catch (e) {
     const status = e.response?.status
     const msg = e.response?.data?.error
@@ -430,8 +452,8 @@ async function handleDelete() {
 
 .excel-tools {
   margin-bottom: 20px;
-  border: 1px solid var(--c-border);
-  background: var(--c-surface);
+  border: 1px solid var(--line);
+  background: var(--bg);
 }
 
 .excel-tools h3 {
@@ -439,7 +461,7 @@ async function handleDelete() {
 }
 
 .excel-tools p {
-  color: var(--c-text-2);
+  color: var(--text-2);
   font-size: 14px;
   margin-bottom: 12px;
 }
@@ -458,7 +480,7 @@ async function handleDelete() {
 .excel-notes {
   margin: 0;
   padding-left: 18px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -468,17 +490,17 @@ async function handleDelete() {
 }
 
 .danger-zone {
-  border: 1px solid var(--c-red);
+  border: 1px solid var(--danger);
 }
 
 .danger-zone h3 {
-  color: var(--c-red);
+  color: var(--danger);
   margin-bottom: 8px;
 }
 
 .danger-zone p {
   font-size: 14px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   margin-bottom: 12px;
 }
 </style>

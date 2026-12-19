@@ -1,0 +1,334 @@
+<template>
+  <section
+    class="selected-card"
+    :class="{ 'selected-card--load-error': person && loadError }"
+    :aria-busy="loading ? 'true' : undefined"
+  >
+    <div v-if="loading" class="selected-card__progress" role="progressbar" :aria-label="t('tree.loading')">
+      <span class="selected-card__progress-bar"></span>
+    </div>
+
+    <p v-if="error" class="selected-card__error" role="alert">{{ error }}</p>
+
+    <template v-else-if="person">
+      <div class="selected-card__head">
+        <h2 class="selected-card__name" :title="person.name">{{ person.name }}</h2>
+        <div v-if="(canEdit || canDelete) && !loading" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
+          <button
+            ref="moreBtn"
+            type="button"
+            class="selected-card__more-btn"
+            :aria-label="t('tree.actions.more')"
+            :aria-expanded="menuOpen ? 'true' : 'false'"
+            :aria-controls="menuId"
+            @click="menuOpen ? closeMenu(false) : openMenu()"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+            </svg>
+          </button>
+          <ul v-if="menuOpen" :id="menuId" class="selected-card__menu">
+            <li v-if="canEdit">
+              <router-link :to="`/person/${person.id}/edit`" class="selected-card__menu-item">
+                {{ t('tree.actions.edit') }}
+              </router-link>
+            </li>
+            <li v-if="canDelete">
+              <button type="button" class="selected-card__menu-item selected-card__menu-item--danger" @click="onDelete">
+                {{ t('tree.actions.delete') }}
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <p class="selected-card__meta">{{ meta }}</p>
+
+      <div v-if="loadError" class="selected-card__load-error" role="alert">
+        <span>{{ loadError }}</span>
+        <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
+      </div>
+
+      <div class="selected-card__actions">
+        <router-link :to="`/person/${person.id}`" class="btn btn-ghost">{{ t('tree.actions.profile') }}</router-link>
+        <router-link v-if="canAdd" :to="`/person/new?parent=${person.id}`" class="btn btn-primary">
+          {{ t('tree.actions.addChild') }}
+        </router-link>
+      </div>
+    </template>
+
+    <div v-if="loadError && !(person && !error)" class="selected-card__load-error" role="alert">
+      <span>{{ loadError }}</span>
+      <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
+    </div>
+  </section>
+</template>
+
+<script setup>
+/**
+ * Card of the selected person: top-right on desktop, a bottom sheet
+ * (--sheet-h = SHEET_H high) on phones. `error` replaces the person (not
+ * found); `loadError` is shown next to it with a «Retry» button (emits retry).
+ */
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const props = defineProps({
+  person: { type: Object, default: null },
+  /** Generation number (depth + 1). */
+  generation: { type: Number, default: 0 },
+  /** Loaded children count, or null when not known yet. */
+  childCount: { type: Number, default: null },
+  canEdit: { type: Boolean, default: false },
+  canDelete: { type: Boolean, default: false },
+  canAdd: { type: Boolean, default: false },
+  error: { type: String, default: null },
+  /** Selection still loading: shows a thin progress bar and hides «⋯». */
+  loading: { type: Boolean, default: false },
+  /** Part of the tree failed to load (e.g. children): message + «Retry». */
+  loadError: { type: String, default: null },
+})
+
+const emit = defineEmits(['delete', 'retry'])
+const { t } = useI18n()
+
+const menuId = `selected-card-menu-${useId()}`
+const menuOpen = ref(false)
+const moreRoot = ref(null)
+const moreBtn = ref(null)
+
+const meta = computed(() => {
+  const parts = []
+  if (props.generation > 0) parts.push(t('tree.generation', { n: props.generation }))
+  if (props.childCount != null) parts.push(t('tree.childrenCount', { n: props.childCount }))
+  return parts.join(' · ')
+})
+
+function onDocumentPointerDown(e) {
+  if (!moreRoot.value?.contains(e.target)) closeMenu(false)
+}
+
+function openMenu() {
+  menuOpen.value = true
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+}
+
+function closeMenu(returnFocus) {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  if (returnFocus) moreBtn.value?.focus()
+}
+
+// Focus is on «⋯» before the confirm dialog opens, so it returns there on cancel.
+function onDelete() {
+  closeMenu(true)
+  emit('delete')
+}
+
+// A different person (or none), or the next selection starting to load, closes the menu.
+watch(
+  () => props.person?.id,
+  () => closeMenu(false),
+)
+watch(
+  () => props.loading,
+  (loading) => {
+    if (loading) closeMenu(false)
+  },
+)
+
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown))
+</script>
+
+<style scoped>
+.selected-card {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 20;
+  width: 340px;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-2);
+}
+
+.selected-card__progress {
+  position: absolute;
+  top: 0;
+  /* inset by the corner radius so the bar stays inside the rounded card */
+  left: var(--radius-card);
+  right: var(--radius-card);
+  height: 3px;
+  overflow: hidden;
+  border-radius: 0 0 3px 3px;
+  background: var(--bg-2);
+}
+.selected-card__progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  background: var(--accent);
+  animation: selected-card-progress 1.1s ease-in-out infinite;
+}
+@keyframes selected-card-progress {
+  from { left: -40%; }
+  to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .selected-card__progress-bar { animation: none; left: 0; width: 100%; opacity: 0.6; }
+}
+
+.selected-card__error {
+  font-size: 15px;
+  color: var(--text-2);
+  min-height: 24px;
+}
+
+.selected-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.selected-card__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.selected-card__more {
+  position: relative;
+  flex-shrink: 0;
+  margin: -6px -6px 0 0;
+}
+.selected-card__more-btn {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-field);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.selected-card__more-btn:hover,
+.selected-card__more-btn[aria-expanded='true'] {
+  background: var(--bg-2);
+  color: var(--text);
+}
+
+.selected-card__menu {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  z-index: 1;
+  min-width: 160px;
+  padding: 4px;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  box-shadow: var(--shadow-2);
+}
+.selected-card__menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font: 500 14px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.selected-card__menu-item:hover {
+  background: var(--bg-2);
+  color: var(--text);
+}
+.selected-card__menu-item--danger,
+.selected-card__menu-item--danger:hover {
+  color: var(--danger);
+}
+
+.selected-card__meta {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--text-2);
+  min-height: 21px;
+}
+
+.selected-card__load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--danger);
+}
+.selected-card__retry {
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+  font: 500 14px var(--font);
+  cursor: pointer;
+}
+.selected-card__retry:hover {
+  background: var(--bg-2);
+  color: var(--accent-hover);
+}
+
+.selected-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.selected-card__actions .btn {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 14px;
+}
+
+/* Phone: bottom sheet; --sheet-h is set by TreePage from SHEET_H (utils/treeNav.js) */
+@media (max-width: 640px) {
+  .selected-card {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: var(--sheet-h);
+    padding: 16px 16px 12px;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+  .selected-card__name {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* one name line leaves room for the error row inside the fixed-height sheet */
+  .selected-card--load-error .selected-card__name {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  .selected-card__actions .btn {
+    flex: 1;
+  }
+}
+</style>

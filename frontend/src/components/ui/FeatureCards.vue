@@ -48,11 +48,11 @@ const features = [
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--c-gold);
+  color: var(--accent);
   margin-bottom: 8px;
 }
 
-h2 { font-size: 24px; font-weight: 600; color: var(--c-text); }
+h2 { font-size: 24px; font-weight: 600; color: var(--text); }
 
 .cards-grid {
   display: grid;
@@ -63,32 +63,32 @@ h2 { font-size: 24px; font-weight: 600; color: var(--c-text); }
 }
 
 .feature-card {
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-border);
-  border-top: 3px solid var(--c-gold);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
   border-radius: 8px;
   padding: 24px;
   text-align: center;
-  box-shadow: 0 1px 3px var(--c-shadow);
+  box-shadow: var(--shadow-1);
   transition: box-shadow 0.2s;
 }
-.feature-card:hover { box-shadow: 0 2px 8px var(--c-shadow); }
+.feature-card:hover { box-shadow: var(--shadow-2); }
 
 .icon-wrap {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: var(--c-fill-3);
+  background: var(--bg-2);
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 auto 16px;
 }
-.icon-wrap.icon-primary { color: var(--c-primary-d); }
-.icon-wrap.icon-gold { color: var(--c-gold); }
+.icon-wrap.icon-primary { color: var(--accent-hover); }
+.icon-wrap.icon-gold { color: var(--accent); }
 
-h3 { font-size: 16px; font-weight: 600; color: var(--c-text); margin-bottom: 8px; }
-p  { font-size: 14px; color: var(--c-text-2); line-height: 1.6; }
+h3 { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+p  { font-size: 14px; color: var(--text-2); line-height: 1.6; }
 
 @media (max-width: 700px) { .cards-grid { grid-template-columns: 1fr; } }
 </style>

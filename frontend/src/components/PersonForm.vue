@@ -173,7 +173,7 @@
           </div>
           <div class="review-row">
             <span class="review-label">{{ t('person.accessLabel') }}</span>
-            <span class="access-pill" :class="form.access === 'public' ? 'is-public' : 'is-private'">
+            <span class="badge" :class="form.access === 'public' ? 'badge-public' : 'badge-private'">
               {{ form.access === 'public' ? t('common.public') : t('common.private') }}
             </span>
           </div>
@@ -213,6 +213,8 @@ const props = defineProps({
   isEdit:      { type: Boolean, default: false },
   loading:     { type: Boolean, default: false },
   error:       { type: String, default: null },
+  /** Preselected parent (create mode, from ?parent=). */
+  initialParent: { type: Object, default: null },
 })
 
 const emit = defineEmits(['submit', 'cancel'])
@@ -280,6 +282,17 @@ watch(
   { immediate: true }
 )
 
+watch(
+  () => props.initialParent,
+  (parent) => {
+    if (parent) {
+      selectedParent.value = parent
+      form.parent_id = parent.id
+    }
+  },
+  { immediate: true }
+)
+
 function validateName() {
   const isRu = locale.value === 'ru'
   const isKk = locale.value === 'kk'
@@ -342,8 +355,8 @@ function onSubmit() {
 .selected-parent {
   margin-top: 8px;
   padding: 8px 12px;
-  background: var(--c-indigo-glow);
-  border: 1px solid var(--c-border);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
   border-radius: 10px;
   font-size: 13px;
   display: inline-flex;
@@ -354,7 +367,7 @@ function onSubmit() {
 .btn-remove {
   background: none;
   border: none;
-  color: var(--c-red);
+  color: var(--danger);
   font-size: 18px;
   padding: 0 4px;
   cursor: pointer;
@@ -368,14 +381,14 @@ function onSubmit() {
   display: block;
   margin-top: 4px;
   font-size: 12px;
-  color: var(--c-red);
+  color: var(--danger);
 }
 
 .form-group.has-error input,
 .form-group.has-error textarea,
 .form-group.has-error select {
-  border-color: var(--c-red);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-red) 14%, transparent);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
 /* ── Stepper wrapper ─────────────────────────────────────────────────────── */
@@ -403,9 +416,9 @@ function onSubmit() {
   width: 32px;
   height: 32px;
   border-radius: 999px;
-  border: 2px solid var(--c-border);
-  background: var(--c-surface);
-  color: var(--c-text-3);
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--text-3);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -416,30 +429,31 @@ function onSubmit() {
 }
 
 .step-item.is-active .step-bubble {
-  border-color: var(--c-indigo);
-  background: var(--c-indigo);
-  color: #fff;
-  box-shadow: 0 0 0 4px var(--c-indigo-glow);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .step-item.is-done .step-bubble {
-  border-color: var(--c-step-done);
-  background: var(--c-step-done);
-  color: #fff;
+  border-color: var(--accent);
+  background: var(--node-branch-bg);
+  color: var(--node-branch-text);
 }
 
 .step-label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--c-text-3);
+  color: var(--text-3);
   margin-top: 6px;
   text-align: center;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
-.step-item.is-active .step-label { color: var(--c-indigo-d); }
-.step-item.is-done  .step-label  { color: var(--c-step-done); }
+.step-item.is-active .step-label { color: var(--accent-hover); }
+.step-item.is-done  .step-label  { color: var(--accent); }
 
 .step-connector {
   position: absolute;
@@ -447,12 +461,12 @@ function onSubmit() {
   left: calc(50% + 16px);
   right: calc(-50% + 16px);
   height: 2px;
-  background: var(--c-step-connector);
+  background: var(--line);
   transition: background 0.3s;
   z-index: 0;
 }
 
-.step-connector.is-done { background: var(--c-step-done); }
+.step-connector.is-done { background: var(--accent); }
 
 /* ── Step body ───────────────────────────────────────────────────────────── */
 .step-body {
@@ -477,28 +491,28 @@ function onSubmit() {
 .step-intro h3 {
   font-size: 18px;
   font-weight: 700;
-  color: var(--c-text);
+  color: var(--text);
   margin: 0;
 }
 
 .step-intro p {
   font-size: 13px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   margin: 0;
 }
 
 .field-hint {
   margin-top: 8px;
   font-size: 12px;
-  color: var(--c-text-3);
+  color: var(--text-3);
 }
 
 .parent-avatar {
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--c-indigo), var(--c-indigo-d));
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-contrast);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -511,8 +525,8 @@ function onSubmit() {
 
 /* ── Review card ─────────────────────────────────────────────────────────── */
 .review-card {
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 14px;
   padding: 20px;
   display: flex;
@@ -529,7 +543,7 @@ function onSubmit() {
 .review-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--c-text-2);
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   min-width: 100px;
@@ -539,24 +553,14 @@ function onSubmit() {
 .review-value {
   font-size: 14px;
   font-weight: 600;
-  color: var(--c-text);
+  color: var(--text);
 }
 
 .review-long {
   font-weight: 400;
-  color: var(--c-text-2);
+  color: var(--text-2);
   line-height: 1.5;
 }
-
-.access-pill {
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-
-.access-pill.is-public  { background: var(--c-badge-green-bg); color: var(--c-badge-green-text); }
-.access-pill.is-private { background: var(--c-badge-yellow-bg); color: var(--c-badge-yellow-text); }
 
 /* ── Step navigation ─────────────────────────────────────────────────────── */
 .step-nav {
@@ -564,7 +568,7 @@ function onSubmit() {
   align-items: center;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--c-border);
+  border-top: 1px solid var(--line);
 }
 
 .cancel-btn {

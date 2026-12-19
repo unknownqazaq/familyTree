@@ -164,17 +164,17 @@ function formatDate(iso) {
 .backup-list td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--c-border);
+  border-bottom: 1px solid var(--line);
   font-size: 14px;
 }
 
 .backup-list th {
   font-weight: 600;
-  color: var(--c-text-2);
+  color: var(--text-2);
 }
 
 .empty-text {
-  color: var(--c-text-3);
+  color: var(--text-3);
   font-size: 14px;
 }
 
@@ -189,7 +189,7 @@ function formatDate(iso) {
   justify-content: space-between;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid var(--c-border);
+  border-bottom: 1px solid var(--line);
   font-size: 14px;
 }
 
@@ -202,13 +202,13 @@ function formatDate(iso) {
 }
 
 .recent-id {
-  color: var(--c-text-3);
+  color: var(--text-3);
   font-weight: 400;
   margin-left: 4px;
 }
 
 .recent-date {
-  color: var(--c-text-2);
+  color: var(--text-2);
   font-size: 13px;
 }
 </style>

@@ -47,18 +47,18 @@ function goToProfile() {
   align-items: flex-start;
   gap: 16px;
   padding: 16px;
-  border-bottom: 1px solid var(--c-border);
+  border-bottom: 1px solid var(--line);
   cursor: pointer;
   transition: background 0.15s;
 }
-.result-card:hover { background: var(--c-fill-3); }
+.result-card:hover { background: var(--bg-2); }
 
 .card-avatar {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--c-fill-3);
-  color: var(--c-primary-d);
+  background: var(--bg-2);
+  color: var(--accent-hover);
   font-size: 16px;
   font-weight: 700;
   display: flex;
@@ -84,22 +84,13 @@ function goToProfile() {
   margin-bottom: 4px;
 }
 
-.person-name { font-size: 15px; font-weight: 600; color: var(--c-text); }
+.person-name { font-size: 15px; font-weight: 600; color: var(--text); }
 
-.badge {
-  border-radius: 2px;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 500;
-}
-.badge-public  { background: var(--c-badge-green-bg); color: var(--c-badge-green-text); }
-.badge-private { background: var(--c-badge-yellow-bg); color: var(--c-badge-yellow-text); }
-
-.lineage     { font-size: 13px; color: var(--c-text-2); margin-bottom: 2px; }
-.designation { font-size: 13px; color: var(--c-text-2); }
+.lineage     { font-size: 13px; color: var(--text-2); margin-bottom: 2px; }
+.designation { font-size: 13px; color: var(--text-2); }
 .excerpt {
   font-size: 13px;
-  color: var(--c-text-3);
+  color: var(--text-3);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -114,16 +105,10 @@ function goToProfile() {
   flex-shrink: 0;
 }
 
-.btn-ghost {
-  background: transparent;
-  color: var(--c-primary);
-  border: 1px solid var(--c-sep-opaque);
-  border-radius: 4px;
+.card-actions .btn-ghost {
+  min-height: 32px;
   padding: 4px 12px;
   font-size: 13px;
-  text-decoration: none;
   white-space: nowrap;
-  transition: background 0.15s;
 }
-.btn-ghost:hover { background: var(--c-primary-glow); }
 </style>

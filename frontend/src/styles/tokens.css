@@ -1,0 +1,76 @@
+/* Design tokens. Theme is set via data-theme on <html> (see useTheme). */
+:root {
+  --font: 'Golos Text', system-ui, sans-serif;
+  --radius-card: 14px;
+  --radius-field: 10px;
+  --header-h: 60px;
+}
+
+@media (max-width: 640px) {
+  :root { --header-h: 56px; }
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-2: #f6f8f7;
+  --line: #e7ecea;
+
+  --text: #12201e;
+  --text-2: #4b5d59;
+  --text-3: #6b7d79;
+
+  --accent: #1d5c57;
+  --accent-hover: #14403d;
+  --accent-contrast: #ffffff;
+  --fab: #d98a2b;
+
+  --node-branch-bg: #d6e9e3;
+  --node-branch-text: #12332f;
+  --node-leaf-bg: #ffffff;
+  --node-leaf-border: #d4dedb;
+  --node-leaf-text: #4b5d59;
+  --node-path-border: var(--accent);
+  --edge: #b9c7c3;
+
+  --danger: #c0392b;
+  --danger-contrast: #ffffff;
+  --warn: #8f5d0e;
+
+  --shadow-1: 0 1px 2px rgba(18, 32, 30, 0.06), 0 1px 3px rgba(18, 32, 30, 0.08);
+  --shadow-2: 0 8px 24px rgba(18, 32, 30, 0.12);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0e1615;
+  --bg-2: #162120;
+  --line: #263634;
+
+  --text: #e8f0ee;
+  --text-2: #a9bbb7;
+  --text-3: #8ba09b;
+
+  --accent: #5bbdb2;
+  --accent-hover: #7ccfc5;
+  --accent-contrast: #072321;
+  --fab: #e59a3c;
+
+  --node-branch-bg: #1f3a37;
+  --node-branch-text: #d6ebe6;
+  --node-leaf-bg: #0e1615;
+  --node-leaf-border: #344744;
+  --node-leaf-text: #a9bbb7;
+  --node-path-border: var(--accent);
+  --edge: #3b4f4c;
+
+  --danger: #ef7a6c;
+  --danger-contrast: #072321;
+  --warn: #e0a84a;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.5);
+}

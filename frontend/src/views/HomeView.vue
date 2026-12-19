@@ -63,14 +63,6 @@ const { t } = useI18n()
   overflow: hidden;
 }
 
-.hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at top center, rgba(79, 70, 229, 0.12), transparent 55%);
-  pointer-events: none;
-}
-
 .hero > * {
   position: relative;
 }
@@ -80,20 +72,20 @@ const { t } = useI18n()
   letter-spacing: 0.08em;
   font-size: 12px;
   font-weight: 700;
-  color: var(--c-primary);
+  color: var(--accent);
   margin-bottom: 10px;
 }
 
 .hero h1 {
   font-size: clamp(34px, 5vw, 48px);
   margin-bottom: 12px;
-  color: var(--c-text);
+  color: var(--text);
   letter-spacing: -0.03em;
 }
 
 .hero p {
   font-size: 17px;
-  color: var(--c-text-2);
+  color: var(--text-2);
   max-width: 640px;
   margin: 0 auto 28px;
 }
@@ -106,11 +98,7 @@ const { t } = useI18n()
 }
 
 .hero-actions a {
-  display: inline-block;
-  padding: 11px 26px;
-  border-radius: 12px;
   font-weight: 700;
-  color: white;
   text-decoration: none;
 }
 
@@ -126,7 +114,7 @@ const { t } = useI18n()
 
 .feature:hover {
   transform: translateY(-3px);
-  box-shadow: 0 22px 44px var(--c-shadow);
+  box-shadow: var(--shadow-2);
 }
 
 .sr-only {
@@ -145,21 +133,21 @@ const { t } = useI18n()
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: var(--c-fill-3);
+  background: var(--bg-2);
   display: flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 14px;
-  color: var(--c-primary);
+  color: var(--accent);
 }
 
 .feature h3 {
   margin-bottom: 8px;
-  color: var(--c-text);
+  color: var(--text);
 }
 
 .feature p {
-  color: var(--c-text-2);
+  color: var(--text-2);
   font-size: 14px;
 }
 </style>

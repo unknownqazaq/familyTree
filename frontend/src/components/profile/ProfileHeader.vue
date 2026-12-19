@@ -47,12 +47,12 @@ function formatDate(d) {
 
 <style scoped>
 .profile-header-card {
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-border);
-  border-bottom: 3px solid var(--c-gold);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-bottom: 3px solid var(--accent);
   border-radius: 8px;
   padding: 32px;
-  box-shadow: 0 1px 3px var(--c-shadow);
+  box-shadow: var(--shadow-1);
 }
 
 .header-flex {
@@ -66,8 +66,8 @@ function formatDate(d) {
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  background: var(--c-fill-3);
-  color: var(--c-primary-d);
+  background: var(--bg-2);
+  color: var(--accent-hover);
   font-size: 24px;
   font-weight: 700;
   display: flex;
@@ -86,19 +86,10 @@ function formatDate(d) {
   margin-bottom: 6px;
 }
 
-h1 { font-size: 28px; font-weight: 700; color: var(--c-text); }
+h1 { font-size: 28px; font-weight: 700; color: var(--text); }
 
-.badge {
-  border-radius: 2px;
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 500;
-}
-.badge-public  { background: var(--c-badge-green-bg); color: var(--c-badge-green-text); }
-.badge-private { background: var(--c-badge-yellow-bg); color: var(--c-badge-yellow-text); }
-
-.designation { font-size: 15px; color: var(--c-text-2); margin-bottom: 4px; }
-.meta        { font-size: 12px; color: var(--c-text-3); }
+.designation { font-size: 15px; color: var(--text-2); margin-bottom: 4px; }
+.meta        { font-size: 12px; color: var(--text-3); }
 
 .actions {
   display: flex;
@@ -107,32 +98,4 @@ h1 { font-size: 28px; font-weight: 700; color: var(--c-text); }
   margin-left: auto;
   flex-wrap: wrap;
 }
-
-.btn-primary {
-  display: inline-block;
-  background: var(--c-primary-d);
-  color: var(--c-bg-2);
-  border-radius: 4px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  border: none;
-  cursor: pointer;
-}
-.btn-primary:hover { background: var(--c-primary-d); filter: brightness(0.9); }
-
-.btn-secondary {
-  display: inline-block;
-  background: transparent;
-  color: var(--c-text);
-  border: 1px solid var(--c-sep-opaque);
-  border-radius: 4px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
-.btn-secondary:hover { background: var(--c-fill-3); }
 </style>

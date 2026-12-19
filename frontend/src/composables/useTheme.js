@@ -1,10 +1,10 @@
 import { ref, watch } from 'vue'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 
-// Default: dark (Apple style)
+// Default: light
 const saved = safeGetItem('theme')
 const dark = ref(
-  saved ? saved === 'dark' : true // dark by default
+  saved ? saved === 'dark' : false
 )
 
 function applyTheme(isDark) {

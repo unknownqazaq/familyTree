@@ -2,7 +2,7 @@
  * treeUtils.js
  *
  * Pure utility functions for tree data structure transformations.
- * Extracted from TreeView.vue so they can be unit-tested without DOM/Vue.
+ * Unit-tested without DOM/Vue.
  */
 
 /**

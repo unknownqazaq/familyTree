@@ -1,439 +1,472 @@
 <template>
-  <div class="tree-page">
-    <section v-if="treeStore.persons.length === 0" class="tree-hero card fade-up">
-      <div class="hero-content">
-        <div class="hero-copy">
-          <p class="hero-kicker">{{ t('tree.heroKicker') }}</p>
-          <h1>{{ t('tree.familyGraph') }}</h1>
-          <p class="hero-subtitle">{{ t('tree.heroSubtitle') }}</p>
-        </div>
-        <div class="hero-orb"></div>
-      </div>
-    </section>
-
-    <div class="tree-controls card fade-up">
-      <div class="controls-row">
-        <div class="search-group">
-          <label class="control-label">{{ t('search.searchLabel') }}</label>
-          <SearchBar :placeholder="t('search.personsPlaceholder')" @select="onSearchSelect" />
-        </div>
-
-        <form class="path-finder" @submit.prevent="findPath">
-          <label class="control-label">{{ t('search.pathLabel') }}</label>
-          <SearchBar :placeholder="t('search.fromPlaceholder')" @select="onFromSelect" />
-          <SearchBar :placeholder="t('search.toPlaceholder')" @select="onToSelect" />
-          <button type="submit" class="btn-primary">
-            {{ t('tree.findPath') }}
-          </button>
-          <p v-if="pathError" class="error-msg path-error" role="alert">{{ pathError }}</p>
-        </form>
-      </div>
-    </div>
-
-    <div class="panel-grid fade-up">
-      <div v-if="selectedPerson" class="card panel person-detail">
-        <PersonCard :person="selectedPerson" />
-      </div>
-
-      <div v-if="treeStore.pathResult" class="card panel path-panel">
-        <PathView :path="treeStore.pathResult" @node-click="navigateToTree" />
-      </div>
-    </div>
-
-    <div v-if="treeStore.loading" class="loading-card fade-up">
-      <span class="loading-pulse"></span>
+  <div class="tree-page" :class="{ 'tree-page--crumbs': hasCrumbs }" :style="{ '--sheet-h': `${SHEET_H}px` }">
+    <div v-if="showLoading" class="tree-page__status" role="status">
+      <span class="tree-page__spinner" aria-hidden="true"></span>
       {{ t('tree.loading') }}
     </div>
 
-    <div class="tree-graph fade-up" v-if="treeStore.persons.length > 0">
-      <TreeView ref="treeViewRef" :persons="treeStore.persons" :pathNodeIds="pathNodeIds" @node-click="onNodeClick" />
+    <div v-else-if="showRootsError" class="tree-page__status">
+      <p role="alert">{{ t('tree.loadFailed') }}</p>
+      <button type="button" class="btn btn-primary" @click="retry">{{ t('tree.retry') }}</button>
     </div>
 
-    <div v-if="!treeStore.loading && treeStore.persons.length === 0" class="empty-state card fade-up">
+    <div v-else-if="showEmpty" class="tree-page__status">
       <p>{{ t('tree.empty') }}</p>
-      <router-link v-if="authStore.isAuthenticated" to="/person/new" class="btn-primary">
+      <router-link v-if="authStore.isAuthenticated" to="/person/new" class="btn btn-primary">
         {{ t('tree.addFirst') }}
       </router-link>
     </div>
+
+    <template v-else>
+      <TreeCanvas
+        ref="canvasRef"
+        :layout="layout"
+        :selected-id="selectedId"
+        :insets="insets"
+        @select="onSelect"
+        @expand-collapsed="showAllAncestors = true"
+      />
+      <TreeLegend />
+    </template>
+
+    <SelectedCard
+      v-if="cardVisible"
+      :person="person"
+      :generation="generation"
+      :child-count="selectedChildCount"
+      :can-edit="canEdit"
+      :can-delete="canDelete"
+      :can-add="canAdd"
+      :error="notFound ? t('tree.notFound') : null"
+      :loading="focusLoading"
+      :load-error="loadErrorText"
+      @delete="askDelete"
+      @retry="retry"
+    />
+
+    <TreeFab
+      v-if="!showLoading"
+      :class="{ 'tree-page__fab--above-sheet': cardVisible }"
+      :has-selection="!!person"
+      @search="ui.openSearch()"
+      @share="onShare"
+      @center="fitCanvas"
+    />
+
+    <div class="tree-page__toast-region" role="status" aria-live="polite">
+      <p v-if="toast" class="tree-page__toast">{{ toast }}</p>
+    </div>
+
+    <ConfirmDialog
+      :open="confirmOpen"
+      :title="t('tree.deleteConfirmTitle')"
+      :message="t('tree.deleteConfirmText', { name: deleteTarget?.name ?? '' })"
+      :confirm-label="t('tree.actions.delete')"
+      danger
+      :busy="deleting"
+      @confirm="confirmDelete"
+      @cancel="confirmOpen = false"
+    >
+      <p v-if="deleteError" class="error-msg" role="alert">{{ deleteError }}</p>
+    </ConfirmDialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+/**
+ * Full-screen accordion tree: the route id is the selected person; the visible
+ * tree is a pure function of it (utils/treeAccordion.js).
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
-import TreeView from '../components/TreeView.vue'
-import PersonCard from '../components/PersonCard.vue'
-import PathView from '../components/PathView.vue'
-import SearchBar from '../components/SearchBar.vue'
+import { useUiStore } from '../stores/ui'
+import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils'
+import { buildPathIds, computeVisibleNodes } from '../utils/treeAccordion'
+import { chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
+import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
+import { afterDeleteRoute, SHEET_H } from '../utils/treeNav'
+import { shareLink } from '../utils/share'
+import { createPillMeasure } from '../utils/pillMeasure'
+import TreeCanvas from '../components/tree/TreeCanvas.vue'
+import SelectedCard from '../components/tree/SelectedCard.vue'
+import TreeFab from '../components/tree/TreeFab.vue'
+import TreeLegend from '../components/tree/TreeLegend.vue'
+import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
+
+const PHONE_QUERY = '(max-width: 640px)'
+const MIN_SCALE = 0.75
+const TOAST_MS = 2000
+const TREE_ROUTES = new Set(['tree', 'tree-person'])
 
 const treeStore = useTreeStore()
 const authStore = useAuthStore()
+const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
-
-const selectedPerson = ref(null)
-const pathFrom = ref(null)
-const pathTo = ref(null)
-const pathError = ref('')
-const treeViewRef = ref(null)
 const { t } = useI18n()
 
-const pathNodeIds = computed(() => {
-  const ids = new Set()
-  if (treeStore.pathResult && Array.isArray(treeStore.pathResult)) {
-    treeStore.pathResult.forEach((node) => ids.add(node.id))
-  }
-  return ids
-})
+// ─── Selection ───────────────────────────────────────────────────────────────
+const ready = ref(false)
+const person = ref(null)
+const notFound = ref(false)
+const focusLoading = ref(false)
+/** Set by a click on the collapsed ancestors pill; reset by the next selection. */
+const showAllAncestors = ref(false)
+/** Some children requests failed (selection path, or the roots without a selection). */
+const childrenFailed = ref(false)
+/** /tree/roots failed. */
+const rootsFailed = ref(false)
+let focusSeq = 0
+let alive = true
 
-onMounted(async () => {
-  await treeStore.fetchRoots()
-
-  if (route.params.id) {
-    const id = parseInt(route.params.id)
-    const person = await treeStore.fetchPerson(id)
-    if (person) {
-      selectedPerson.value = person
-      await treeStore.loadAncestorChain(id)
-      treeViewRef.value?.expandToNode(id)
-    }
-  }
-})
-
-async function onNodeClick(nodeId) {
-  const person = await treeStore.fetchPerson(nodeId)
-  if (person) {
-    selectedPerson.value = person
-  }
+/** Route param → positive integer id, NaN for garbage, null when absent. */
+function parseId(raw) {
+  if (raw == null || raw === '') return null
+  const id = Number(raw)
+  return Number.isInteger(id) && id > 0 ? id : NaN
 }
 
-async function onSearchSelect(person) {
-  selectedPerson.value = person
-  await treeStore.loadAncestorChain(person.id)
-  treeViewRef.value?.expandToNode(person.id)
-  router.replace({ name: 'tree-person', params: { id: person.id } })
-}
-
-function onFromSelect(person) {
-  pathFrom.value = person
-  pathError.value = ''
-}
-
-function onToSelect(person) {
-  pathTo.value = person
-  pathError.value = ''
-}
-
-async function findPath() {
-  if (!pathFrom.value || !pathTo.value) {
-    pathError.value = t('tree.pathSelectBoth')
+/**
+ * Load and apply a selection. Only the latest call wins: a slower earlier
+ * load that resolves afterwards is dropped (focusSeq).
+ */
+async function select(id) {
+  const seq = ++focusSeq
+  // A dialog for the previous person must not act on the next one.
+  confirmOpen.value = false
+  childrenFailed.value = false
+  if (id == null) {
+    person.value = null
+    notFound.value = false
+    focusLoading.value = false
+    showAllAncestors.value = false
+    loadRootChildren(seq)
     return
   }
-  pathError.value = ''
-  await treeStore.findPath(pathFrom.value.id, pathTo.value.id)
+  focusLoading.value = true
+  notFound.value = false
+  let loaded = null
+  if (!Number.isNaN(id)) {
+    try {
+      loaded = await treeStore.loadFocus(id)
+    } catch {
+      loaded = null
+    }
+  }
+  if (seq !== focusSeq) return
+  person.value = loaded
+  notFound.value = !loaded
+  focusLoading.value = false
+  showAllAncestors.value = false
+  if (!loaded) {
+    loadRootChildren(seq)
+    return
+  }
+  // loadFocus swallows failed children requests; a path node left unloaded means one failed.
+  childrenFailed.value = buildPathIds(loaded.id, personById.value).some((pid) => !treeStore.loadedParentIds.has(pid))
 }
 
-function navigateToTree(nodeId) {
-  // Scroll to node in mind map instead of navigating away
-  treeViewRef.value?.expandToNode(nodeId)
-  onNodeClick(nodeId)
-  router.replace({ name: 'tree-person', params: { id: nodeId } })
+/** Without a selection the roots and their children are visible (spec). */
+async function loadRootChildren(seq) {
+  const results = await Promise.allSettled(rootIds.value.map((id) => treeStore.fetchNodeChildren(id)))
+  if (seq !== focusSeq || !alive) return
+  childrenFailed.value = results.some((r) => r.status === 'rejected')
 }
 
-onUnmounted(() => {
-  // Clear path result when leaving tree page
-  treeStore.pathResult = null
+async function loadRoots() {
+  await treeStore.fetchRoots()
+  if (!alive) return false
+  rootsFailed.value = Boolean(treeStore.error)
+  return true
+}
+
+/** «Retry»: reload what failed. Calls the loaders directly (same route = router no-op). */
+async function retry() {
+  if (rootsFailed.value && !(await loadRoots())) return
+  if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
+}
+
+function onSelect(id) {
+  router.replace({ name: 'tree-person', params: { id } })
+}
+
+// ─── Visible tree ────────────────────────────────────────────────────────────
+const personById = computed(() => buildPersonById(treeStore.persons))
+const childrenByParentId = computed(() => buildChildrenByParentId(treeStore.persons))
+const rootIds = computed(() => buildRootIds(treeStore.persons, personById.value))
+// The person may have been removed from the store (deleted) before the route moves on.
+const selectedId = computed(() => (person.value && personById.value.has(person.value.id) ? person.value.id : null))
+
+const visibleArgs = computed(() => ({
+  personById: personById.value,
+  childrenByParentId: childrenByParentId.value,
+  rootIds: rootIds.value,
+  loadedParentIds: treeStore.loadedParentIds,
+  selectedId: selectedId.value,
+}))
+
+// Pill widths from real text measurement (offscreen canvas); remeasured once
+// the fonts have loaded. Without a canvas the layout's estimate is used.
+const pillMeasure = createPillMeasure()
+const fontsVersion = ref(0)
+pillMeasure?.ready.then(() => {
+  fontsVersion.value++
+})
+const layoutOptions = computed(() => {
+  void fontsVersion.value // dependency: remeasure after the fonts load
+  return {
+    measureText: pillMeasure?.measureText,
+    badgeText: (badge) => t(`tree.badge.${badge}`),
+  }
+})
+
+// chooseCollapseDepth must see the UNcollapsed columns.
+const model0 = computed(() => computeVisibleNodes({ ...visibleArgs.value, collapseBeforeDepth: 0 }))
+const layout0 = computed(() => layoutAccordion(model0.value.nodes, layoutOptions.value))
+
+// ─── Card, permissions, layout insets ────────────────────────────────────────
+const canEdit = computed(() => canEditPerson(person.value, authStore.user))
+const canDelete = computed(() => canDeletePerson(person.value, authStore.user))
+const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
+
+const showLoading = computed(() => treeStore.persons.length === 0 && (!ready.value || treeStore.loading))
+const showRootsError = computed(() => treeStore.persons.length === 0 && !showLoading.value && rootsFailed.value)
+const showEmpty = computed(() => treeStore.persons.length === 0 && !showLoading.value && !rootsFailed.value)
+const loadErrorText = computed(() => {
+  if (rootsFailed.value) return t('tree.loadFailed')
+  if (childrenFailed.value) return t('tree.childrenLoadFailed')
+  return null
+})
+const cardVisible = computed(
+  () =>
+    !showLoading.value &&
+    !showRootsError.value &&
+    (Boolean(person.value) || notFound.value || focusLoading.value || Boolean(loadErrorText.value)),
+)
+
+const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWidth)
+const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
+const isPhone = ref(Boolean(phoneQuery?.matches))
+
+// Generation labels sit ~20px above the top pills, hence the larger top inset.
+// Phone right: clears the FAB (56 + 16 margin + 8). Desktop bottom: clears the
+// legend (bottom-left) and the FAB (bottom-right).
+const insets = computed(() => {
+  if (isPhone.value) return { top: 36, right: 80, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
+  return { top: 48, right: cardVisible.value ? 380 : 24, bottom: 80, left: 24 }
+})
+
+const collapseBeforeDepth = computed(() => {
+  if (showAllAncestors.value) return 0
+  const { left, right } = insets.value
+  return chooseCollapseDepth(layout0.value.columns, model0.value.pathIds.length, viewportWidth.value - left - right, MIN_SCALE)
+})
+
+const model = computed(() =>
+  collapseBeforeDepth.value === 0
+    ? model0.value
+    : computeVisibleNodes({ ...visibleArgs.value, collapseBeforeDepth: collapseBeforeDepth.value }),
+)
+const layout = computed(() =>
+  collapseBeforeDepth.value === 0 ? layout0.value : layoutAccordion(model.value.nodes, layoutOptions.value),
+)
+
+const selectedNode = computed(() => model0.value.nodes.find((n) => n.id === selectedId.value) ?? null)
+const generation = computed(() => (selectedNode.value ? selectedNode.value.depth + 1 : 0))
+const selectedChildCount = computed(() => selectedNode.value?.childCount ?? null)
+
+const canvasRef = ref(null)
+function fitCanvas() {
+  canvasRef.value?.fit()
+}
+
+// TreeCanvas refits on layout changes only; viewport and inset changes are ours.
+watch(insets, async () => {
+  await nextTick()
+  fitCanvas()
+})
+
+let resizeFrame = 0
+function onResize() {
+  cancelAnimationFrame(resizeFrame)
+  resizeFrame = requestAnimationFrame(() => {
+    viewportWidth.value = window.innerWidth
+    fitCanvas()
+  })
+}
+
+function onPhoneQueryChange(e) {
+  isPhone.value = e.matches
+}
+
+// ─── Breadcrumb ──────────────────────────────────────────────────────────────
+const hasCrumbs = computed(() => ui.breadcrumb.length > 0)
+watch(
+  () => model0.value.pathIds,
+  (ids) => ui.setBreadcrumb(ids.map((id) => ({ id, name: personById.value.get(id)?.name ?? '' }))),
+  { immediate: true },
+)
+
+// ─── Delete ──────────────────────────────────────────────────────────────────
+const confirmOpen = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+const deleteTarget = ref(null)
+
+function askDelete() {
+  if (!person.value) return
+  deleteTarget.value = person.value
+  deleteError.value = ''
+  confirmOpen.value = true
+}
+
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await treeStore.deletePerson(target.id)
+  } catch (e) {
+    deleteError.value = e?.response?.status === 403 ? t('treeMap.forbidden') : t('tree.deleteFailed')
+    deleting.value = false
+    return
+  }
+  treeStore.removePersonFromStore(target.id)
+  // The page may have unmounted, or the user moved on, while the request ran.
+  if (!alive) return
+  deleting.value = false
+  confirmOpen.value = false
+  if (person.value?.id === target.id) person.value = null
+  if (parseId(route.params.id) === target.id) router.replace(afterDeleteRoute(target))
+}
+
+// ─── Share toast ─────────────────────────────────────────────────────────────
+const toast = ref('')
+let toastTimer = null
+
+function showToast(text) {
+  clearTimeout(toastTimer)
+  toast.value = text
+  toastTimer = setTimeout(() => {
+    toast.value = ''
+  }, TOAST_MS)
+}
+
+async function onShare() {
+  const p = person.value
+  if (!p) return
+  // Phones get the system share sheet; desktops copy. 'shared'/'cancelled' need no toast.
+  const result = await shareLink(`${window.location.origin}/tree/${p.id}`, p.name, undefined, {
+    preferShare: isPhone.value,
+  })
+  if (result === 'copied') showToast(t('tree.shareCopied'))
+  else if (result === 'failed') showToast(t('tree.shareFailed'))
+}
+
+// ─── Lifecycle ───────────────────────────────────────────────────────────────
+// Ignore param changes while this page is leaving (e.g. to /person/:id).
+watch(
+  () => route.params.id,
+  (raw) => {
+    if (ready.value && TREE_ROUTES.has(route.name)) select(parseId(raw))
+  },
+)
+
+onMounted(async () => {
+  phoneQuery?.addEventListener?.('change', onPhoneQueryChange)
+  window.addEventListener('resize', onResize)
+
+  if (!(await loadRoots())) return
+  ready.value = true
+  if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
+})
+
+onBeforeUnmount(() => {
+  alive = false
+  focusSeq++
+  phoneQuery?.removeEventListener?.('change', onPhoneQueryChange)
+  window.removeEventListener('resize', onResize)
+  cancelAnimationFrame(resizeFrame)
+  clearTimeout(toastTimer)
+  ui.setBreadcrumb([])
 })
 </script>
 
 <style scoped>
+/* --sheet-h (phone sheet height) comes from SHEET_H in utils/treeNav.js via the inline style. */
 .tree-page {
-  display: grid;
-  gap: 20px;
-  width: 100%;
-  max-width: 100%;
-  overflow-x: clip;
-}
-
-.tree-hero {
   position: relative;
+  /* the header's 1px bottom border is outside --header-h */
+  height: calc(100vh - var(--header-h) - 1px);
+  height: calc(100dvh - var(--header-h) - 1px);
   overflow: hidden;
-  padding: 28px 28px 26px;
-  border: 1px solid var(--c-border, rgba(148, 163, 184, 0.35));
-  background: var(--c-surface, rgba(255, 255, 255, 0.88));
+  background: var(--bg);
 }
 
-.hero-content {
-  display: grid;
-  gap: 12px;
-  position: relative;
-  z-index: 1;
+@media (max-width: 640px) {
+  /* minus the 36px breadcrumb strip under the header */
+  .tree-page--crumbs {
+    height: calc(100vh - var(--header-h) - 1px - 36px);
+    height: calc(100dvh - var(--header-h) - 1px - 36px);
+  }
+  .tree-page .tree-page__fab--above-sheet {
+    bottom: calc(var(--sheet-h) + 16px);
+  }
 }
 
-.hero-copy {
-  max-width: 620px;
-}
-
-.hero-kicker {
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--c-indigo, #6366f1);
-  font-weight: 700;
-  margin-bottom: 6px;
-}
-
-.hero-copy h1 {
-  font-size: clamp(28px, 4vw, 36px);
-  margin-bottom: 6px;
-  color: var(--c-text, #0f172a);
-  letter-spacing: -0.02em;
-}
-
-.hero-subtitle {
-  color: var(--c-text-2, #475569);
-  font-size: 15px;
-  line-height: 1.5;
-}
-
-.hero-orb {
-  position: absolute;
-  right: -50px;
-  top: -60px;
-  width: 180px;
-  height: 180px;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.28), rgba(99, 102, 241, 0));
-  filter: blur(2px);
-}
-
-.tree-controls {
-  border: 1px solid var(--c-border, rgba(148, 163, 184, 0.3));
-  background: var(--c-surface, rgba(255, 255, 255, 0.92));
-  backdrop-filter: blur(10px);
-  overflow: visible;
-  position: relative;
-  z-index: 10;
-}
-
-.controls-row {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(280px, 2fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.search-group {
-  width: 100%;
-}
-
-.path-finder {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
-  align-items: center;
-}
-
-.path-finder button {
-  min-height: 42px;
-  width: 100%;
-}
-
-.path-error {
-  grid-column: 1 / -1;
-}
-
-.panel-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
-}
-
-.panel {
-  border: 1px solid var(--c-border, rgba(148, 163, 184, 0.35));
-  background: var(--c-surface, rgba(255, 255, 255, 0.94));
-}
-
-.path-panel :deep(.path-view) {
-  margin: 0;
-}
-
-.loading-card {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  border-radius: 14px;
-  background: var(--c-surface, rgba(248, 250, 252, 0.9));
-  border: 1px solid var(--c-border, rgba(148, 163, 184, 0.35));
-  color: var(--c-text-2, #64748b);
-  font-weight: 600;
-  width: fit-content;
-}
-
-.loading-pulse {
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
-  background: var(--c-indigo, #6366f1);
-  box-shadow: 0 0 0 rgba(99, 102, 241, 0.35);
-  animation: pulse 1.6s infinite;
-}
-
-.tree-graph :deep(.tree-view) {
-  width: 100%;
-  max-width: 1100px;
-  border-radius: 20px;
-  border: 1px solid var(--c-border, rgba(148, 163, 184, 0.35));
-  box-shadow: 0 24px 50px var(--c-shadow, rgba(15, 23, 42, 0.12));
-}
-
-.tree-graph {
+.tree-page__status {
+  height: 100%;
   display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  width: 100%;
-  min-width: 0;
-}
-
-.tree-graph :deep(.tree-viewport) {
-  border-radius: 18px;
-}
-
-.empty-state {
+  gap: 16px;
+  padding: 24px;
   text-align: center;
-  padding: 40px;
+  color: var(--text-2);
+  font-size: 15px;
 }
 
-.empty-state p {
-  margin-bottom: 16px;
-  color: var(--c-text-2, #64748b);
+.tree-page__spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  animation: tree-page-spin 0.9s linear infinite;
+}
+@keyframes tree-page-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-page__spinner { animation-duration: 3s; }
 }
 
-.empty-state a {
-  display: inline-block;
-  padding: 10px 20px;
-  color: white;
-  text-decoration: none;
-  border-radius: 10px;
+.tree-page__toast-region {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 40;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
-
-.fade-up {
-  animation: fadeUp 0.5s ease both;
+.tree-page__toast {
+  padding: 10px 16px;
+  background: var(--text);
+  color: var(--bg);
+  border-radius: var(--radius-field);
+  box-shadow: var(--shadow-2);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
 }
-
-@keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.35);
-  }
-  70% {
-    box-shadow: 0 0 0 12px rgba(99, 102, 241, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
-  }
-}
-
-.control-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--c-text-2);
-  margin-bottom: 6px;
-}
-
-@media (max-width: 980px) {
-  .tree-page {
-    gap: 16px;
-  }
-
-  .controls-row {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .path-finder {
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  }
-
-  .tree-graph :deep(.tree-view) {
-    max-width: 100%;
-    border-radius: 18px;
-  }
-}
-
-@media (max-width: 760px) {
-  .tree-page {
-    gap: 14px;
-  }
-
-  .tree-hero {
-    padding: 20px 16px 18px;
-  }
-
-  .hero-copy h1 {
-    font-size: clamp(24px, 7vw, 30px);
-  }
-
-  .hero-subtitle {
-    font-size: 14px;
-    line-height: 1.45;
-  }
-
-  .hero-orb {
-    display: none;
-  }
-
-  .panel-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .path-finder {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .tree-graph :deep(.tree-view) {
-    border-radius: 16px;
-  }
-}
-
-@media (max-width: 560px) {
-  .tree-page {
-    gap: 12px;
-  }
-
-  .tree-hero {
-    padding: 16px 12px;
-  }
-
-  .hero-kicker {
-    letter-spacing: 0.11em;
-  }
-
-  .loading-card {
-    width: 100%;
-    justify-content: center;
-    text-align: center;
-  }
-
-  .empty-state {
-    padding: 24px 16px;
+@media (max-width: 640px) {
+  .tree-page__toast-region {
+    bottom: calc(var(--sheet-h) + 16px); /* above the sheet */
   }
 }
 </style>

@@ -12,12 +12,10 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@fontsource/golos-text": "^5.3.1",
     "axios": "^1.7.2",
-    "d3-hierarchy": "^3.1.2",
     "pinia": "^2.1.7",
-    "vis-data": "^7.1.9",
-    "vis-network": "^9.1.9",
-    "vue": "^3.4.27",
+    "vue": "^3.5.0",
     "vue-i18n": "^9.13.1",
     "vue-router": "^4.3.2"
   },

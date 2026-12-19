@@ -11,3 +11,7 @@ frontend/node_modules/
 CLAUDE.md
 DEPLOY.md
 UI_DESIGN_SPEC.md
+
+# local tooling
+.superpowers/
+.DS_Store
