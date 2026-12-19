@@ -137,13 +137,13 @@ frontend/
 
 ## Deployment
 
-Продакшен работает на VPS через Docker Compose: `deploy/docker-compose.server.yml` (проект `familytree`, PostgreSQL 17). Секреты лежат в `deploy/.env` на сервере, `POSTGRES_PASSWORD` и `JWT_SECRET` обязательны.
+Продакшен работает на VPS через Docker Compose: `deploy/docker-compose.server.yml` (проект `familytree`, PostgreSQL 17). Переменные лежат в `deploy/.env` на сервере. Обязательны `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` и `JWT_SECRET`; для `JWT_EXPIRY`, `JWT_REFRESH_EXPIRY` и `HTTP_PORT` есть значения по умолчанию.
 
 ```bash
 docker compose -f deploy/docker-compose.server.yml up -d --build
 ```
 
-Nginx слушает только `127.0.0.1:8088` и подключается к внешней сети `familytree_edge`, через которую трафик приходит от обратного прокси (Caddy).
+Nginx слушает только `127.0.0.1:8088` и подключается к внешней сети `familytree_edge`, через которую трафик приходит от обратного прокси (Caddy). Сеть объявлена как `external`, поэтому до первого запуска она уже должна существовать: её создаёт compose обратного прокси, а на чистом сервере можно создать вручную через `docker network create familytree_edge`.
 
 ## License
 
