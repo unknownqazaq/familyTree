@@ -593,6 +593,7 @@ describe('RelationPage kinship terms', () => {
     seed([F(201, 'Ақбөпе', 110)])
     await mountAt('/relation?a=110&b=201')
     expect(headline().text()).toBe('Байғазы — отец, Ақбөпе — дочь')
+    expect(jeti().exists()).toBe(false)
   })
 
   it('a daughter as the ancestor: no term (the table has only male ancestors), old headline', async () => {
@@ -600,6 +601,27 @@ describe('RelationPage kinship terms', () => {
     await mountAt('/relation?a=202&b=203')
     expect(headline().text()).toBe('Ақбөпе — предок Немере, на 1 колено выше')
     expect(headline().find('strong').exists()).toBe(false)
+  })
+
+  it('through a daughter (жиен): grandfather → daughter → grandson has no term', async () => {
+    seed([F(202, 'Ақбөпе', 110), P(203, 'Немере', 202)])
+    await mountAt('/relation?a=110&b=203')
+    expect(headline().text()).toBe('Байғазы — предок Немере, на 2 колена выше')
+    expect(headline().find('strong').exists()).toBe(false)
+  })
+
+  it('through a daughter (жиен): a sister\'s son and her brother have no term, жеті ата still shown', async () => {
+    seed([F(116, 'Ақбала', 109), P(117, 'Жиен', 116)])
+    await mountAt('/relation?a=110&b=117')
+    expect(headline().text()).toBe('Байғазы и Жиен — родственники через 18.Жанжігіт')
+    expect(summary().text()).toContain('Общий предок — 18.Жанжігіт')
+    expect(jeti().text()).toBe('В пределах жеті ата — близкая родня')
+  })
+
+  it('a daughter at the end of the line is fine: brother and his brother\'s daughter', async () => {
+    seed([F(204, 'Қызы', 111)])
+    await mountAt('/relation?a=110&b=204')
+    expect(headline().text()).toBe('Байғазы — дядя, Қызы — племянница')
   })
 
   it('a wife on either side: no term, the spouse note and «мать ветки» as before', async () => {

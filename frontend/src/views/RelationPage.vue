@@ -356,8 +356,10 @@ const headline = computed(() => {
 /**
  * Kinship term for the pair (брат, дядя, отец…), or null: then the old
  * headline stays. None when either side is a wife (her husband stands in
- * for her, the spouse / «мать ветки» lines say who she is), and none for a
- * female ancestor (the table only has male ancestors: отец, дед, прадед).
+ * for her, the spouse / «мать ветки» lines say who she is), none for a
+ * female ancestor (the table only has male ancestors: отец, дед, прадед),
+ * and none when a line passes through a daughter between the ancestor and
+ * the person (Kazakh «жиен»: the table has no such terms).
  */
 const kinResult = computed(() => {
   const r = relation.value
@@ -367,6 +369,13 @@ const kinResult = computed(() => {
   const pb = personById.value.get(computedIds.b)
   if (!pa || !pb) return null
   if (r.kind === 'ancestor' && genderOf(r.ancestor === 'a' ? pa : pb) === 'f') return null
+  // People strictly between the (common) ancestor and each end person.
+  const between = (side) =>
+    (r.kind === 'ancestor' ? r.rows.slice(1) : r.rows)
+      .map((row) => row[side])
+      .filter(Boolean)
+      .slice(0, -1)
+  if ([...between('a'), ...between('b')].some((p) => !isWife(p) && genderOf(p) === 'f')) return null
   return kinship({
     kind: r.kind,
     distance: r.distance,
@@ -379,6 +388,7 @@ const kinResult = computed(() => {
   })
 })
 /** The term headline's parts: `kin.both` / `kin.pair` with the names as bold slots. */
+// Same phrase as kinshipText() in utils/kinship.js: keep the two in sync.
 const kin = computed(() => {
   const k = kinResult.value
   if (!k) return null

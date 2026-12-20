@@ -80,6 +80,7 @@ export function jetiAta({ kind, downA, downB } = {}) {
 }
 
 /** Final phrase for a `kinship()` result, or null. `t` is vue-i18n's t. */
+// RelationPage's `kin` computed builds the same phrase with bold-name slots: keep the two in sync.
 export function kinshipText(t, result, nameA, nameB) {
   if (!result) return null
   const n = result.n
