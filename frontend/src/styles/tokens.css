@@ -26,6 +26,10 @@
   --accent-hover: #14403d;
   --accent-contrast: #ffffff;
   --fab: #d98a2b;
+  --fab-label-bg: #12201e;
+  --fab-label-text: #ffffff;
+  --fab-item-bg: #2f7d74;
+  --fab-item-text: #ffffff;
 
   --node-branch-bg: #d6e9e3;
   --node-branch-text: #12332f;
@@ -66,6 +70,10 @@
   --accent-hover: #7ccfc5;
   --accent-contrast: #072321;
   --fab: #e59a3c;
+  --fab-label-bg: #263634;
+  --fab-label-text: #eef4f2;
+  --fab-item-bg: #2f7d74;
+  --fab-item-text: #ffffff;
 
   --node-branch-bg: #1f3a37;
   --node-branch-text: #d6ebe6;

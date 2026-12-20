@@ -364,6 +364,7 @@ function onPhoneQueryChange(e) {
 
 // ─── Breadcrumb ──────────────────────────────────────────────────────────────
 const hasCrumbs = computed(() => ui.breadcrumb.length > 0)
+watch(generation, (g) => { ui.generation = g }, { immediate: true })
 watch(
   () => model0.value.pathIds,
   // People only: a wife is not a generation, and a crumb always selects a person.
@@ -463,6 +464,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(resizeFrame)
   clearTimeout(toastTimer)
   ui.setBreadcrumb([])
+  ui.generation = 0
 })
 </script>
 

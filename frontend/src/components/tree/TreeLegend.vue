@@ -30,13 +30,8 @@ const { t } = useI18n()
   z-index: 10;
   display: flex;
   gap: 16px;
-  padding: 8px 12px;
   list-style: none;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-field);
-  box-shadow: var(--shadow-1);
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-2);
   pointer-events: none;
 }

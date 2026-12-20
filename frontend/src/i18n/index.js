@@ -21,6 +21,9 @@ export const messages = {
       register: 'Register',
       logout: 'Logout',
       language: 'Language',
+      langKk: 'ҚАЗ',
+      langRu: 'РУС',
+      langEn: 'ENG',
       breadcrumb: 'Breadcrumb',
     },
     home: {
@@ -387,6 +390,9 @@ export const messages = {
       register: 'Регистрация',
       logout: 'Выход',
       language: 'Язык',
+      langKk: 'ҚАЗ',
+      langRu: 'РУС',
+      langEn: 'ENG',
       breadcrumb: 'Навигационная цепочка',
     },
     home: {
@@ -753,6 +759,9 @@ export const messages = {
       register: 'Тіркелу',
       logout: 'Шығу',
       language: 'Тіл',
+      langKk: 'ҚАЗ',
+      langRu: 'РУС',
+      langEn: 'ENG',
       breadcrumb: 'Навигация тізбегі',
     },
     home: {

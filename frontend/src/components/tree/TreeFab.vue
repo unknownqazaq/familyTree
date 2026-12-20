@@ -38,14 +38,16 @@
       ref="toggleBtn"
       type="button"
       class="tree-fab__toggle"
-      :class="{ 'tree-fab__toggle--open': open }"
       :aria-label="t('tree.fab.open')"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="listId"
       @click="open ? close(false) : show()"
     >
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true">
-        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+      <svg v-if="!open" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true">
+        <line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" />
+      </svg>
+      <svg v-else width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true">
+        <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
       </svg>
     </button>
   </div>
@@ -123,7 +125,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   color: var(--text);
   box-shadow: var(--shadow-2);
   cursor: pointer;
-  transition: transform 0.18s ease, filter 0.15s;
+  transition: filter 0.15s;
 }
 /* The icon stays dark on the orange FAB in both themes (≥ 5:1). */
 :global([data-theme='dark']) .tree-fab__toggle {
@@ -131,9 +133,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
 }
 .tree-fab__toggle:hover {
   filter: brightness(1.06);
-}
-.tree-fab__toggle--open {
-  transform: rotate(45deg);
 }
 
 .tree-fab__actions {
@@ -156,11 +155,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   color: var(--text);
 }
 .tree-fab__label {
-  padding: 6px 12px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-field);
-  box-shadow: var(--shadow-1);
+  padding: 4px 10px;
+  background: var(--fab-label-bg);
+  color: var(--fab-label-text);
+  border-radius: 8px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .tree-fab__icon {
@@ -171,14 +170,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--fab-item-bg);
   box-shadow: var(--shadow-1);
-  color: var(--accent);
+  color: var(--fab-item-text);
 }
-.tree-fab__action:hover .tree-fab__label,
-.tree-fab__action:hover .tree-fab__icon {
-  background: var(--bg-2);
+.tree-fab__action:hover .tree-fab__icon,
+.tree-fab__action:focus-visible .tree-fab__icon {
+  filter: brightness(1.12);
 }
 
 @media (prefers-reduced-motion: reduce) {
