@@ -19,18 +19,10 @@
       </tr>
     </thead>
     <tbody>
-      <tr v-if="relation.kind === 'common'" class="relation-table__row--ancestor">
+      <tr v-if="relation.kind === 'common' && !compact" class="relation-table__row--ancestor">
         <th scope="row" class="relation-table__gen">{{ genLabel(relation.lcaGen) }}</th>
         <td colspan="2" class="relation-table__cell">
-          <router-link
-            v-if="compact"
-            :to="'/person/' + relation.lca.id"
-            class="relation-table__link relation-table__ancestor-text"
-            :title="relation.lca.name"
-          >
-            {{ relation.lca.name }}
-          </router-link>
-          <i18n-t v-else keypath="relation.commonAncestor" tag="strong" scope="global" class="relation-table__ancestor-text">
+          <i18n-t keypath="relation.commonAncestor" tag="strong" scope="global" class="relation-table__ancestor-text">
             <template #name>
               <router-link :to="'/person/' + relation.lca.id" class="relation-table__link" :title="relation.lca.name">
                 {{ relation.lca.name }}
@@ -108,7 +100,7 @@ const props = defineProps({
   showGen: { type: Boolean, default: false },
   aId: { type: Number, required: true },
   bId: { type: Number, required: true },
-  /** Phone layout (board RelationPhone): chips, the ancestor row shows only the name. */
+  /** Phone layout (board RelationPhone): chips; the common ancestor is a pill drawn by the page, not a row. */
   compact: { type: Boolean, default: false },
 })
 
@@ -266,6 +258,9 @@ tbody .relation-table__gen {
   .relation-table__link { display: block; padding: 6px 8px; font-size: 12px; border-radius: 12px; }
   .relation-table__ancestor-text { text-align: center; }
   .relation-table__link--chip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     background: var(--node-branch-bg);
     color: var(--node-branch-text);
     font-weight: 500;

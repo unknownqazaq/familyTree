@@ -50,10 +50,26 @@
         <p v-if="relation.kind === 'same'" class="relation__message">{{ sameMessage }}</p>
         <p v-else-if="relation.kind === 'none'" class="relation__message">{{ t('relation.none') }}</p>
         <template v-else>
-          <h2 class="relation__headline">{{ headline }}</h2>
+          <h2 v-if="!(isPhone && summary)" class="relation__headline">{{ headline }}</h2>
           <p v-for="note in spouseNotes" :key="note" class="relation__spouses">{{ note }}</p>
           <p v-if="viaMother" class="relation__via-mother">{{ viaMother }}</p>
-          <p v-if="summary" class="relation__summary">{{ summary }}</p>
+          <p v-if="isPhone && shortSummary" class="relation__summary">
+            <i18n-t keypath="relation.summaryShort" scope="global" tag="span">
+              <template #lca><strong>{{ relation.lca.name }}</strong></template>
+              <template #gen>{{ shortSummary.gen }}</template>
+              <template #downA>{{ shortSummary.downA }}</template>
+              <template #downB>{{ shortSummary.downB }}</template>
+            </i18n-t>
+          </p>
+          <p v-else-if="summary" class="relation__summary">{{ summary }}</p>
+          <router-link
+            v-if="isPhone && relation.kind === 'common'"
+            :to="'/person/' + relation.lca.id"
+            class="relation__lca-pill"
+            :title="relation.lca.name"
+          >
+            {{ relation.lca.name }}
+          </router-link>
           <div class="relation__table-wrap">
             <RelationTable
               :relation="relation"
@@ -336,17 +352,20 @@ const summary = computed(() => {
     downA: t('plural.generations', r.downA),
     downB: t('plural.generations', r.downB),
   }
-  // Board RelationPhone: a short form, the first count without its unit («на 5 и 6 колен»).
-  if (isPhone.value && showGen.value) {
-    return t('relation.summaryShort', {
-      ...params,
-      gen: t('relation.summaryGen', { n: r.lcaGen }),
-      downA: r.downA,
-    })
-  }
   if (!showGen.value) return t('relation.summaryNoGen', params)
   // Its own key: mid-sentence, English needs «generation 8», not the label «Generation 8».
   return t('relation.summary', { ...params, gen: t('relation.summaryGen', { n: r.lcaGen }) })
+})
+
+/** Phone summary parts (board RelationPhone: «…, 8 колено. Ниже на 5 и 6 колен.»); null when not shown. */
+const shortSummary = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'common' || !showGen.value) return null
+  return {
+    gen: t('relation.summaryGen', { n: r.lcaGen }),
+    downA: String(r.downA),
+    downB: t('plural.generations', r.downB),
+  }
 })
 
 // ─── Share ───────────────────────────────────────────────────────────────────
@@ -506,6 +525,19 @@ onBeforeUnmount(() => {
   line-height: 1.6;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+.relation__lca-pill {
+  align-self: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 8px 18px;
+  border: 2px solid var(--accent);
+  border-radius: 18px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
 }
 .relation__message {
   font-size: 17px;

@@ -547,23 +547,32 @@ describe('RelationPage on phone (RelationPhone)', () => {
     }
   }
 
-  it('short summary, ancestor row is the name only, cells are chips', async () => {
+  it('short summary with bold ancestor, pill above the grid, chips, no headline', async () => {
     await mountAsPhone('/relation?a=1012&b=610')
-    expect(wrapper.find('.relation__summary').text()).toBe('Общий предок — Байғазы, 7 колено. Ниже на 5 и 6 колен.')
-    const lca = wrapper.find('tr.relation-table__row--ancestor')
-    expect(lca.text()).toBe(`${lca.find('th').text()}Байғазы`)
-    expect(lca.text()).not.toContain('общий предок')
+    const summary = wrapper.find('.relation__summary')
+    expect(summary.text()).toBe('Общий предок — Байғазы, 7 колено. Ниже на 5 и 6 колен.')
+    expect(summary.find('strong').text()).toBe('Байғазы')
+    expect(headline().exists()).toBe(false)
+    const pill = wrapper.find('.relation__lca-pill')
+    expect(pill.text()).toBe('Байғазы')
+    expect(pill.attributes('href')).toBe('/person/' + pill.attributes('href').split('/').pop())
+    expect(wrapper.find('tr.relation-table__row--ancestor').exists()).toBe(false)
     const links = wrapper.findAll('tbody tr.relation-table__row a')
     expect(links.length).toBeGreaterThan(0)
     for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
     expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
   })
 
-  it('ancestor as one side renders a single line without a summary mismatch', async () => {
+  it('ancestor as one side: keeps the headline (no summary), single line of chips, no pill', async () => {
     await mountAsPhone('/relation?a=110&b=1012')
+    expect(wrapper.find('.relation__summary').exists()).toBe(false)
+    expect(headline().exists()).toBe(true)
+    expect(wrapper.find('.relation__lca-pill').exists()).toBe(false)
     expect(wrapper.find('table').exists()).toBe(true)
     expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
-    for (const a of wrapper.findAll('tbody tr.relation-table__row a')) expect(a.classes()).toContain('relation-table__link--chip')
+    const links = wrapper.findAll('tbody tr.relation-table__row a')
+    expect(links.length).toBeGreaterThan(0)
+    for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
   })
 
   it('desktop keeps the full summary and plain cells', async () => {
@@ -571,6 +580,8 @@ describe('RelationPage on phone (RelationPhone)', () => {
     expect(wrapper.find('.relation__summary').text()).toContain('ниже него на')
     expect(wrapper.find('tr.relation-table__row--ancestor').text()).toContain('общий предок')
     expect(wrapper.find('.relation-table__link--chip').exists()).toBe(false)
+    expect(wrapper.find('.relation__lca-pill').exists()).toBe(false)
+    expect(headline().exists()).toBe(true)
     expect(wrapper.find('.relation__actions').text()).toContain('Открыть в дереве')
   })
 })
