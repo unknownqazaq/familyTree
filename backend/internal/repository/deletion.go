@@ -148,7 +148,8 @@ func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int
 }
 
 // RefuseDelete keeps the person; the note (may be nil) is for its author. A
-// rejected record keeps the reason of the rejection: that is what they must fix.
+// rejected record keeps the reason of the rejection, if there is one: that is
+// what they must fix.
 func (r *PersonRepository) RefuseDelete(id int, version time.Time, note *string) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
 		if _, err := lockVersion(tx, id, version); err != nil {
@@ -157,8 +158,10 @@ func (r *PersonRepository) RefuseDelete(id int, version time.Time, note *string)
 		if err := settleDeletion(tx, id); err != nil {
 			return err
 		}
-		var rejected bool
-		if err := tx.Get(&rejected, "SELECT status = 'rejected' FROM persons WHERE id = $1", id); err != nil || rejected {
+		var keep bool
+		if err := tx.Get(&keep, `SELECT p.status = 'rejected' AND (n.note IS NOT NULL OR $2)
+			FROM persons p LEFT JOIN person_moderation_notes n ON n.person_id = p.id AND n.action = 'rejected'
+			WHERE p.id = $1`, id, note == nil); err != nil || keep {
 			return err
 		}
 		return saveNote(tx, id, "kept", note)

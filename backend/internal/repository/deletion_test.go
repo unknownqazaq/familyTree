@@ -140,4 +140,13 @@ func TestDeletion_RefuseKeepsTheReasonOfARejection(t *testing.T) {
 	if n, _ := f.r.GetModerationNote(id); n == nil || n.Action != "rejected" || *n.Note != why {
 		t.Fatalf("note = %+v", n)
 	}
+
+	// Rejected without a reason: the new one is the only one there is.
+	f.edit(id, author, func(p *models.Person) { p.Status = "pending" })
+	f.must(f.r.Reject(id, f.get(id).UpdatedAt, nil))
+	f.must(f.r.RequestDelete(id, 7))
+	f.must(f.r.RefuseDelete(id, f.get(id).UpdatedAt, &why))
+	if n, _ := f.r.GetModerationNote(id); n == nil || n.Note == nil || *n.Note != why {
+		t.Fatalf("note = %+v", n)
+	}
 }

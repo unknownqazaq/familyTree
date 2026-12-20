@@ -647,6 +647,8 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: 24px;
   z-index: 40;
+  width: max-content;
+  max-width: calc(100% - 32px);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -658,7 +660,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-2);
   font-size: 14px;
   font-weight: 500;
-  white-space: nowrap;
+  text-align: center;
 }
 @media (max-width: 640px) {
   .tree-page__toast-region {

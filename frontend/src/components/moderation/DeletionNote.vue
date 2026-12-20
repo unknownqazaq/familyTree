@@ -3,10 +3,10 @@
     <p class="mod-note__title">{{ t('moderation.note.deletion') }}</p>
     <p>{{ visibilityBadge(person) ? t('moderation.note.deletionHintHidden') : t('moderation.note.deletionHint') }}</p>
     <p v-if="failed" role="alert">{{ failed === 'gone' ? t('moderation.note.alreadyDeleted') : t('moderation.note.cancelFailed') }}</p>
-    <button v-if="canCancel" type="button" class="btn btn-ghost mod-note__cancel" :disabled="busy" @click="cancel">
+    <button v-if="canCancel && failed !== 'gone'" type="button" class="btn btn-ghost mod-note__cancel" :disabled="busy" @click="cancel">
       {{ t('moderation.note.cancelDeletion') }}
     </button>
-    <p v-else-if="auth.isStaff"><router-link to="/moderation?tab=deletions">{{ t('moderation.note.openQueue') }}</router-link></p>
+    <p v-else-if="!canCancel && auth.isStaff"><router-link to="/moderation?tab=deletions">{{ t('moderation.note.openQueue') }}</router-link></p>
   </div>
 </template>
 
@@ -54,7 +54,7 @@ async function cancel() {
   background: var(--warn-bg); color: var(--warn-text);
   font-size: 14px;
 }
-.mod-note:focus { outline: none; }
+.mod-note:focus { outline: 2px solid currentColor; outline-offset: 2px; }
 .mod-note p { margin: 0; }
 .mod-note__title { font-weight: 700; }
 .mod-note__cancel { align-self: flex-start; margin-top: 8px; }
