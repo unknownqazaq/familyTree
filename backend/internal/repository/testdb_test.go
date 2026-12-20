@@ -13,6 +13,11 @@ import (
 	_ "github.com/lib/pq"
 )
 
+func TestMain(m *testing.M) {
+	moveLock = 20261221 // not the key of the tests of other packages, running at once
+	os.Exit(m.Run())
+}
+
 // openTestDB returns a connection pinned to a fresh schema with all migrations
 // applied. It skips when TEST_DATABASE_URL is unset.
 func openTestDB(t *testing.T) *sqlx.DB {

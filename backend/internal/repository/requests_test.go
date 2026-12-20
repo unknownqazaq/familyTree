@@ -179,8 +179,13 @@ func TestFamilyColumnsAreIndexed(t *testing.T) {
 	f := newModFx(t)
 	for _, table := range []string{"change_requests", "change_items"} {
 		var n int
-		if err := f.db.Get(&n, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema()
-			AND tablename = $1 AND indexdef LIKE '%(family_id)'`, table); err != nil || n != 1 {
+		// The catalogs, not pg_indexes: its pg_get_indexdef() fails on an index
+		// that the tests of another package are dropping meanwhile.
+		if err := f.db.Get(&n, `SELECT COUNT(*) FROM pg_index i
+			JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace s ON s.oid = t.relnamespace
+			JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
+			WHERE s.nspname = current_schema() AND t.relname = $1 AND i.indnkeyatts = 1
+				AND i.indpred IS NULL AND a.attname = 'family_id'`, table); err != nil || n != 1 {
 			t.Errorf("%s: %d indexes on family_id (%v)", table, n, err)
 		}
 	}

@@ -175,8 +175,7 @@ func TestPageWriters_DeadlockIsAChangedPerson(t *testing.T) {
 	root, other := f.live("Root", 0), f.live("Other", 0)
 	moving := f.get(f.live("Moving", root))
 	moving.ParentID = &other
-	// The new father is held, not moveLock: that one is shared by the tests
-	// of all packages, whose saves would join the deadlock.
+	// The new father is held, not moveLock, which the page takes before him.
 	err := f.loseDeadlock(lockRow, lockRow, other, moving.ID, func() error {
 		return f.r.Update(moving, author)
 	})
