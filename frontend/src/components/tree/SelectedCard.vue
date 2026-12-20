@@ -11,8 +11,12 @@
     <p v-if="error" class="selected-card__error" role="alert">{{ error }}</p>
 
     <template v-else-if="person">
-      <div class="selected-card__head">
+      <div class="selected-card__head" :class="{ 'selected-card__head--phone': isPhone }">
         <h2 class="selected-card__name" :title="person.name">{{ person.name }}</h2>
+        <p v-if="isPhone" class="selected-card__sub">
+          <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
+          {{ sub }}
+        </p>
         <div v-if="(canEdit || canDelete || canAdd) && !loading" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
           <button
             ref="moreBtn"
@@ -52,11 +56,6 @@
         {{ meta }}
       </p>
       <p v-if="!isPhone && counts" class="selected-card__counts">{{ counts }}</p>
-      <p v-if="isPhone" class="selected-card__sub">
-        <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
-        {{ sub }}
-      </p>
-
       <div v-if="loadError" class="selected-card__load-error" role="alert">
         <span>{{ loadError }}</span>
         <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
@@ -206,8 +205,8 @@ onBeforeUnmount(() => {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(18, 32, 30, 0.08);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .selected-card__progress {
@@ -315,17 +314,36 @@ onBeforeUnmount(() => {
 }
 
 .selected-card__meta {
-  margin-top: 2px;
-  font-size: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--text-2);
-  min-height: 21px;
 }
 
-.selected-card__counts,
+.selected-card__counts {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
 .selected-card__sub {
-  margin-top: 2px;
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selected-card__head--phone {
+  align-items: baseline;
+}
+.selected-card__head--phone .selected-card__name {
+  flex: 0 1 auto;
+  font-size: 20px;
+}
+.selected-card__head--phone .selected-card__more {
+  margin-left: auto;
+  align-self: flex-start;
 }
 
 .selected-card__badge {
@@ -397,6 +415,7 @@ onBeforeUnmount(() => {
   .selected-card__actions .btn {
     width: auto;
     flex: 1;
+    min-height: 44px;
   }
   .selected-card__actions .selected-card__share {
     flex: 0 0 46px;

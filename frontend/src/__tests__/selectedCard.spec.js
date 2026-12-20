@@ -212,6 +212,7 @@ describe('SelectedCard as in the mockup', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
     const w = ru({ canAdd: false })
     expect(w.find('.selected-card__sub').text()).toBe('Шаңия · 14 детей')
+    expect(w.find('.selected-card__head .selected-card__sub').exists()).toBe(true)
     const row = w.findAll('.selected-card__actions > *')
     expect(row.map((b) => b.text())).toEqual(['Профиль', 'Потомки', '↗'])
     const share = w.find('button[aria-label="Поделиться линией"]')

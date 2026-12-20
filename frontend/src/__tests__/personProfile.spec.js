@@ -188,20 +188,22 @@ describe('PersonProfile #children anchor', () => {
     const scroll = vi.fn(function () {
       targets.push(this)
     })
-    Element.prototype.scrollIntoView = scroll
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll)
     await mountAt('/person/125#children')
     const el = wrapper.find('#children')
     expect(el.exists()).toBe(true)
     expect(el.classes()).toContain('profile__children')
     expect(scroll).toHaveBeenCalled()
     expect(targets[0]).toBe(el.element)
+    spy.mockRestore()
   })
 
   it('does not scroll without the hash', async () => {
     const scroll = vi.fn()
-    Element.prototype.scrollIntoView = scroll
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll)
     await mountAt('/person/125')
     expect(scroll).not.toHaveBeenCalled()
+    spy.mockRestore()
   })
 })
 
