@@ -1045,18 +1045,150 @@ func TestWithdraw_RestoresATurnedLine(t *testing.T) {
 	}
 }
 
-func TestWithdraw_FatherBelowIsAChangedFamily(t *testing.T) {
+// The former father is below by now: they come back without a father.
+func TestWithdraw_FatherBelowIsNobody(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	father := f.add(uAuthor, "Father", head, "private", "published")
+	kid := f.add(uAuthor, "Kid", father, "public", "rejected")
+	req := *f.save(father, uAuthor, opMove(kid, toID(head))).RequestID
+	f.save(head, uAuthor, opMove(father, toID(kid)))
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	if k := f.person(kid); k.ParentID != nil || k.Status != "rejected" || f.parentOf(father) != kid || f.status(req) != "withdrawn" {
+		t.Errorf("%+v, father under %d, request %s", k, f.parentOf(father), f.status(req))
+	}
+}
+
+// Each could go back alone, but not both: the loop is cut in one place only.
+func TestWithdraw_LoopOfSeveral(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	f1 := f.add(uAuthor, "Father 1", head, "private", "published")
+	f2 := f.add(uAuthor, "Father 2", head, "private", "published")
+	k1 := f.add(uAuthor, "Kid 1", f1, "public", "rejected")
+	k2 := f.add(uAuthor, "Kid 2", f2, "public", "rejected")
+	req := *f.save(head, uAuthor, opMove(k2, toID(head)), opMove(k1, toID(head))).RequestID
+	f.save(head, uAuthor, opMove(f1, toID(k2)), opMove(f2, toID(k1)))
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	got := []int{f.parentOf(k1), f.parentOf(f1), f.parentOf(k2), f.parentOf(f2)}
+	if want := []int{0, k2, f2, k1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fathers %v, want %v", got, want)
+	}
+}
+
+func TestWithdraw_KeepsLaterCorrections(t *testing.T) {
 	f := newFamFx(t)
 	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
-	kid := f.add(uAuthor, "Kid", head, "public", "rejected")
-	req := *f.save(head, uAuthor, opMove(kid, toID(uncle))).RequestID
-	f.db.MustExec("UPDATE persons SET parent_id = $2 WHERE id = $1", head, kid)
-	was := f.table("persons")
-	if err := f.svc.WithdrawRequest(req, uAuthor); !errors.Is(err, ErrFamilyChanged) {
-		t.Fatalf("err = %v", err)
+	correct := func(id int, change func(*models.Person)) {
+		t.Helper()
+		p := f.person(id)
+		change(&p)
+		f.must(f.repo.Update(&p, repository.Editor{UserID: uStaff, Staff: true}))
 	}
-	if f.table("persons") != was || f.status(req) != "open" {
-		t.Error("something changed")
+	kid := func(name string) int { return f.add(uAuthor, name, head, "public", "rejected") }
+	moved, named, sexed, again := kid("Kdi"), kid("Named"), kid("Sexed"), kid("Agian")
+	both := func(id int) models.FamilyChange {
+		op := opRename(id)
+		op.Gender = strp("f")
+		return op
+	}
+	req := *f.save(head, uAuthor, opMove(moved, toID(uncle)), both(named), both(sexed), opMove(again, toID(uncle))).RequestID
+	correct(moved, func(p *models.Person) { p.Name, p.Gender = "Kid", "f" })
+	correct(named, func(p *models.Person) { p.Name = "Corrected" })
+	correct(sexed, func(p *models.Person) { p.Gender = "m" })
+	// The author goes on with the corrected record.
+	correct(again, func(p *models.Person) { p.Name = "Again" })
+	f.save(uncle, uAuthor, opMove(again, toID(head)))
+	correct(again, func(p *models.Person) { p.Gender = "f" })
+	f.save(head, uAuthor, opNamed(opMove(again, toID(uncle)), "Third"))
+
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	for id, want := range map[int][2]string{moved: {"Kid", "f"}, named: {"Corrected", "m"}, sexed: {"Sexed", "m"}, again: {"Again", "f"}} {
+		if p := f.person(id); p.Name != want[0] || p.Gender != want[1] || f.parentOf(id) != head || p.Status != "rejected" {
+			t.Errorf("%+v, want %v under %d", p, want, head)
+		}
+	}
+}
+
+func TestWithdraw_HusbandStaysAMan(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	kid := func(name string) int {
+		id := f.add(uAuthor, name, head, "public", "rejected")
+		f.db.MustExec("UPDATE persons SET gender = 'f' WHERE id = $1", id)
+		return id
+	}
+	husband, other := kid("Husband"), kid("Other")
+	man := func(id int) models.FamilyChange {
+		op := opRename(id)
+		op.Gender = strp("m")
+		return op
+	}
+	req := *f.save(head, uAuthor, man(husband), man(other)).RequestID
+	private := opAddWife("w", toID(husband))
+	private.Private = true
+	wife := f.save(husband, uAuthor, private).Created["w"]
+	// This one goes with the request, and nothing stands in the way.
+	if res := f.save(other, uAuthor, opAddWife("w", toID(other))); *res.RequestID != req {
+		t.Fatalf("request %d, want %d", *res.RequestID, req)
+	}
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	if p := f.person(husband); p.Gender != "m" || p.Name != "Husband" || p.Status != "rejected" || f.parentOf(wife) != husband {
+		t.Errorf("husband %+v, wife under %d", p, f.parentOf(wife))
+	}
+	if p := f.person(other); p.Gender != "f" || p.Name != "Other" {
+		t.Errorf("other: %+v", p)
+	}
+}
+
+// A moderator with the queue open from before decides at the same moment: the
+// people of a request are not theirs to decide one by one, nor is the version
+// they saw there after the withdrawal.
+func TestWithdraw_WhileDeciding(t *testing.T) {
+	f := newFamFx(t)
+	decisions := map[string]func(int, time.Time) error{
+		"publish": f.repo.Publish,
+		"reject":  func(id int, version time.Time) error { return f.repo.Reject(id, version, strp("No")) },
+	}
+	for round := 0; round < 10; round++ {
+		for name, decide := range decisions {
+			head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+			queued := f.add(uAuthor, "Queued", uncle, "public", "pending")
+			res := f.save(head, uAuthor, opAdd("n", toID(head)), opMove(queued, toKey("n")))
+			req, added := *res.RequestID, res.Created["n"]
+			versions := map[int]time.Time{added: f.person(added).UpdatedAt, queued: f.person(queued).UpdatedAt}
+
+			start := make(chan struct{})
+			decided := make(chan error, len(versions))
+			for id, version := range versions {
+				go func(id int, version time.Time) {
+					<-start
+					decided <- decide(id, version)
+				}(id, version)
+			}
+			withdrawn := make(chan error, 1)
+			go func() {
+				<-start
+				withdrawn <- f.svc.WithdrawRequest(req, uAuthor)
+			}()
+			close(start)
+			if err := <-withdrawn; err != nil {
+				t.Fatalf("%s, round %d: withdraw: %v", name, round, err)
+			}
+			for range versions {
+				if err := <-decided; !errors.Is(err, repository.ErrPersonChanged) {
+					t.Fatalf("%s, round %d: %v", name, round, err)
+				}
+			}
+			if n := f.count("SELECT COUNT(*) FROM persons WHERE id = $1", added); n != 0 || f.status(req) != "withdrawn" {
+				t.Fatalf("%s, round %d: %d new people left, request %s", name, round, n, f.status(req))
+			}
+			if p := f.person(queued); p.Status != "pending" || f.parentOf(queued) != uncle {
+				t.Fatalf("%s, round %d: %+v", name, round, p)
+			}
+			// What went back to the queue can be decided as it is now.
+			f.must(decide(queued, f.person(queued).UpdatedAt))
+		}
 	}
 }
 

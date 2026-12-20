@@ -435,22 +435,26 @@ func (s *familySaver) change(old *models.Person, step models.PlanStep) error {
 	if err != nil {
 		return err
 	}
-	if known, err := s.updateAdded(p.ID, after); known || err != nil || !readd {
+	if known, err := s.updateAdded(old, after); known || err != nil || !readd {
 		return err
 	}
 	return s.insertItem("readd", p.ID, before, after)
 }
 
 // updateAdded keeps the author's open 'add' or 'readd' of the person in step
-// with the record. What it was before the first of them stays. known: there is one.
-func (s *familySaver) updateAdded(person int, after *models.ItemState) (known bool, err error) {
+// with the record. What it was before the first of them stays, but for a name or
+// a gender that was corrected outside the request: a withdrawal must not undo
+// that. known: there is one.
+func (s *familySaver) updateAdded(old *models.Person, after *models.ItemState) (known bool, err error) {
 	var item struct {
-		ID        int `db:"id"`
-		RequestID int `db:"request_id"`
+		ID        int    `db:"id"`
+		RequestID int    `db:"request_id"`
+		Before    []byte `db:"before"`
+		After     []byte `db:"after"`
 	}
-	err = s.tx.Get(&item, `SELECT i.id, i.request_id FROM change_items i JOIN change_requests q ON q.id = i.request_id
+	err = s.tx.Get(&item, `SELECT i.id, i.request_id, i.before, i.after FROM change_items i JOIN change_requests q ON q.id = i.request_id
 		WHERE i.person_id = $1 AND i.action IN ('add','readd') AND q.status = 'open' AND q.author_id = $2
-		ORDER BY i.id LIMIT 1`, person, s.by.UserID)
+		ORDER BY i.id LIMIT 1`, old.ID, s.by.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -458,11 +462,29 @@ func (s *familySaver) updateAdded(person int, after *models.ItemState) (known bo
 		return false, err
 	}
 	s.join(item.RequestID)
-	raw, err := jsonArg(after)
+	var was *models.ItemState // nil for an 'add'
+	if item.Before != nil {
+		var asked models.ItemState
+		if err := errors.Join(json.Unmarshal(item.Before, &was), json.Unmarshal(item.After, &asked)); err != nil {
+			return false, err
+		}
+		if old.Name != asked.Name {
+			was.Name = old.Name
+		}
+		if old.Gender != asked.Gender {
+			was.Gender = old.Gender
+		}
+	}
+	before, err := jsonArg(was)
 	if err != nil {
 		return false, err
 	}
-	res, err := s.tx.Exec("UPDATE change_items SET after = $2::jsonb WHERE id = $1 AND after IS DISTINCT FROM $2::jsonb", item.ID, raw)
+	now, err := jsonArg(after)
+	if err != nil {
+		return false, err
+	}
+	res, err := s.tx.Exec(`UPDATE change_items SET before = $2::jsonb, after = $3::jsonb
+		WHERE id = $1 AND (before, after) IS DISTINCT FROM ($2::jsonb, $3::jsonb)`, item.ID, before, now)
 	return true, s.touchIfAny(res, err, item.RequestID)
 }
 

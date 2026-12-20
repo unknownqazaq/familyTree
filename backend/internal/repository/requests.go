@@ -201,8 +201,9 @@ type brought struct {
 }
 
 type readdedPerson struct {
-	id  int
-	was models.ItemState
+	id    int
+	was   models.ItemState // before the request
+	asked models.ItemState // as the request has left them
 }
 
 // broughtPeople leaves out the published: they are not the author's to delete
@@ -213,8 +214,9 @@ func broughtPeople(tx *sqlx.Tx, request int) (brought, error) {
 		PersonID int    `db:"person_id"`
 		Action   string `db:"action"`
 		Before   []byte `db:"before"`
+		After    []byte `db:"after"`
 	}
-	if err := tx.Select(&rows, `SELECT i.person_id, i.action, i.before
+	if err := tx.Select(&rows, `SELECT i.person_id, i.action, i.before, i.after
 		FROM change_items i JOIN persons p ON p.id = i.person_id
 		WHERE i.request_id = $1 AND i.action IN ('add','readd') AND p.status <> 'published'
 		ORDER BY i.id`, request); err != nil {
@@ -226,7 +228,7 @@ func broughtPeople(tx *sqlx.Tx, request int) (brought, error) {
 			continue
 		}
 		p := readdedPerson{id: row.PersonID}
-		if err := json.Unmarshal(row.Before, &p.was); err != nil {
+		if err := errors.Join(json.Unmarshal(row.Before, &p.was), json.Unmarshal(row.After, &p.asked)); err != nil {
 			return b, err
 		}
 		b.readded = append(b.readded, p)
@@ -269,14 +271,14 @@ func parentsFirst(tx *sqlx.Tx, ids []int) ([]int, error) {
 }
 
 // restore returns the people submitted again to what they were before that. A
-// father who is gone, or goes with the request, is nobody.
+// father who is gone, or goes with the request, is nobody. A name or a gender
+// that someone has corrected since stays.
 func (b brought) restore(tx *sqlx.Tx) error {
-	ids := make([]int, len(b.readded))
-	for i, p := range b.readded {
-		ids[i] = p.id
-		if _, err := tx.Exec(`UPDATE persons SET name = $2, gender = $3, status = $4, sort_order = $5, updated_at = NOW(),
+	for _, p := range b.readded {
+		if _, err := tx.Exec(`UPDATE persons SET name = CASE WHEN name = $2 THEN $3 ELSE name END,
+				status = $4, sort_order = $5, updated_at = NOW(),
 				parent_id = (SELECT f.id FROM persons f WHERE f.id = $6 AND f.id <> ALL(COALESCE($7::int[], '{}')))
-			WHERE id = $1`, p.id, p.was.Name, p.was.Gender, p.was.Status, p.was.SortOrder, p.was.ParentID, pq.Array(b.added)); err != nil {
+			WHERE id = $1`, p.id, p.asked.Name, p.was.Name, p.was.Status, p.was.SortOrder, p.was.ParentID, pq.Array(b.added)); err != nil {
 			return err
 		}
 		if p.was.Note != nil {
@@ -285,19 +287,43 @@ func (b brought) restore(tx *sqlx.Tx) error {
 			}
 		}
 	}
-	// Only when all are back: one may have stood under another.
-	var loop bool
-	if err := tx.Get(&loop, `WITH RECURSIVE up AS (
-			SELECT id, parent_id FROM persons WHERE id = ANY($1)
-			UNION
-			SELECT up.id, p.parent_id FROM up JOIN persons p ON p.id = up.parent_id
-		) SELECT EXISTS (SELECT 1 FROM up WHERE parent_id = id)`, pq.Array(ids)); err != nil {
+	// Only when all are back: one may have stood under another, or have had a
+	// wife who returns.
+	if err := b.cutLoops(tx); err != nil {
 		return err
 	}
-	if loop {
-		return ErrFamilyChanged
+	for _, p := range b.readded {
+		// A husband stays a man, unless his wives go with the request.
+		if _, err := tx.Exec(`UPDATE persons p SET gender = $3 WHERE p.id = $1 AND p.gender = $2
+			AND NOT ($3 = 'f' AND EXISTS (SELECT 1 FROM persons w
+				WHERE w.parent_id = p.id AND w.kind = 'wife' AND w.id <> ALL(COALESCE($4::int[], '{}'))))`,
+			p.id, p.asked.Gender, p.was.Gender, pq.Array(b.added)); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// cutLoops leaves without a father those whose former father stands below them
+// by now. A loop of several is cut once, at the oldest record.
+func (b brought) cutLoops(tx *sqlx.Tx) error {
+	ids := make([]int, len(b.readded))
+	for i, p := range b.readded {
+		ids[i] = p.id
+	}
+	for {
+		var id *int
+		if err := tx.Get(&id, `WITH RECURSIVE up AS (
+				SELECT id, parent_id FROM persons WHERE id = ANY($1)
+				UNION
+				SELECT up.id, p.parent_id FROM up JOIN persons p ON p.id = up.parent_id
+			) SELECT MIN(id) FROM up WHERE parent_id = id`, pq.Array(ids)); err != nil || id == nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE persons SET parent_id = NULL WHERE id = $1", *id); err != nil {
+			return err
+		}
+	}
 }
 
 // deleteAdded deletes the created people, the lowest first. Others under them
