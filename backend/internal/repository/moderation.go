@@ -215,9 +215,20 @@ func (r *PersonRepository) Reject(id int, version time.Time, note *string) error
 // decide never touches access: a record made private meanwhile is not pending
 // for anyone and must not become public by a click in the queue.
 func decide(tx *sqlx.Tx, status string, id int, version time.Time) error {
-	res, err := tx.Exec(`UPDATE persons p SET status = $2, updated_at = NOW()
-		WHERE id = $1 AND status = 'pending' AND access = 'public' AND updated_at = $3
-		AND `+notLockedSQL, id, status, version)
+	// The row is locked in a statement of its own, and the request lock is read
+	// by the next one: in a single UPDATE that waited for the row, the check
+	// would still see the snapshot from before a request was submitted.
+	if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR NO KEY UPDATE", id); err != nil {
+		return err
+	}
+	if err := lockedBy(tx, id); err != nil {
+		if errors.Is(err, ErrInRequest) {
+			return ErrPersonChanged
+		}
+		return err
+	}
+	res, err := tx.Exec(`UPDATE persons SET status = $2, updated_at = NOW()
+		WHERE id = $1 AND status = 'pending' AND access = 'public' AND updated_at = $3`, id, status, version)
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"family-tree/internal/models"
 )
@@ -118,5 +119,48 @@ func TestInRequest_ClosedRequestAndPublishedAreFree(t *testing.T) {
 	}
 	if err := f.r.Delete(live); err != nil {
 		t.Errorf("delete published: %v", err)
+	}
+}
+
+// A request submitted while a moderator's click waits for the row must still
+// stop the click, though the row itself did not change.
+func TestInRequest_PublishWaitingForASubmissionIsStopped(t *testing.T) {
+	f := newModFx(t)
+	head := f.live("Head", 0)
+	kid := f.add("Kid", head, "person", "public", "pending")
+	version := f.get(kid).UpdatedAt
+
+	a, err := f.db.Beginx()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Rollback() //nolint:errcheck // no-op after commit
+	if _, err := a.Exec("SELECT 1 FROM persons WHERE id = $1 FOR NO KEY UPDATE", kid); err != nil {
+		t.Fatal(err)
+	}
+	var req int
+	if err := a.Get(&req, `INSERT INTO change_requests (family_id, family_name, author_id) VALUES ($1, 'Family', 7) RETURNING id`, head); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Exec(`INSERT INTO change_items (request_id, family_id, family_name, action, person_id)
+		VALUES ($1, $2, 'Family', 'readd', $3)`, req, head, kid); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- f.r.Publish(kid, version) }()
+	select {
+	case err := <-done:
+		t.Fatalf("Publish did not wait for the row lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := a.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrPersonChanged) {
+		t.Fatalf("Publish = %v, want ErrPersonChanged", err)
+	}
+	if got := f.get(kid); got.Status != "pending" {
+		t.Fatalf("status = %s, want pending", got.Status)
 	}
 }
