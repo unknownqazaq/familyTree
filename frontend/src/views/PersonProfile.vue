@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
   font-size: 15px;
   color: var(--text-2);
 }
-.profile__note { margin-bottom: 0; }
+.profile__main .profile__note { margin-bottom: 0; }
 .profile__badge { align-self: center; }
 .profile__badge--pending { color: var(--warn); }
 .profile__badge--rejected { color: var(--danger); }
@@ -977,7 +977,7 @@ onBeforeUnmount(() => {
   }
   /* the right column's cards join the page column; the name card goes first */
   .profile__main { display: contents; }
-  .profile__head { order: -1; }
+  .profile__head, .profile__note { order: -1; }
   .profile__line { align-self: stretch; }
 }
 
