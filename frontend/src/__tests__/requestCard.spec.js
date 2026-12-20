@@ -264,6 +264,16 @@ describe('RequestCard', () => {
     expect(button('Принять').text()).toBe('Принять 1 из 5')
   })
 
+  it('what waits for a blocked change still says how it has changed since', async () => {
+    await show(card([
+      add(1, 'Әке', { blocked: 'gone' }),
+      add(2, 'Ерболат', { blocked: 'needs', needs: [1], warnings: ['changed'], now: state('Ербол') }),
+      add(3, 'Жоқ', { blocked: 'gone', warnings: ['changed'], now: state('Жоғал') }),
+    ]))
+    expect(described(row('Ерболат'))).toContain('при отправке было «Ерболат», сейчас «Ербол»')
+    expect(described(row('Жоқ'))).not.toContain('при отправке')
+  })
+
   it('says the other warnings, without calling everyone below children', async () => {
     const wife = { kind: 'wife', gender: 'f' }
     await show(card([...four(), add(5, 'Айша', { warnings: ['namesake'] }, wife), add(6, 'Дос', { warnings: ['hidden_father'] })]))

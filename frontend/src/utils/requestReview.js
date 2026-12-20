@@ -142,8 +142,9 @@ export function reviewLines(t, request) {
       ...line,
       id,
       blocked: item.blocked ? blockedText(t, item, namesOf(stuck, line)) : '',
-      // «Changed since» explains a tick taken away; what cannot be ticked says why itself.
-      warnings: item.warnings.filter((w) => !(item.blocked && w === 'changed')).map((w) => warningText(t, w, item)).filter(Boolean),
+      // «Changed since» explains a tick taken away; what cannot be ticked says why itself,
+      // but for one blocked by another change: that does not say how this one has changed.
+      warnings: item.warnings.filter((w) => !(item.blocked && item.blocked !== 'needs' && w === 'changed')).map((w) => warningText(t, w, item)).filter(Boolean),
       together: item.blocked ? '' : namesOf(item.needs, line),
       texts: Object.entries(TEXTS).filter(([field]) => item.texts[field]).map(([field, label]) => ({ label: t(label), text: item.texts[field] })),
       links: linksOf(t, item, line),
