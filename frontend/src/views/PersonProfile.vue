@@ -38,9 +38,10 @@
 
         <div class="profile__main">
           <ModerationNote class="profile__note" :person="person" />
+          <DeletionNote class="profile__note" :person="person" @cancelled="onDeletionCancelled" />
           <header class="card profile__head">
             <div class="profile__title-row">
-              <h1 class="profile__name">{{ person.name }}</h1>
+              <h1 ref="nameEl" class="profile__name" tabindex="-1">{{ person.name }}</h1>
               <span v-if="isMother" class="badge profile__mother">{{ t('tree.branchMother') }}</span>
               <span v-else-if="generation && !isPhone" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
               <span v-if="badge" class="badge profile__badge" :class="`profile__badge--${badge}`">
@@ -243,6 +244,7 @@ import { buildLineage, collapseLineage, displayName, generationNumbers, isWife }
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { genderOf } from '../utils/kinship'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
+import DeletionNote from '../components/moderation/DeletionNote.vue'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'
@@ -486,6 +488,13 @@ const sibsOpen = ref(false)
 const sibsListId = `profile-sibs-${useId()}`
 const sibsCollapsible = computed(() => isPhone.value && sibs.state === 'ready')
 const canEdit = computed(() => canEditPerson(person.value, authStore.user))
+
+const nameEl = ref(null)
+/** The pressed button goes away with the notice: the focus moves to the name. */
+function onDeletionCancelled() {
+  person.value.deletion_requested = false
+  nameEl.value?.focus()
+}
 const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
 
 // ─── «Порядок детей» ─────────────────────────────────────────────────────────

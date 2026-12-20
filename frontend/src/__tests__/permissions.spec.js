@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAddChild, canDeletePerson, canEditPerson, visibilityBadge } from '../utils/permissions.js'
+import { canAddChild, canDeletePerson, deleteNeedsReview, canEditPerson, visibilityBadge } from '../utils/permissions.js'
 
 describe('visibilityBadge', () => {
   it('is null for public published', () => {
@@ -42,6 +42,14 @@ describe('canEditPerson / canDeletePerson', () => {
     expect(canDeletePerson(person, staff)).toBe(false)
     expect(canDeletePerson(person, other)).toBe(false)
     expect(canDeletePerson(person, null)).toBe(false)
+  })
+  it('deleting a public record needs a moderator, unless one is asking', () => {
+    const live = { ...person, access: 'public', status: 'published' }
+    expect(deleteNeedsReview(live, owner)).toBe(true)
+    expect(deleteNeedsReview(live, admin)).toBe(false)
+    expect(deleteNeedsReview({ ...live, status: 'pending' }, owner)).toBe(false)
+    expect(deleteNeedsReview({ ...live, access: 'private' }, owner)).toBe(false)
+    expect(deleteNeedsReview({ ...live, access: 'private', delete_needs_review: true }, owner)).toBe(true)
   })
   it('delete: nobody, not even admin, when the record has no creator (backend refuses)', () => {
     expect(canDeletePerson({ id: 5, created_by: null }, admin)).toBe(false)

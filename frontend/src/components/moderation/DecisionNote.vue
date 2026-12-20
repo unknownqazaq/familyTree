@@ -3,7 +3,7 @@
     <label :for="id" class="decision__label">{{ t('moderation.reason') }}</label>
     <textarea :id="id" ref="field" v-model="note" rows="2" maxlength="500" :placeholder="t('moderation.reasonHint')" />
     <div class="decision__actions">
-      <button type="submit" class="btn btn-danger" :disabled="busy">{{ confirmLabel }}</button>
+      <button type="submit" :class="['btn', danger ? 'btn-danger' : 'btn-primary']" :disabled="busy">{{ confirmLabel }}</button>
       <button type="button" class="btn btn-ghost" :disabled="busy" @click="emit('cancel')">{{ t('common.cancel') }}</button>
     </div>
   </form>
@@ -16,6 +16,7 @@ import { useI18n } from 'vue-i18n'
 
 defineProps({
   confirmLabel: { type: String, required: true },
+  danger: { type: Boolean, default: true },
   busy: { type: Boolean, default: false },
 })
 const emit = defineEmits(['confirm', 'cancel'])

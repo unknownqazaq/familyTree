@@ -128,21 +128,42 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 		return
 	}
 
-	if err := h.personService.Delete(id, middleware.GetUserID(c), middleware.GetRole(c)); err != nil {
-		status := http.StatusInternalServerError
-		switch err.Error() {
-		case services.ErrHasWives.Error():
-			status = http.StatusConflict
-		case "person not found":
-			status = http.StatusNotFound
-		case "not authorized to delete this person":
-			status = http.StatusForbidden
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+	requested, err := h.personService.Delete(id, middleware.GetUserID(c), middleware.GetRole(c))
+	if err != nil {
+		answerDeleteError(c, err)
 		return
 	}
-
+	if requested {
+		c.JSON(http.StatusAccepted, gin.H{"message": "deletion requested"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "person deleted"})
+}
+
+func answerDeleteError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	switch err.Error() {
+	case services.ErrHasWives.Error():
+		status = http.StatusConflict
+	case "person not found":
+		status = http.StatusNotFound
+	case "not authorized to delete this person":
+		status = http.StatusForbidden
+	}
+	c.JSON(status, gin.H{"error": err.Error()})
+}
+
+func (h *PersonHandler) CancelDelete(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	if err := h.personService.CancelDelete(id, middleware.GetUserID(c)); err != nil {
+		answerDeleteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "request withdrawn"})
 }
 
 // searchLimit is how many results a search returns; the body stays a bare

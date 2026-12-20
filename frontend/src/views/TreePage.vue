@@ -65,8 +65,8 @@
     <ConfirmDialog
       :open="confirmOpen"
       :title="t('tree.deleteConfirmTitle')"
-      :message="t('tree.deleteConfirmText', { name: deleteTarget?.name ?? '' })"
-      :confirm-label="t('tree.actions.delete')"
+      :message="t(deleteReviewed ? 'tree.deleteReviewText' : 'tree.deleteConfirmText', { name: deleteTarget?.name ?? '' })"
+      :confirm-label="deleteReviewed ? t('tree.deleteRequest') : t('tree.actions.delete')"
       danger
       :busy="deleting"
       @confirm="confirmDelete"
@@ -92,7 +92,7 @@ import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils
 import { buildPathIds, computeVisibleNodes, effectiveSelectedId, sideBranchDepth } from '../utils/treeAccordion'
 import { isWife } from '../utils/lineage'
 import { LAYOUT, chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
-import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
+import { canAddChild, canDeletePerson, canEditPerson, deleteNeedsReview } from '../utils/permissions'
 import { afterDeleteRoute, parseId, SHEET_H } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
 import { createPillMeasure } from '../utils/pillMeasure'
@@ -107,6 +107,8 @@ const MIN_SCALE = 0.75
 /** Below this viewport width the tree uses LAYOUT.phoneMinPillW for its columns. */
 const NARROW_VIEWPORT = 600
 const TOAST_MS = 2000
+/** Two sentences to read. */
+const LONG_TOAST_MS = 7000
 const TREE_ROUTES = new Set(['tree', 'tree-person'])
 
 const treeStore = useTreeStore()
@@ -477,6 +479,7 @@ const confirmOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
 const deleteTarget = ref(null)
+const deleteReviewed = computed(() => deleteNeedsReview(deleteTarget.value, authStore.user))
 
 function askDelete() {
   if (!person.value) return
@@ -490,14 +493,22 @@ async function confirmDelete() {
   if (!target || deleting.value) return
   deleting.value = true
   deleteError.value = ''
+  let requested
   try {
-    await treeStore.deletePerson(target.id)
+    requested = await treeStore.deletePerson(target.id)
   } catch (e) {
     const status = e?.response?.status
     deleteError.value = status === 403 ? t('treeMap.forbidden')
       : status === 409 && e?.response?.data?.error === 'person has wives' ? t('errors.hasWives')
       : t('tree.deleteFailed')
     deleting.value = false
+    return
+  }
+  if (requested) {
+    if (!alive) return
+    deleting.value = false
+    confirmOpen.value = false
+    showToast(t('tree.deleteRequested'), LONG_TOAST_MS)
     return
   }
   treeStore.removePersonFromStore(target.id)
@@ -514,12 +525,12 @@ async function confirmDelete() {
 const toast = ref('')
 let toastTimer = null
 
-function showToast(text) {
+function showToast(text, ms = TOAST_MS) {
   clearTimeout(toastTimer)
   toast.value = text
   toastTimer = setTimeout(() => {
     toast.value = ''
-  }, TOAST_MS)
+  }, ms)
 }
 
 async function onShare() {
@@ -636,6 +647,8 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: 24px;
   z-index: 40;
+  width: max-content;
+  max-width: calc(100% - 32px);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -647,7 +660,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-2);
   font-size: 14px;
   font-weight: 500;
-  white-space: nowrap;
+  text-align: center;
 }
 @media (max-width: 640px) {
   .tree-page__toast-region {

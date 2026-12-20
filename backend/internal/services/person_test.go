@@ -26,6 +26,9 @@ type mockPersonRepo struct {
 	conflicts       int // the first n updates lose a race
 	onConflict      func()
 	notes           map[int]*models.ModerationNote
+	deleteRequests  map[int]int
+	onceShown       map[int]bool
+	beforeDelete    func()
 	snapshots       map[int]*models.PersonSnapshot
 	edits           []models.EditItem
 	reverted        *models.Person
@@ -53,7 +56,8 @@ func newMockRepo() *mockPersonRepo {
 			1: {ID: 1, Name: "Alice", Access: "public", Status: "published", CreatedBy: &uid},
 			2: {ID: 2, Name: "Bob", Access: "private", Status: "published", CreatedBy: &uid},
 		},
-		editors: make(map[[2]int]bool),
+		editors:        make(map[[2]int]bool),
+		deleteRequests: make(map[int]int),
 	}
 }
 
@@ -107,6 +111,34 @@ func (m *mockPersonRepo) Delete(id int) error {
 	delete(m.persons, id)
 	return nil
 }
+func (m *mockPersonRepo) WasShown(id int) (bool, error) {
+	p := m.persons[id]
+	return m.onceShown[id] || p.Access == AccessPublic && p.Status == StatusPublished, nil
+}
+func (m *mockPersonRepo) DeleteUnpublished(id int) error {
+	if m.beforeDelete != nil {
+		m.beforeDelete()
+	}
+	if p := m.persons[id]; p.Access == AccessPublic && p.Status == StatusPublished {
+		return repository.ErrPersonChanged
+	}
+	return m.Delete(id)
+}
+func (m *mockPersonRepo) RequestDelete(id, userID int) error {
+	m.deleteRequests[id] = userID
+	return nil
+}
+func (m *mockPersonRepo) CancelDelete(id int) error {
+	delete(m.deleteRequests, id)
+	return nil
+}
+func (m *mockPersonRepo) HasDeleteRequest(id int) (bool, error) {
+	_, has := m.deleteRequests[id]
+	return has, nil
+}
+func (m *mockPersonRepo) GetDeletions(int) ([]models.DeletionItem, error)      { return nil, nil }
+func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time, _ int) error              { return m.Delete(id) }
+func (m *mockPersonRepo) RefuseDelete(id int, _ time.Time, note *string) error { return nil }
 
 func (m *mockPersonRepo) CanAccess(personID, userID int) (bool, error) {
 	p, ok := m.persons[personID]
@@ -456,7 +488,7 @@ func TestUpdate_PartialFields(t *testing.T) {
 
 func TestDelete_OwnerCanDelete(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	err := svc.Delete(1, 1, "user")
+	_, err := svc.Delete(1, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -464,7 +496,7 @@ func TestDelete_OwnerCanDelete(t *testing.T) {
 
 func TestDelete_NonOwnerDenied(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	err := svc.Delete(1, 999, "user")
+	_, err := svc.Delete(1, 999, "user")
 	if err == nil || err.Error() != "not authorized to delete this person" {
 		t.Fatalf("expected auth error, got %v", err)
 	}
@@ -472,7 +504,7 @@ func TestDelete_NonOwnerDenied(t *testing.T) {
 
 func TestDelete_AdminCanDelete(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	err := svc.Delete(1, 999, "admin")
+	_, err := svc.Delete(1, 999, "admin")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -480,9 +512,67 @@ func TestDelete_AdminCanDelete(t *testing.T) {
 
 func TestDelete_NotFound(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	err := svc.Delete(999, 1, "user")
+	_, err := svc.Delete(999, 1, "user")
 	if err == nil || err.Error() != "person not found" {
 		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestDelete_LiveRecordGoesToAModerator(t *testing.T) {
+	for _, c := range []struct {
+		role, access, status string
+		requested            bool
+	}{
+		{"user", "public", "published", true},
+		{"user", "public", "pending", false},
+		{"user", "public", "rejected", false},
+		{"user", "private", "published", false},
+		{"staff", "public", "published", false},
+		{"admin", "public", "published", false},
+	} {
+		repo := newMockRepo()
+		repo.persons[1].Access, repo.persons[1].Status = c.access, c.status
+		requested, err := NewPersonService(repo).Delete(1, 1, c.role)
+		_, stays := repo.persons[1]
+		if err != nil || requested != c.requested || stays != c.requested || (repo.deleteRequests[1] == 1) != c.requested {
+			t.Errorf("%+v: requested=%v stays=%v err=%v", c, requested, stays, err)
+		}
+	}
+}
+
+func TestDelete_HidingFirstDoesNotHelp(t *testing.T) {
+	repo := newMockRepo() // 2 is private
+	repo.onceShown = map[int]bool{2: true}
+	requested, err := NewPersonService(repo).Delete(2, 1, "user")
+	if _, stays := repo.persons[2]; err != nil || !requested || !stays {
+		t.Fatalf("requested=%v stays=%v err=%v", requested, stays, err)
+	}
+}
+
+// Published between the read and the delete: the author still cannot delete it.
+func TestDelete_PublishedMeanwhile(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Access, repo.persons[1].Status = AccessPublic, StatusPending
+	repo.beforeDelete = func() {
+		live := *repo.persons[1]
+		live.Status = StatusPublished
+		repo.persons[1] = &live
+	}
+	requested, err := NewPersonService(repo).Delete(1, 1, "user")
+	if _, stays := repo.persons[1]; err != nil || !requested || !stays {
+		t.Fatalf("requested=%v stays=%v err=%v", requested, stays, err)
+	}
+}
+
+func TestCancelDelete_OnlyByTheAuthor(t *testing.T) {
+	repo := newMockRepo()
+	repo.deleteRequests[1] = 1
+	svc := NewPersonService(repo)
+	if err := svc.CancelDelete(1, 999); err == nil || len(repo.deleteRequests) != 1 {
+		t.Fatalf("a stranger cancelled: %v", err)
+	}
+	if err := svc.CancelDelete(1, 1); err != nil || len(repo.deleteRequests) != 0 {
+		t.Fatalf("author: %v", err)
 	}
 }
 
@@ -864,7 +954,7 @@ func TestDelete_HusbandWithWivesBlocked(t *testing.T) {
 	// the deleter's own private wife is visible to them and blocks deletion
 	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &uid}
 	svc := NewPersonService(repo)
-	err := svc.Delete(1, 1, "user")
+	_, err := svc.Delete(1, 1, "user")
 	if !errors.Is(err, ErrHasWives) {
 		t.Fatalf("want ErrHasWives, got %v", err)
 	}
@@ -881,7 +971,7 @@ func TestDelete_HiddenWifeDoesNotBlockOrLeak(t *testing.T) {
 	other := 2
 	pid := 1
 	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &other}
-	if err := NewPersonService(repo).Delete(1, 1, "user"); err != nil {
+	if _, err := NewPersonService(repo).Delete(1, 1, "user"); err != nil {
 		t.Fatalf("hidden wife must not block: %v", err)
 	}
 }
@@ -892,7 +982,7 @@ func TestDelete_AdminBlockedByAnyWife(t *testing.T) {
 	other := 2
 	pid := 1
 	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &other}
-	if err := NewPersonService(repo).Delete(1, 99, "admin"); !errors.Is(err, ErrHasWives) {
+	if _, err := NewPersonService(repo).Delete(1, 99, "admin"); !errors.Is(err, ErrHasWives) {
 		t.Fatalf("admin sees all wives, want ErrHasWives, got %v", err)
 	}
 }
@@ -904,7 +994,7 @@ func TestDelete_HusbandWithOnlyChildrenAllowed(t *testing.T) {
 	pid := 1
 	repo.persons[21] = &models.Person{ID: 21, Name: "Kid", ParentID: &pid, Kind: "person", Access: "public", Status: "published", CreatedBy: &uid}
 	svc := NewPersonService(repo)
-	if err := svc.Delete(1, 1, "user"); err != nil {
+	if _, err := svc.Delete(1, 1, "user"); err != nil {
 		t.Fatalf("unexpected: %v", err)
 	}
 }
@@ -916,7 +1006,7 @@ func TestDelete_WifeWithChildrenAllowed(t *testing.T) {
 	wid := 22
 	repo.persons[23] = &models.Person{ID: 23, Name: "Son", ParentID: &wid, Kind: "person", Access: "public", Status: "published", CreatedBy: &uid}
 	svc := NewPersonService(repo)
-	if err := svc.Delete(22, 1, "user"); err != nil {
+	if _, err := svc.Delete(22, 1, "user"); err != nil {
 		t.Fatalf("unexpected: %v", err)
 	}
 }
@@ -926,7 +1016,7 @@ func TestDelete_UnauthorizedBeforeWivesCheck(t *testing.T) {
 	uid := 1
 	pid := 1
 	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &uid}
-	err := NewPersonService(repo).Delete(1, 999, "user")
+	_, err := NewPersonService(repo).Delete(1, 999, "user")
 	if errors.Is(err, ErrHasWives) || err == nil {
 		t.Fatalf("non-owner must get auth error, got %v", err)
 	}

@@ -239,8 +239,8 @@ describe('TreePage empty tree', () => {
 })
 
 describe('TreePage delete', () => {
-  async function openDeleteDialog() {
-    useAuthStore().user = { id: 1, role: 'user' } // creator of every fixture person
+  async function openDeleteDialog(role = 'admin', text = '"Сақаба" will be deleted; their children become roots.') {
+    useAuthStore().user = { id: 1, role } // creator of every fixture person
     await mountAt('/tree/6')
     await resolveFocus(6)
     await wrapper.find('.selected-card button[aria-label="More"]').trigger('click')
@@ -248,7 +248,7 @@ describe('TreePage delete', () => {
     await flushPromises()
     const dialog = wrapper.find('[role="dialog"]')
     expect(dialog.exists()).toBe(true)
-    expect(dialog.text()).toContain('"Сақаба" will be deleted; their children become roots.')
+    expect(dialog.text()).toContain(text)
     return dialog
   }
   const confirm = () => wrapper.findAll('.confirm-actions button')[1]
@@ -266,6 +266,18 @@ describe('TreePage delete', () => {
     expect(router.currentRoute.value.fullPath).toBe('/tree/4')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(treeStore.loadFocus).toHaveBeenLastCalledWith(4)
+  })
+
+  it('the author of a public record sends a request: nothing disappears', async () => {
+    treeStore.deletePerson = vi.fn().mockResolvedValue(true)
+    await openDeleteDialog('user', 'a moderator will decide')
+    expect(confirm().text()).toBe('Ask to delete')
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(treeStore.persons.some((p) => p.id === 6)).toBe(true)
+    expect(router.currentRoute.value.fullPath).toBe('/tree/6')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('.tree-page__toast').text()).toContain('sent to a moderator')
   })
 
   it('a 403 keeps the dialog open with «not allowed» and changes nothing', async () => {

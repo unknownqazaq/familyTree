@@ -36,6 +36,7 @@
     </div>
 
     <ModerationNote v-if="isEdit" :person="personData" />
+    <DeletionNote v-if="isEdit" ref="deletionNote" :person="personData" @cancelled="onDeletionCancelled" />
 
     <PersonForm
       :initial-data="personData"
@@ -47,22 +48,24 @@
       @cancel="router.back()"
     />
 
-    <div v-if="isEdit" class="danger-zone card" style="margin-top: 32px">
+    <div v-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
       <h3>{{ t('person.dangerTitle') }}</h3>
-      <p>{{ t('person.dangerText') }}</p>
-      <button class="btn-danger" @click="handleDelete">{{ t('person.deletePerson') }}</button>
+      <p>{{ deleteReviewed ? t('person.dangerReviewText') : t('person.dangerText') }}</p>
+      <button ref="deleteBtn" class="btn-danger" @click="handleDelete">{{ t('person.deletePerson') }}</button>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
+import DeletionNote from '../components/moderation/DeletionNote.vue'
+import { deleteNeedsReview } from '../utils/permissions'
 import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()
@@ -446,11 +449,31 @@ async function handleSubmit(formData) {
   }
 }
 
-async function handleDelete() {
-  if (!confirm(t('person.deleteConfirm'))) return
+const deletionNote = ref(null)
+const deleteBtn = ref(null)
+async function onDeletionCancelled() {
+  personData.value.deletion_requested = false
+  await nextTick()
+  deleteBtn.value?.focus()
+}
 
+const deleteReviewed = computed(() => deleteNeedsReview(personData.value, authStore.user))
+
+async function handleDelete() {
+  if (!confirm(deleteReviewed.value ? t('person.deleteReviewConfirm') : t('person.deleteConfirm'))) return
+
+  const id = parseInt(route.params.id)
   try {
-    await treeStore.deletePerson(parseInt(route.params.id))
+    if (await treeStore.deletePerson(id)) {
+      // Stays on the page: the note at the top says what happens next.
+      if (personData.value?.id !== id) return
+      personData.value.deletion_requested = true
+      if (personData.value.moderation_note?.action === 'kept') personData.value.moderation_note = null // answered anew
+      window.scrollTo?.({ top: 0 })
+      await nextTick()
+      deletionNote.value?.focus()
+      return
+    }
     router.push('/tree')
   } catch (e) {
     error.value = e.response?.status === 409 && e.response?.data?.error === 'person has wives'

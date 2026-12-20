@@ -16,6 +16,14 @@ type PersonRepository interface {
 	GetByID(id int) (*models.Person, error)
 	Update(person *models.Person, by repository.Editor) error
 	Delete(id int) error
+	DeleteUnpublished(id int) error
+	WasShown(id int) (bool, error)
+	RequestDelete(id, userID int) error
+	CancelDelete(id int) error
+	HasDeleteRequest(id int) (bool, error)
+	GetDeletions(limit int) ([]models.DeletionItem, error)
+	ApproveDelete(id int, version time.Time, children int) error
+	RefuseDelete(id int, version time.Time, note *string) error
 	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error)
 	GetChildren(parentID int) ([]models.Person, error)
 	GetChildrenForUser(parentID, userID int) ([]models.Person, error)
@@ -97,6 +105,10 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 	if userID > 0 && s.canEdit(person, userID, role) {
 		// A failed read only hides the note; the record itself is fine.
 		person.ModerationNote, _ = s.repo.GetModerationNote(person.ID)
+		person.DeletionRequested, _ = s.repo.HasDeleteRequest(person.ID)
+		if !isStaff(role) {
+			person.DeleteNeedsReview, _ = s.repo.WasShown(person.ID)
+		}
 	}
 
 	return person, nil
@@ -372,18 +384,26 @@ func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 
 // ErrHasWives is returned by Delete when the person still has wife records
 // visible to the caller.
-var ErrHasWives = errors.New("person has wives")
+var ErrHasWives = repository.ErrHasWives
 
 // Delete removes a person, enforcing ownership check. A husband (kind
-// 'person') with any wife child visible to the caller cannot be deleted.
-func (s *PersonService) Delete(id, userID int, role string) error {
-	person, err := s.repo.GetByID(id)
-	if err != nil {
-		return errors.New("person not found")
+// "person") with visible wives cannot be deleted. A record that everyone sees,
+// or saw before it was hidden, is not deleted by its author but put before the
+// moderators: requested is true then.
+func (s *PersonService) Delete(id, userID int, role string) (requested bool, err error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		requested, err = s.deleteOnce(id, userID, role)
+		if !errors.Is(err, ErrPersonChanged) {
+			return requested, err
+		}
 	}
+	return false, errors.New("failed to delete person")
+}
 
-	if person.CreatedBy == nil || (*person.CreatedBy != userID && role != "admin") {
-		return errors.New("not authorized to delete this person")
+func (s *PersonService) deleteOnce(id, userID int, role string) (requested bool, err error) {
+	person, err := s.ownPerson(id, userID, role)
+	if err != nil {
+		return false, err
 	}
 
 	if person.Kind == KindPerson {
@@ -392,19 +412,54 @@ func (s *PersonService) Delete(id, userID int, role string) error {
 		// reveal that she exists. She is detached like any other child.
 		children, err := s.GetChildren(id, userID, role)
 		if err != nil {
-			return errors.New("failed to delete person")
+			return false, errors.New("failed to delete person")
 		}
 		for _, c := range children {
 			if c.Kind == KindWife {
-				return ErrHasWives
+				return false, ErrHasWives
 			}
 		}
 	}
 
-	if err := s.repo.Delete(id); err != nil {
-		return errors.New("failed to delete person")
+	if isStaff(role) {
+		err = s.repo.Delete(id)
+	} else if requested, err = s.repo.WasShown(id); err == nil {
+		if requested {
+			err = s.repo.RequestDelete(id, userID)
+		} else {
+			err = s.repo.DeleteUnpublished(id)
+		}
 	}
+	if err != nil {
+		if errors.Is(err, ErrPersonChanged) {
+			return false, err
+		}
+		return false, errors.New("failed to delete person")
+	}
+	return requested, nil
+}
 
+// ownPerson reads a person that the caller may delete.
+func (s *PersonService) ownPerson(id, userID int, role string) (*models.Person, error) {
+	person, err := s.repo.GetByID(id)
+	if err != nil {
+		return nil, errors.New("person not found")
+	}
+	if person.CreatedBy == nil || (*person.CreatedBy != userID && role != "admin") {
+		return nil, errors.New("not authorized to delete this person")
+	}
+	return person, nil
+}
+
+// CancelDelete withdraws the author's own request to delete. A moderator
+// answers it instead, so that the author learns of it.
+func (s *PersonService) CancelDelete(id, userID int) error {
+	if _, err := s.ownPerson(id, userID, ""); err != nil {
+		return err
+	}
+	if err := s.repo.CancelDelete(id); err != nil {
+		return errors.New("failed to cancel the request")
+	}
 	return nil
 }
 

@@ -5,7 +5,7 @@ import "time"
 // ModerationNote is the moderator's answer to the author of a record. It is
 // shown only to people who may edit the record.
 type ModerationNote struct {
-	Action    string    `json:"action" db:"action"` // rejected | reverted
+	Action    string    `json:"action" db:"action"` // rejected | reverted | kept
 	Note      *string   `json:"note" db:"note"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
@@ -147,7 +147,17 @@ type EditItem struct {
 	RevertBlocked string `json:"revert_blocked"`
 }
 
+// DeletionItem is a request to delete a record that everyone sees or once saw.
+type DeletionItem struct {
+	SearchResult
+	Mother      *PersonRef `json:"mother"`
+	HasWives    bool       `json:"has_wives"` // they block the deletion
+	Requester   *UserRef   `json:"requester"`
+	RequestedAt time.Time  `json:"requested_at"`
+}
+
 type ModerationCounts struct {
-	Pending int `json:"pending" db:"pending"`
-	Edits   int `json:"edits" db:"edits"`
+	Pending   int `json:"pending" db:"pending"`
+	Edits     int `json:"edits" db:"edits"`
+	Deletions int `json:"deletions" db:"deletions"`
 }

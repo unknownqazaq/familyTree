@@ -63,6 +63,11 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		if err := trackEdit(tx, &old, person, by); err != nil {
 			return err
 		}
+		if isLive(&old) && !isLive(person) {
+			if _, err := tx.Exec("INSERT INTO person_once_public (person_id) VALUES ($1) ON CONFLICT DO NOTHING", person.ID); err != nil {
+				return err
+			}
+		}
 		return updatePerson(tx, old.ParentID, person)
 	})
 }
@@ -162,25 +167,6 @@ func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
 		person.Name, person.ParentID, person.Reference,
 		person.Designation, person.History, person.Access, person.Status,
 		person.Kind, person.AltName, person.SortOrder, person.Gender, person.ID).Scan(&person.UpdatedAt)
-}
-
-// Delete removes a person. The children lose their parent, so their version
-// moves on: a moderator who saw «son of X» must look again.
-func (r *PersonRepository) Delete(id int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
-		// The parent first, then the children in id order, as in SetChildOrder.
-		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("SELECT 1 FROM persons WHERE parent_id = $1 ORDER BY id FOR NO KEY UPDATE", id); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("UPDATE persons SET parent_id = NULL, updated_at = NOW() WHERE parent_id = $1", id); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM persons WHERE id = $1", id)
-		return err
-	})
 }
 
 // Publish shows a pending record to everyone. version is the updated_at the
@@ -287,7 +273,8 @@ func (r *PersonRepository) ModerationCounts() (models.ModerationCounts, error) {
 	err := r.db.Get(&c, `SELECT
 		(SELECT COUNT(*) FROM persons WHERE status = 'pending' AND access = 'public') AS pending,
 		(SELECT COUNT(*) FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id
-			WHERE p.status = 'published' AND p.access = 'public') AS edits`)
+			WHERE p.status = 'published' AND p.access = 'public') AS edits,
+		(SELECT COUNT(*) FROM person_delete_requests) AS deletions`)
 	return c, err
 }
 
@@ -330,6 +317,7 @@ type moderationRow struct {
 	LastName  *string    `db:"user_last_name"`
 	Before    []byte     `db:"before"`
 	EditedAt  *time.Time `db:"edited_at"`
+	HasWives  bool       `db:"has_wives"`
 }
 
 func (row moderationRow) user() *models.UserRef {

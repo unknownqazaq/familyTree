@@ -59,4 +59,6 @@ type RefreshRequest struct {
 type DecisionRequest struct {
 	Version *time.Time `json:"version"`
 	Note    *string    `json:"note"`
+	// Children is how many the moderator saw; for approving a deletion.
+	Children *int `json:"children"`
 }

@@ -200,6 +200,49 @@ describe('moderation page', () => {
   })
 })
 
+describe('requests to delete', () => {
+  const DELETION = { ...PENDING, id: 30, name: 'Құсайын', status: 'published', children_count: 2, has_wives: false, requester: { id: 7, name: 'Асан' }, requested_at: '2026-12-20T10:00:00Z' }
+  let deletions
+  beforeEach(() => {
+    deletions = [DELETION]
+    const rest = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url) => (url === '/admin/deletions' ? { data: deletions } : rest(url)))
+    vi.stubGlobal('confirm', vi.fn(() => true))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('says who asks and what happens to the children; deletes only after a second question', async () => {
+    const w = await page('/moderation?tab=deletions')
+    expect(w.text()).toContain('Асан asks to delete')
+    expect(w.find('.mod-card__warnings').text()).toContain('2 children will be left without a parent')
+    confirm.mockReturnValueOnce(false)
+    await btn(w, 'Delete').trigger('click')
+    expect(api.put).not.toHaveBeenCalled()
+    api.put.mockImplementation(async () => { deletions = []; return { data: {} } })
+    await btn(w, 'Delete').trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/admin/deletions/30/approve', { version: 'v1', children: 2 })
+    expect(w.find('[role=status]').text()).toBe('Deleted: Құсайын')
+    expect(w.text()).toContain('Nobody asks to delete anything')
+  })
+
+  it('keeps the record with a reason', async () => {
+    const w = await page('/moderation?tab=deletions')
+    await btn(w, 'Keep').trigger('click')
+    await w.find('textarea').setValue('есть в книге')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/admin/deletions/30/refuse', { version: 'v1', note: 'есть в книге' })
+  })
+
+  it('wives block the deletion', async () => {
+    deletions = [{ ...DELETION, has_wives: true }]
+    const w = await page('/moderation?tab=deletions')
+    expect(btn(w, 'Delete').attributes('disabled')).toBeDefined()
+    expect(w.find('.mod-card__warnings').text()).toContain('wives')
+  })
+})
+
 const later = () => { let done; const p = new Promise((r) => { done = r }); return { p, done } }
 
 describe('moderation page under load', () => {
