@@ -86,6 +86,7 @@ func main() {
 			personsAuth.PUT("/:id", personHandler.UpdatePerson)
 			personsAuth.PUT("/:id/children/order", personHandler.ReorderChildren)
 			personsAuth.DELETE("/:id", personHandler.DeletePerson)
+			personsAuth.DELETE("/:id/deletion", personHandler.CancelDelete)
 		}
 
 		api.GET("/stats", treeHandler.GetStats)
@@ -112,6 +113,9 @@ func main() {
 			admin.GET("/edits", adminHandler.GetEdits)
 			admin.PUT("/edits/:id/accept", adminHandler.AcceptEdit)
 			admin.PUT("/edits/:id/revert", adminHandler.RevertEdit)
+			admin.GET("/deletions", adminHandler.GetDeletions)
+			admin.PUT("/deletions/:id/approve", adminHandler.ApproveDelete)
+			admin.PUT("/deletions/:id/refuse", adminHandler.RefuseDelete)
 			admin.GET("/recent-persons", adminHandler.GetRecentPersons)
 			admin.POST("/backup", adminHandler.CreateBackup)
 			admin.GET("/backups", adminHandler.ListBackups)

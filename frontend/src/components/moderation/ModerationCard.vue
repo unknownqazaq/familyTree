@@ -18,10 +18,10 @@
     <p v-if="byline" class="mod-card__by">{{ byline }}</p>
     <p v-if="error" class="error-msg" role="alert">{{ error }}</p>
 
-    <DecisionNote v-if="asking && canRefuse" :confirm-label="refuseLabel" :busy="busy" @confirm="(note) => emit('refuse', note)" @cancel="cancel" />
+    <DecisionNote v-if="asking && canRefuse" :confirm-label="refuseLabel" :danger="!approveDanger" :busy="busy" @confirm="(note) => emit('refuse', note)" @cancel="cancel" />
     <div v-else class="mod-card__actions">
-      <button type="button" class="btn btn-primary" :disabled="busy" @click="emit('approve')">{{ approveLabel }}</button>
-      <button ref="refuseBtn" type="button" class="btn btn-ghost mod-card__refuse" :disabled="busy || !canRefuse" @click="asking = true">
+      <button type="button" :class="['btn', approveDanger ? 'btn-danger' : 'btn-primary']" :disabled="busy || !canApprove" @click="emit('approve')">{{ approveLabel }}</button>
+      <button ref="refuseBtn" type="button" :class="['btn btn-ghost', { 'mod-card__refuse': !approveDanger }]" :disabled="busy || !canRefuse" @click="asking = true">
         {{ refuseLabel }}
       </button>
       <span class="mod-card__links">
@@ -47,7 +47,10 @@ const props = defineProps({
   byline: { type: String, default: '' },
   approveLabel: { type: String, required: true },
   refuseLabel: { type: String, required: true },
+  canApprove: { type: Boolean, default: true },
   canRefuse: { type: Boolean, default: true },
+  /** Approving destroys something; refusing then does not. */
+  approveDanger: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
   error: { type: String, default: '' },
 })

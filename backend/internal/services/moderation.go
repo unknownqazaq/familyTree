@@ -83,6 +83,25 @@ func (s *PersonService) GetEdits() ([]models.EditItem, error) {
 	return items, nil
 }
 
+// GetDeletions returns the requests to delete records that everyone sees.
+func (s *PersonService) GetDeletions() ([]models.DeletionItem, error) {
+	return s.repo.GetDeletions(moderationLimit)
+}
+
+// ApproveDelete deletes a person as its author asked.
+func (s *PersonService) ApproveDelete(id int, version time.Time) error {
+	return s.repo.ApproveDelete(id, version)
+}
+
+// RefuseDelete keeps the person and tells its author why.
+func (s *PersonService) RefuseDelete(id int, version time.Time, note *string) error {
+	n, err := normalizeNote(note)
+	if err != nil {
+		return err
+	}
+	return s.repo.RefuseDelete(id, version, n)
+}
+
 // Publish shows a pending record to everyone. version is the updated_at the
 // moderator saw: if the record moved on, ErrPersonChanged is returned.
 func (s *PersonService) Publish(id int, version time.Time) error {

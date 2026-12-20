@@ -6,7 +6,7 @@
       <router-link
         v-for="x in tabs"
         :key="x.key"
-        :to="{ path: '/moderation', query: x.key === 'edits' ? { tab: 'edits' } : {} }"
+        :to="{ path: '/moderation', query: x.key === 'pending' ? {} : { tab: x.key } }"
         replace
         :class="['tab', { 'is-active': tab === x.key }]"
         :aria-current="tab === x.key ? 'page' : undefined"
@@ -25,7 +25,7 @@
       <ul ref="list" class="cards">
         <li v-for="item in items" :key="item.id">
           <component
-            :is="tab === 'edits' ? EditCard : PendingCard"
+            :is="KINDS[tab].card"
             :item="item"
             :busy="busyId != null"
             :error="errors[item.id] || ''"
@@ -38,7 +38,7 @@
     <div v-else class="card">
       <EmptyState
         type="moderation"
-        :message="tab === 'edits' ? t('moderation.emptyEdits') : t('moderation.empty')"
+        :message="KINDS[tab].empty()"
         :description="t('moderation.emptyHint')"
       />
     </div>
@@ -47,8 +47,8 @@
 
 <script setup>
 /**
- * The moderation queue: new records and edits of published ones («было →
- * стало»). Every decision names the version the moderator saw; when the record
+ * The moderation queue: new records, edits of published ones («было →
+ * стало») and requests to delete them. Every decision names the version the moderator saw; when the record
  * has moved on, nothing is done and the list is read again.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -56,19 +56,23 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
 import { useModerationStore } from '../stores/moderation'
+import { useTreeStore } from '../stores/tree'
 import { displayName } from '../utils/lineage'
 import EmptyState from '../components/ui/EmptyState.vue'
 import PendingCard from '../components/moderation/PendingCard.vue'
 import EditCard from '../components/moderation/EditCard.vue'
+import DeletionCard from '../components/moderation/DeletionCard.vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const store = useModerationStore()
+const tree = useTreeStore()
 
-const tab = computed(() => (route.query.tab === 'edits' ? 'edits' : 'pending'))
+const tab = computed(() => (['edits', 'deletions'].includes(route.query.tab) ? route.query.tab : 'pending'))
 const tabs = computed(() => [
   { key: 'pending', label: t('moderation.tabNew'), count: store.pending },
   { key: 'edits', label: t('moderation.tabEdits'), count: store.edits },
+  { key: 'deletions', label: t('moderation.tabDeletions'), count: store.deletions },
 ])
 const count = computed(() => store[tab.value])
 
@@ -88,7 +92,7 @@ async function load() {
   loading.value = true
   failed.value = false
   try {
-    const [{ data }] = await Promise.all([api.get(tab.value === 'edits' ? '/admin/edits' : '/admin/pending'), store.loadCounts()])
+    const [{ data }] = await Promise.all([api.get(KINDS[tab.value].list), store.loadCounts()])
     if (mine !== seq) return false
     items.value = Array.isArray(data) ? data : []
     return true
@@ -101,6 +105,12 @@ async function load() {
   } finally {
     if (mine === seq) loading.value = false
   }
+}
+
+const KINDS = {
+  pending: { list: '/admin/pending', card: PendingCard, empty: () => t('moderation.empty') },
+  edits: { list: '/admin/edits', card: EditCard, empty: () => t('moderation.emptyEdits') },
+  deletions: { list: '/admin/deletions', card: DeletionCard, empty: () => t('moderation.emptyDeletions') },
 }
 
 watch(tab, () => {
@@ -123,6 +133,12 @@ const ACTIONS = {
     refuse: (id) => `/admin/edits/${id}/revert`,
     done: (ok, name) => (ok ? t('moderation.accepted', { name }) : t('moderation.reverted', { name })),
     failure: (ok) => (ok ? t('moderation.acceptFailed') : t('moderation.revertFailed')),
+  },
+  deletions: {
+    approve: (id) => `/admin/deletions/${id}/approve`,
+    refuse: (id) => `/admin/deletions/${id}/refuse`,
+    done: (ok, name) => (ok ? t('moderation.deleted', { name }) : t('moderation.kept', { name })),
+    failure: (ok) => (ok ? t('moderation.deleteFailed') : t('moderation.keepFailed')),
   },
 }
 
@@ -151,6 +167,7 @@ async function decide(item, ok, note = '') {
     return
   }
   busyId.value = null
+  if (from === 'deletions' && ok) tree.removePersonFromStore(item.id)
   if (tab.value !== from) {
     store.loadCounts()
     return

@@ -1,6 +1,6 @@
 <template>
   <div v-if="visible" class="mod-note" role="note">
-    <p class="mod-note__title">{{ rejected ? t('moderation.note.rejected') : t('moderation.note.reverted') }}</p>
+    <p class="mod-note__title">{{ title }}</p>
     <p v-if="person.moderation_note?.note" class="mod-note__reason">{{ t('moderation.note.reason', { reason: person.moderation_note.note }) }}</p>
     <p v-if="rejected">{{ t('moderation.note.fix') }}</p>
   </div>
@@ -16,7 +16,12 @@ const { t } = useI18n()
 
 const action = computed(() => props.person?.moderation_note?.action)
 const rejected = computed(() => action.value === 'rejected')
-const visible = computed(() => rejected.value || action.value === 'reverted')
+const title = computed(() => ({
+  rejected: t('moderation.note.rejected'),
+  reverted: t('moderation.note.reverted'),
+  kept: t('moderation.note.kept'),
+})[action.value])
+const visible = computed(() => !!title.value)
 </script>
 
 <style scoped>

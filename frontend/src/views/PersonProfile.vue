@@ -38,6 +38,7 @@
 
         <div class="profile__main">
           <ModerationNote class="profile__note" :person="person" />
+          <DeletionNote class="profile__note" :person="person" @cancelled="person.deletion_requested = false" />
           <header class="card profile__head">
             <div class="profile__title-row">
               <h1 class="profile__name">{{ person.name }}</h1>
@@ -243,6 +244,7 @@ import { buildLineage, collapseLineage, displayName, generationNumbers, isWife }
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { genderOf } from '../utils/kinship'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
+import DeletionNote from '../components/moderation/DeletionNote.vue'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'

@@ -210,8 +210,14 @@ export const useTreeStore = defineStore('tree', () => {
     return data
   }
 
+  /** Resolves to true when a moderator is to decide and nothing is deleted yet. */
   async function deletePerson(id) {
-    await api.delete(`/persons/${id}`)
+    const { status } = await api.delete(`/persons/${id}`)
+    return status === 202
+  }
+
+  async function cancelDeletion(id) {
+    await api.delete(`/persons/${id}/deletion`)
   }
 
   // Ids whose fetch failed while walking up a chain: 'hidden' (404) or 'error'.
@@ -444,6 +450,7 @@ export const useTreeStore = defineStore('tree', () => {
     createPerson,
     updatePerson,
     deletePerson,
+    cancelDeletion,
     loadAncestorChain,
     loadFocus,
     loadDescendantCount,

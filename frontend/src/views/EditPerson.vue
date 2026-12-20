@@ -36,6 +36,7 @@
     </div>
 
     <ModerationNote v-if="isEdit" :person="personData" />
+    <DeletionNote v-if="isEdit" :person="personData" @cancelled="personData.deletion_requested = false" />
 
     <PersonForm
       :initial-data="personData"
@@ -47,9 +48,9 @@
       @cancel="router.back()"
     />
 
-    <div v-if="isEdit" class="danger-zone card" style="margin-top: 32px">
+    <div v-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
       <h3>{{ t('person.dangerTitle') }}</h3>
-      <p>{{ t('person.dangerText') }}</p>
+      <p>{{ deleteReviewed ? t('person.dangerReviewText') : t('person.dangerText') }}</p>
       <button class="btn-danger" @click="handleDelete">{{ t('person.deletePerson') }}</button>
     </div>
   </div>
@@ -63,6 +64,8 @@ import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
+import DeletionNote from '../components/moderation/DeletionNote.vue'
+import { deleteNeedsReview } from '../utils/permissions'
 import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()
@@ -446,11 +449,19 @@ async function handleSubmit(formData) {
   }
 }
 
-async function handleDelete() {
-  if (!confirm(t('person.deleteConfirm'))) return
+const deleteReviewed = computed(() => deleteNeedsReview(personData.value, authStore.user))
 
+async function handleDelete() {
+  if (!confirm(deleteReviewed.value ? t('person.deleteReviewConfirm') : t('person.deleteConfirm'))) return
+
+  const id = parseInt(route.params.id)
   try {
-    await treeStore.deletePerson(parseInt(route.params.id))
+    if (await treeStore.deletePerson(id)) {
+      // Stays on the page: the note at the top says what happens next.
+      if (personData.value?.id === id) personData.value.deletion_requested = true
+      window.scrollTo?.({ top: 0 })
+      return
+    }
     router.push('/tree')
   } catch (e) {
     error.value = e.response?.status === 409 && e.response?.data?.error === 'person has wives'

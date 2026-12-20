@@ -14,13 +14,19 @@ import (
 
 type deleteRepo struct {
 	services.PersonRepository
-	children []models.Person
-	deleted  bool
+	children  []models.Person
+	deleted   bool
+	requested bool
+	live      bool
 }
 
 func (m *deleteRepo) GetByID(id int) (*models.Person, error) {
 	uid := 1
-	return &models.Person{ID: id, Kind: "person", CreatedBy: &uid}, nil
+	p := &models.Person{ID: id, Kind: "person", CreatedBy: &uid}
+	if m.live {
+		p.Access, p.Status = "public", "published"
+	}
+	return p, nil
 }
 func (m *deleteRepo) GetChildren(int) ([]models.Person, error) { return m.children, nil }
 
@@ -28,7 +34,8 @@ func (m *deleteRepo) GetChildren(int) ([]models.Person, error) { return m.childr
 func (m *deleteRepo) GetChildrenForUser(int, int) ([]models.Person, error) {
 	return m.children, nil
 }
-func (m *deleteRepo) Delete(int) error { m.deleted = true; return nil }
+func (m *deleteRepo) DeleteHidden(int) error       { m.deleted = true; return nil }
+func (m *deleteRepo) RequestDelete(int, int) error { m.requested = true; return nil }
 
 func doDelete(t *testing.T, repo *deleteRepo) *httptest.ResponseRecorder {
 	t.Helper()
@@ -63,5 +70,12 @@ func TestDeletePerson_NoWivesOK(t *testing.T) {
 	repo := &deleteRepo{}
 	if w := doDelete(t, repo); w.Code != http.StatusOK || !repo.deleted {
 		t.Fatalf("code=%d deleted=%v", w.Code, repo.deleted)
+	}
+}
+
+func TestDeletePerson_LiveIsAccepted(t *testing.T) {
+	repo := &deleteRepo{live: true}
+	if w := doDelete(t, repo); w.Code != http.StatusAccepted || repo.deleted || !repo.requested {
+		t.Fatalf("code=%d deleted=%v requested=%v", w.Code, repo.deleted, repo.requested)
 	}
 }

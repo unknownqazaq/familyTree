@@ -65,8 +65,8 @@
     <ConfirmDialog
       :open="confirmOpen"
       :title="t('tree.deleteConfirmTitle')"
-      :message="t('tree.deleteConfirmText', { name: deleteTarget?.name ?? '' })"
-      :confirm-label="t('tree.actions.delete')"
+      :message="t(deleteReviewed ? 'tree.deleteReviewText' : 'tree.deleteConfirmText', { name: deleteTarget?.name ?? '' })"
+      :confirm-label="deleteReviewed ? t('tree.deleteRequest') : t('tree.actions.delete')"
       danger
       :busy="deleting"
       @confirm="confirmDelete"
@@ -92,7 +92,7 @@ import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils
 import { buildPathIds, computeVisibleNodes, effectiveSelectedId, sideBranchDepth } from '../utils/treeAccordion'
 import { isWife } from '../utils/lineage'
 import { LAYOUT, chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
-import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
+import { canAddChild, canDeletePerson, canEditPerson, deleteNeedsReview } from '../utils/permissions'
 import { afterDeleteRoute, parseId, SHEET_H } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
 import { createPillMeasure } from '../utils/pillMeasure'
@@ -477,6 +477,7 @@ const confirmOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
 const deleteTarget = ref(null)
+const deleteReviewed = computed(() => deleteNeedsReview(deleteTarget.value, authStore.user))
 
 function askDelete() {
   if (!person.value) return
@@ -490,14 +491,22 @@ async function confirmDelete() {
   if (!target || deleting.value) return
   deleting.value = true
   deleteError.value = ''
+  let requested
   try {
-    await treeStore.deletePerson(target.id)
+    requested = await treeStore.deletePerson(target.id)
   } catch (e) {
     const status = e?.response?.status
     deleteError.value = status === 403 ? t('treeMap.forbidden')
       : status === 409 && e?.response?.data?.error === 'person has wives' ? t('errors.hasWives')
       : t('tree.deleteFailed')
     deleting.value = false
+    return
+  }
+  if (requested) {
+    if (!alive) return
+    deleting.value = false
+    confirmOpen.value = false
+    showToast(t('tree.deleteRequested'))
     return
   }
   treeStore.removePersonFromStore(target.id)

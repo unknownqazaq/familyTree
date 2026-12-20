@@ -29,6 +29,11 @@ export function canDeletePerson(person, user) {
   return isCreator(person, user) || user.role === 'admin'
 }
 
+/** Deleting a record that everyone sees is up to the moderators, unless it is one of them. */
+export function deleteNeedsReview(person, user) {
+  return person?.access === 'public' && person?.status === 'published' && !['staff', 'admin'].includes(user?.role)
+}
+
 /** Any signed-in user. */
 export function canAddChild(isAuthenticated) {
   return !!isAuthenticated

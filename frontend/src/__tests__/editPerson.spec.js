@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { messages } from '../i18n/index.js'
 import { useTreeStore } from '../stores/tree'
+import { useAuthStore } from '../stores/auth'
 import EditPerson from '../views/EditPerson.vue'
 import RealPersonForm from '../components/PersonForm.vue'
 
@@ -148,5 +149,43 @@ describe('EditPerson with the real form', () => {
     expect(id).toBe(205)
     expect(body.alt_name).toBe('')
     expect(body).toMatchObject({ parent_id: 204, kind: 'person' })
+  })
+})
+
+describe('EditPerson delete', () => {
+  const live = { id: 6, name: 'P', parent_id: null, access: 'public', status: 'published', created_by: 1 }
+  const danger = () => wrapper.find('.danger-zone .btn-danger')
+
+  it('a request keeps the page, shows the notice and can be withdrawn', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    useAuthStore().user = { id: 1, role: 'user' }
+    treeStore.fetchPerson = vi.fn(async () => ({ ...live }))
+    treeStore.deletePerson = vi.fn(async () => true)
+    treeStore.cancelDeletion = vi.fn(async () => {})
+    await mountAt('/person/6/edit')
+    expect(wrapper.find('.danger-zone').text()).toContain('a moderator will decide')
+    await danger().trigger('click')
+    await flushPromises()
+    expect(confirm.mock.calls[0][0]).toContain('Ask a moderator')
+    expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
+    expect(wrapper.find('.mod-note').text()).toContain('Waiting for a moderator')
+    expect(danger().exists()).toBe(false)
+
+    await wrapper.find('.mod-note__cancel').trigger('click')
+    await flushPromises()
+    expect(treeStore.cancelDeletion).toHaveBeenCalledWith(6)
+    expect(wrapper.find('.mod-note').exists()).toBe(false)
+    expect(danger().exists()).toBe(true)
+  })
+
+  it('a real deletion leaves for the tree', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    useAuthStore().user = { id: 1, role: 'admin' }
+    treeStore.fetchPerson = vi.fn(async () => ({ ...live }))
+    treeStore.deletePerson = vi.fn(async () => false)
+    await mountAt('/person/6/edit')
+    await danger().trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/tree')
   })
 })

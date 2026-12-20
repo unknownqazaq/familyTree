@@ -79,6 +79,8 @@ func answerDecision(c *gin.Context, err error, message, failure string) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.As(err, &blocked):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "reason": blocked.Reason})
+	case errors.Is(err, services.ErrHasWives):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "reason": "has_wives"})
 	case errors.Is(err, services.ErrNoteTooLong):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
@@ -116,6 +118,31 @@ func (h *AdminHandler) RevertEdit(c *gin.Context) {
 		return
 	}
 	answerDecision(c, h.personService.RevertEdit(id, *req.Version, req.Note), "edit reverted", "failed to revert edit")
+}
+
+func (h *AdminHandler) GetDeletions(c *gin.Context) {
+	items, err := h.personService.GetDeletions()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get deletion requests"})
+		return
+	}
+	c.JSON(http.StatusOK, items)
+}
+
+func (h *AdminHandler) ApproveDelete(c *gin.Context) {
+	id, req, ok := bindDecision(c)
+	if !ok {
+		return
+	}
+	answerDecision(c, h.personService.ApproveDelete(id, *req.Version), "person deleted", "failed to delete person")
+}
+
+func (h *AdminHandler) RefuseDelete(c *gin.Context) {
+	id, req, ok := bindDecision(c)
+	if !ok {
+		return
+	}
+	answerDecision(c, h.personService.RefuseDelete(id, *req.Version, req.Note), "person kept", "failed to keep person")
 }
 
 func (h *AdminHandler) CreateBackup(c *gin.Context) {
