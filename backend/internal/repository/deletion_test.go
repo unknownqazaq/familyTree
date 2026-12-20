@@ -96,21 +96,31 @@ func TestDeletion_RefuseLeavesANoteUntilAskedAgain(t *testing.T) {
 	}
 }
 
-func TestDeletion_OnlyLiveRecordsNeedAModerator(t *testing.T) {
+func TestDeletion_OnlyRecordsOnceShownNeedAModerator(t *testing.T) {
 	f := newModFx(t)
 	hidden, live := f.add("Hidden", 0, "person", "public", "pending"), f.live("Live", 0)
 	if err := f.r.RequestDelete(hidden, 7); !errors.Is(err, ErrPersonChanged) {
 		t.Fatalf("request for a hidden record: %v", err)
 	}
-	if err := f.r.DeleteHidden(live); !errors.Is(err, ErrPersonChanged) {
+	if err := f.r.DeleteUnpublished(live); !errors.Is(err, ErrPersonChanged) {
 		t.Fatalf("live record deleted without a moderator: %v", err)
 	}
-	f.must(f.r.DeleteHidden(hidden))
+	f.must(f.r.DeleteUnpublished(hidden))
 
-	// Out of public view there is nothing left to moderate.
+	// Hiding the record does not close the request, nor spare a later one.
 	f.must(f.r.RequestDelete(live, 7))
 	f.edit(live, author, func(p *models.Person) { p.Access = "private" })
-	if has, _ := f.r.HasDeleteRequest(live); has {
-		t.Fatal("the request must go when the record stops being public")
+	if d := f.deletions(); len(d) != 1 || d[0].Access != "private" {
+		t.Fatalf("deletions = %+v", d)
 	}
+	f.must(f.r.CancelDelete(live))
+	if err := f.r.DeleteUnpublished(live); !errors.Is(err, ErrPersonChanged) {
+		t.Fatalf("hidden first, deleted then: %v", err)
+	}
+	f.edit(live, author, func(p *models.Person) { p.Access, p.Status = "public", "pending" })
+	if shown, err := f.r.WasShown(live); err != nil || !shown {
+		t.Fatalf("shown = %v, %v", shown, err)
+	}
+	f.must(f.r.RequestDelete(live, 7))
+	f.must(f.r.ApproveDelete(live, f.get(live).UpdatedAt))
 }

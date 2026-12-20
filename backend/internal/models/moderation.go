@@ -147,7 +147,7 @@ type EditItem struct {
 	RevertBlocked string `json:"revert_blocked"`
 }
 
-// DeletionItem is a request to delete a record that everyone sees.
+// DeletionItem is a request to delete a record that everyone sees or once saw.
 type DeletionItem struct {
 	SearchResult
 	Mother      *PersonRef `json:"mother"`

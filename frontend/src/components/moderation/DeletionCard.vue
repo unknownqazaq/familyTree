@@ -15,10 +15,11 @@
 </template>
 
 <script setup>
-/** An author asks to delete a record that everyone sees. */
+/** An author asks to delete a record that everyone sees, or saw before it was hidden. */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayName } from '../../utils/lineage'
+import { visibilityBadge } from '../../utils/permissions'
 import { longDate, userLabel } from '../../utils/moderation'
 import ModerationCard from './ModerationCard.vue'
 
@@ -31,6 +32,7 @@ const emit = defineEmits(['approve', 'refuse'])
 const { t, locale } = useI18n()
 
 const warnings = computed(() => [
+  visibilityBadge(props.item) && t('moderation.deleteHidden'),
   props.item.has_wives && t('moderation.deleteHasWives'),
   props.item.children_count && t('moderation.deleteOrphans', props.item.children_count),
 ].filter(Boolean))

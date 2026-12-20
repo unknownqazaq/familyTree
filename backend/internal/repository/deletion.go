@@ -24,27 +24,42 @@ func (r *PersonRepository) Delete(id int) error {
 	})
 }
 
-// DeleteHidden removes a person that not everyone sees. If it has become
-// public meanwhile, ErrPersonChanged is returned: that needs a moderator.
-func (r *PersonRepository) DeleteHidden(id int) error {
+// DeleteUnpublished removes a person that was never seen by everyone. For any
+// other ErrPersonChanged is returned: that needs a moderator.
+func (r *PersonRepository) DeleteUnpublished(id int) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		live, err := lockLive(tx, id)
+		shown, err := lockShown(tx, id)
 		if err != nil {
 			return err
 		}
-		if live {
+		if shown {
 			return ErrPersonChanged
 		}
 		return deletePerson(tx, id)
 	})
 }
 
-func lockLive(tx *sqlx.Tx, id int) (live bool, err error) {
-	err = tx.Get(&live, "SELECT access = 'public' AND status = 'published' FROM persons WHERE id = $1 FOR UPDATE", id)
+const shownSQL = `SELECT (p.access = 'public' AND p.status = 'published')
+	OR EXISTS (SELECT 1 FROM person_once_public o WHERE o.person_id = p.id) FROM persons p WHERE p.id = $1`
+
+// WasShown reports whether everyone sees the record or once saw it.
+func (r *PersonRepository) WasShown(id int) (bool, error) {
+	var shown bool
+	err := r.db.Get(&shown, shownSQL, id)
+	return shown, err
+}
+
+// lockShown locks the person and then looks: the mark may have been set by the
+// edit that the lock waited for.
+func lockShown(tx *sqlx.Tx, id int) (shown bool, err error) {
+	if _, err = tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
+		return false, err
+	}
+	err = tx.Get(&shown, shownSQL, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrPersonChanged
 	}
-	return live, err
+	return shown, err
 }
 
 // deletePerson expects the person to be locked: the parent first, then the
@@ -60,15 +75,15 @@ func deletePerson(tx *sqlx.Tx, id int) error {
 	return err
 }
 
-// RequestDelete asks the moderators to delete a record that everyone sees; for
-// any other ErrPersonChanged is returned. Asking again changes nothing.
+// RequestDelete asks the moderators to delete a record that everyone sees or
+// once saw; for any other ErrPersonChanged is returned. Asking again changes nothing.
 func (r *PersonRepository) RequestDelete(id, userID int) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		live, err := lockLive(tx, id)
+		shown, err := lockShown(tx, id)
 		if err != nil {
 			return err
 		}
-		if !live {
+		if !shown {
 			return ErrPersonChanged
 		}
 		if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1 AND action = 'kept'", id); err != nil {
@@ -144,7 +159,6 @@ func (r *PersonRepository) GetDeletions(limit int) ([]models.DeletionItem, error
 			EXISTS (SELECT 1 FROM persons w WHERE w.parent_id = p.id AND w.kind = 'wife') AS has_wives,
 			u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM person_delete_requests d JOIN persons p ON p.id = d.person_id LEFT JOIN users u ON u.id = d.requested_by
-		WHERE p.status = 'published' AND p.access = 'public'
 		ORDER BY d.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}

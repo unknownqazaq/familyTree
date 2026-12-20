@@ -63,8 +63,8 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		if err := trackEdit(tx, &old, person, by); err != nil {
 			return err
 		}
-		if !isLive(person) {
-			if _, err := tx.Exec("DELETE FROM person_delete_requests WHERE person_id = $1", person.ID); err != nil {
+		if isLive(&old) && !isLive(person) {
+			if _, err := tx.Exec("INSERT INTO person_once_public (person_id) VALUES ($1) ON CONFLICT DO NOTHING", person.ID); err != nil {
 				return err
 			}
 		}
@@ -274,8 +274,7 @@ func (r *PersonRepository) ModerationCounts() (models.ModerationCounts, error) {
 		(SELECT COUNT(*) FROM persons WHERE status = 'pending' AND access = 'public') AS pending,
 		(SELECT COUNT(*) FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id
 			WHERE p.status = 'published' AND p.access = 'public') AS edits,
-		(SELECT COUNT(*) FROM person_delete_requests d JOIN persons p ON p.id = d.person_id
-			WHERE p.status = 'published' AND p.access = 'public') AS deletions`)
+		(SELECT COUNT(*) FROM person_delete_requests) AS deletions`)
 	return c, err
 }
 

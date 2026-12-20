@@ -393,6 +393,7 @@ export const messages = {
       recentEmpty: 'No persons added yet',
     },
     moderation: {
+      deleteHidden: 'The record is hidden now; everyone could see it before.',
       tabDeletions: 'Deletions',
       emptyDeletions: 'Nobody asks to delete anything',
       keep: 'Keep',
@@ -936,6 +937,7 @@ export const messages = {
       recentEmpty: 'Записей пока нет',
     },
     moderation: {
+      deleteHidden: 'Сейчас запись скрыта, раньше её видели все.',
       tabDeletions: 'Удаления',
       emptyDeletions: 'Запросов на удаление нет',
       keep: 'Оставить',
@@ -1479,6 +1481,7 @@ export const messages = {
       recentEmpty: 'Жазбалар әлі жоқ',
     },
     moderation: {
+      deleteHidden: 'Қазір жазба жасырын, бұрын оны бәрі көрген.',
       tabDeletions: 'Жою',
       emptyDeletions: 'Жою туралы сұраулар жоқ',
       keep: 'Қалдыру',

@@ -16,7 +16,8 @@ type PersonRepository interface {
 	GetByID(id int) (*models.Person, error)
 	Update(person *models.Person, by repository.Editor) error
 	Delete(id int) error
-	DeleteHidden(id int) error
+	DeleteUnpublished(id int) error
+	WasShown(id int) (bool, error)
 	RequestDelete(id, userID int) error
 	CancelDelete(id int) error
 	HasDeleteRequest(id int) (bool, error)
@@ -383,9 +384,9 @@ func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 var ErrHasWives = repository.ErrHasWives
 
 // Delete removes a person, enforcing ownership check. A husband (kind
-// "person") with visible wives cannot be deleted. A record that everyone sees
-// is not deleted by its author but put before the moderators: requested is
-// true then.
+// "person") with visible wives cannot be deleted. A record that everyone sees,
+// or saw before it was hidden, is not deleted by its author but put before the
+// moderators: requested is true then.
 func (s *PersonService) Delete(id, userID int, role string) (requested bool, err error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		requested, err = s.deleteOnce(id, userID, role)
@@ -417,14 +418,14 @@ func (s *PersonService) deleteOnce(id, userID int, role string) (requested bool,
 		}
 	}
 
-	switch {
-	case isStaff(role):
+	if isStaff(role) {
 		err = s.repo.Delete(id)
-	case person.Access == AccessPublic && person.Status == StatusPublished:
-		requested = true
-		err = s.repo.RequestDelete(id, userID)
-	default:
-		err = s.repo.DeleteHidden(id)
+	} else if requested, err = s.repo.WasShown(id); err == nil {
+		if requested {
+			err = s.repo.RequestDelete(id, userID)
+		} else {
+			err = s.repo.DeleteUnpublished(id)
+		}
 	}
 	if err != nil {
 		if errors.Is(err, ErrPersonChanged) {

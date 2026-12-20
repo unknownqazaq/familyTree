@@ -34,7 +34,8 @@ func (m *deleteRepo) GetChildren(int) ([]models.Person, error) { return m.childr
 func (m *deleteRepo) GetChildrenForUser(int, int) ([]models.Person, error) {
 	return m.children, nil
 }
-func (m *deleteRepo) DeleteHidden(int) error       { m.deleted = true; return nil }
+func (m *deleteRepo) WasShown(int) (bool, error)   { return m.live, nil }
+func (m *deleteRepo) DeleteUnpublished(int) error  { m.deleted = true; return nil }
 func (m *deleteRepo) RequestDelete(int, int) error { m.requested = true; return nil }
 
 func doDelete(t *testing.T, repo *deleteRepo) *httptest.ResponseRecorder {

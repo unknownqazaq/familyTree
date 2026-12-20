@@ -27,6 +27,7 @@ type mockPersonRepo struct {
 	onConflict      func()
 	notes           map[int]*models.ModerationNote
 	deleteRequests  map[int]int
+	onceShown       map[int]bool
 	beforeDelete    func()
 	snapshots       map[int]*models.PersonSnapshot
 	edits           []models.EditItem
@@ -110,7 +111,11 @@ func (m *mockPersonRepo) Delete(id int) error {
 	delete(m.persons, id)
 	return nil
 }
-func (m *mockPersonRepo) DeleteHidden(id int) error {
+func (m *mockPersonRepo) WasShown(id int) (bool, error) {
+	p := m.persons[id]
+	return m.onceShown[id] || p.Access == AccessPublic && p.Status == StatusPublished, nil
+}
+func (m *mockPersonRepo) DeleteUnpublished(id int) error {
 	if m.beforeDelete != nil {
 		m.beforeDelete()
 	}
@@ -532,6 +537,15 @@ func TestDelete_LiveRecordGoesToAModerator(t *testing.T) {
 		if err != nil || requested != c.requested || stays != c.requested || (repo.deleteRequests[1] == 1) != c.requested {
 			t.Errorf("%+v: requested=%v stays=%v err=%v", c, requested, stays, err)
 		}
+	}
+}
+
+func TestDelete_HidingFirstDoesNotHelp(t *testing.T) {
+	repo := newMockRepo() // 2 is private
+	repo.onceShown = map[int]bool{2: true}
+	requested, err := NewPersonService(repo).Delete(2, 1, "user")
+	if _, stays := repo.persons[2]; err != nil || !requested || !stays {
+		t.Fatalf("requested=%v stays=%v err=%v", requested, stays, err)
 	}
 }
 
