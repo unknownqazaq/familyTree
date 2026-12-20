@@ -39,6 +39,18 @@ func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
 	return tx.Commit()
 }
 
+// pageTx is inTx for the writers of a person's page and of the moderators'
+// queue. A deadlock with a writer of the tree is lost by one of them: as with
+// any other race, the caller reads the record again.
+func (r *PersonRepository) pageTx(fn func(tx *sqlx.Tx) error) error {
+	err := r.inTx(fn)
+	var e *pq.Error
+	if errors.As(err, &e) && e.Code == "40P01" { // deadlock
+		return ErrPersonChanged
+	}
+	return err
+}
+
 // Update saves the person. When someone other than staff edits a record that
 // everyone sees, what it was before the first unreviewed edit is kept for the
 // moderators; an edit that is undone needs no review.
@@ -47,7 +59,7 @@ func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
 // that read, so if the record moved on meanwhile ErrPersonChanged is returned
 // instead of publishing something nobody reviewed.
 func (r *PersonRepository) Update(person *models.Person, by Editor) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		var old models.Person
 		if err := tx.Get(&old, "SELECT * FROM persons WHERE id = $1 FOR NO KEY UPDATE", person.ID); err != nil {
 			return err
@@ -237,7 +249,7 @@ func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
 // Publish shows a pending record to everyone. version is the updated_at the
 // moderator saw; if the record moved on, ErrPersonChanged is returned.
 func (r *PersonRepository) Publish(id int, version time.Time) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		return publish(tx, id, version)
 	})
 }
@@ -255,7 +267,7 @@ func publish(tx *sqlx.Tx, id int, version time.Time) error {
 
 // Reject declines a pending person; the note (may be nil) is for its author.
 func (r *PersonRepository) Reject(id int, version time.Time, note *string) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		return reject(tx, id, version, note)
 	})
 }
@@ -328,7 +340,7 @@ func settleReview(tx *sqlx.Tx, id int) error {
 
 // AcceptEdit keeps the edited record as it is.
 func (r *PersonRepository) AcceptEdit(id int, version time.Time) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		if _, err := lockVersion(tx, id, version); err != nil {
 			return err
 		}
@@ -338,7 +350,7 @@ func (r *PersonRepository) AcceptEdit(id int, version time.Time) error {
 
 // RevertEdit saves person (the old version, already put together) over the edit.
 func (r *PersonRepository) RevertEdit(person *models.Person, version time.Time, note *string) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		parent, err := lockVersion(tx, person.ID, version)
 		if err != nil {
 			return err

@@ -16,7 +16,7 @@ var ErrHasWives = errors.New("person has wives")
 // Delete removes a person. The children lose their parent, so their version
 // moves on: a moderator who saw «son of X» must look again.
 func (r *PersonRepository) Delete(id int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
 			return err
 		}
@@ -30,7 +30,7 @@ func (r *PersonRepository) Delete(id int) error {
 // DeleteUnpublished removes a person that was never seen by everyone. For any
 // other ErrPersonChanged is returned: that needs a moderator.
 func (r *PersonRepository) DeleteUnpublished(id int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		shown, err := lockShown(tx, id)
 		if err != nil {
 			return err
@@ -84,7 +84,7 @@ func deletePerson(tx *sqlx.Tx, id int) error {
 // RequestDelete asks the moderators to delete a record that everyone sees or
 // once saw; for any other ErrPersonChanged is returned. Asking again changes nothing.
 func (r *PersonRepository) RequestDelete(id, userID int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		shown, err := lockShown(tx, id)
 		if err != nil {
 			return err
@@ -127,7 +127,7 @@ func settleDeletion(tx *sqlx.Tx, id int) error {
 // moderator saw and children the number of children they were told about; if
 // any of it or the request moved on, ErrPersonChanged.
 func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		// FOR UPDATE also keeps new wives and children from being added.
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
 			return err
@@ -163,7 +163,7 @@ func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int
 // rejected record keeps the reason of the rejection, if there is one: that is
 // what they must fix.
 func (r *PersonRepository) RefuseDelete(id int, version time.Time, note *string) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		if _, err := lockVersion(tx, id, version); err != nil {
 			return err
 		}
