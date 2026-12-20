@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1551,6 +1552,7 @@ func TestDecide_Partial(t *testing.T) {
 	if i := f.item(req, "add", one); i.After.Name != "Corrected" || *i.After.ParentName != "Head" {
 		t.Errorf("after: %+v", i.After)
 	}
+	f.seenByAll(head, map[int]bool{one: true, third: true, wife: false}, "Root", "Head", "Басқа", "Corrected", "Third")
 	mine, err := f.svc.MyRequest(req, uAuthor)
 	f.must(err)
 	if mine.Seen || mine.Note == nil || *mine.Note != "Who is she?" || mine.DecidedAt == nil ||
@@ -1624,6 +1626,48 @@ func TestDecide_ChangedSince(t *testing.T) {
 }
 
 func (f *famFx) svcPersons() *PersonService { return NewPersonService(f.repo) }
+
+// seenByAll: a guest and a stranger see exactly these people in the tree and
+// in the family of head, and find and open those of people that are true.
+func (f *famFx) seenByAll(head int, people map[int]bool, names ...string) {
+	f.t.Helper()
+	sorted := func(list []string) []string { slices.Sort(list); return list }
+	want := sorted(slices.Clone(names))
+	for _, user := range []int{0, uOther} {
+		tree, err := NewTreeService(f.repo).GetFullTree(user)
+		f.must(err)
+		var inTree []string
+		for _, p := range tree {
+			inTree = append(inTree, p.Name)
+		}
+		if got := sorted(inTree); !reflect.DeepEqual(got, want) {
+			f.t.Errorf("user %d, tree: %v, want %v", user, got, want)
+		}
+		fam, err := f.svc.Get(head, user, roleOf(user))
+		f.must(err)
+		inFamily := []string{fam.Head.Name}
+		for _, m := range append(fam.Wives, fam.Children...) {
+			inFamily = append(inFamily, m.Name)
+		}
+		for _, name := range sorted(inFamily) {
+			if !slices.Contains(want, name) {
+				f.t.Errorf("user %d, family: %s", user, name)
+			}
+		}
+		for id, seen := range people {
+			name := f.person(id).Name
+			_, err := f.svcPersons().Get(id, user, roleOf(user))
+			if (err == nil) != seen {
+				f.t.Errorf("user %d, GET %s: %v", user, name, err)
+			}
+			found, _, err := f.svcPersons().Search(repository.SearchParams{Q: name, Limit: 10}, user, roleOf(user))
+			f.must(err)
+			if slices.ContainsFunc(found, func(r models.SearchResult) bool { return r.ID == id }) != seen {
+				f.t.Errorf("user %d, search %s: %d found", user, name, len(found))
+			}
+		}
+	}
+}
 
 func TestDecide_HiddenChildBlocksDelete(t *testing.T) {
 	f := newFamFx(t)
