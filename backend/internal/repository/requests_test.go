@@ -185,3 +185,61 @@ func TestFamilyColumnsAreIndexed(t *testing.T) {
 		}
 	}
 }
+
+func (f *modFx) child(parent int, access string) *models.Person {
+	uid := 7
+	status := "published"
+	if access == "public" {
+		status = "pending"
+	}
+	return &models.Person{Name: "Grandson", ParentID: &parent, Kind: "person", Access: access, Status: status, CreatedBy: &uid}
+}
+
+// The old form cannot add under somebody new of an open request: the panel
+// adds a grandson into the request, so that both are decided together.
+func TestCreate_NotUnderAPersonInRequest(t *testing.T) {
+	f := newModFx(t)
+	head := f.live("Head", 0)
+	kid := f.add("Kid", head, "person", "public", "pending")
+	q := f.request(7, head, "open")
+	f.item(q, head, "add", kid)
+	for _, access := range []string{"public", "private"} {
+		if err := f.r.Create(f.child(kid, access)); !errors.Is(err, ErrInRequest) {
+			t.Errorf("%s: err = %v, want ErrInRequest", access, err)
+		}
+	}
+	var n int
+	if err := f.db.Get(&n, "SELECT COUNT(*) FROM persons WHERE parent_id = $1", kid); err != nil || n != 0 {
+		t.Fatalf("%d added (%v)", n, err)
+	}
+	f.must(f.r.Create(f.child(head, "public"))) // the head is published
+	f.db.MustExec("UPDATE change_requests SET status = 'declined' WHERE id = $1", q)
+	f.must(f.r.Create(f.child(kid, "public")))
+}
+
+// A request that comes while the parent is awaited is seen.
+func TestCreate_WaitsForARequest(t *testing.T) {
+	f := newModFx(t)
+	head := f.live("Head", 0)
+	kid := f.add("Kid", head, "person", "private", "published")
+	tx := f.db.MustBegin()
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+	tx.MustExec(lockRow, kid)
+	var q int
+	if err := tx.Get(&q, `INSERT INTO change_requests (family_id, family_name, author_id) VALUES ($1, 'Head', 7) RETURNING id`, head); err != nil {
+		t.Fatal(err)
+	}
+	tx.MustExec("UPDATE persons SET access = 'public', status = 'pending' WHERE id = $1", kid)
+	tx.MustExec(`INSERT INTO change_items (request_id, family_id, family_name, action, person_id) VALUES ($1, $2, 'Head', 'readd', $3)`, q, head, kid)
+	done := make(chan error, 1)
+	go func() { done <- f.r.Create(f.child(kid, "public")) }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	f.must(tx.Commit())
+	if err := <-done; !errors.Is(err, ErrInRequest) {
+		t.Fatalf("err = %v, want ErrInRequest", err)
+	}
+}

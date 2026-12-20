@@ -1,0 +1,65 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"family-tree/internal/models"
+	"family-tree/internal/repository"
+	"family-tree/internal/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// lockedRepo answers every write of a person with the lock of an open request.
+type lockedRepo struct {
+	services.PersonRepository
+}
+
+func (lockedRepo) GetByID(id int) (*models.Person, error) {
+	uid := 1
+	return &models.Person{ID: id, Kind: "person", Gender: "m", Access: "private", Status: "published", CreatedBy: &uid}, nil
+}
+func (lockedRepo) GetChildren(int) ([]models.Person, error)             { return nil, nil }
+func (lockedRepo) GetChildrenForUser(int, int) ([]models.Person, error) { return nil, nil }
+func (lockedRepo) WasShown(int) (bool, error)                           { return false, nil }
+func (lockedRepo) Create(*models.Person) error                          { return repository.ErrInRequest }
+func (lockedRepo) Update(*models.Person, repository.Editor) error       { return repository.ErrInRequest }
+func (lockedRepo) DeleteUnpublished(int) error                          { return repository.ErrInRequest }
+func (lockedRepo) Delete(int) error                                     { return repository.ErrInRequest }
+
+func serveLocked(t *testing.T, role, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	h := NewPersonHandler(services.NewPersonService(lockedRepo{}))
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", 1)
+		c.Set("role", role)
+	})
+	r.POST("/persons", h.CreatePerson)
+	r.PUT("/persons/:id", h.UpdatePerson)
+	r.DELETE("/persons/:id", h.DeletePerson)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+// Creating under, moving and deleting a person of an open request: 409, staff
+// included, with the reason the pages explain.
+func TestPersonInRequest_IsAConflict(t *testing.T) {
+	for _, role := range []string{"user", "admin"} {
+		for _, c := range []struct{ method, path, body string }{
+			{http.MethodPost, "/persons", `{"name":"Grandson","parent_id":5}`},
+			{http.MethodPut, "/persons/5", `{"parent_id":3}`},
+			{http.MethodDelete, "/persons/5", ""},
+		} {
+			w := serveLocked(t, role, c.method, c.path, c.body)
+			if w.Code != http.StatusConflict || strings.TrimSpace(w.Body.String()) != `{"error":"person in request"}` {
+				t.Errorf("%s %s %s: code=%d body=%s", role, c.method, c.path, w.Code, w.Body)
+			}
+		}
+	}
+}

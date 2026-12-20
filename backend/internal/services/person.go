@@ -122,7 +122,8 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 
 // Create creates a new person owned by the given user.
 // Public-intended persons enter moderation (pending); private persons — which are
-// owner-only regardless — are published immediately and never queued.
+// owner-only regardless — are published immediately and never queued. Under
+// somebody new of an open request nobody is created (ErrInRequest).
 func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*models.Person, error) {
 	access := AccessPrivate
 	if req.Access != "" {
@@ -165,6 +166,9 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 	}
 
 	if err := s.repo.Create(person); err != nil {
+		if errors.Is(err, ErrInRequest) {
+			return nil, ErrInRequest
+		}
 		return nil, errors.New("failed to create person")
 	}
 

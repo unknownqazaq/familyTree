@@ -26,8 +26,24 @@ const (
 		ORDER BY sort_order NULLS LAST, name`
 )
 
+// Create inserts the person. Nobody is added under somebody new of an open
+// request (ErrInRequest): its family panel adds them into the request, so that
+// both are decided together.
 func (r *PersonRepository) Create(person *models.Person) error {
-	return insertPerson(r.db, person)
+	if person.ParentID == nil {
+		return insertPerson(r.db, person)
+	}
+	return r.inTx(func(tx *sqlx.Tx) error {
+		// The parent is locked in a statement of its own, as in decide(): the
+		// next one sees a request that the lock has waited for.
+		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR KEY SHARE", *person.ParentID); err != nil {
+			return err
+		}
+		if err := lockedBy(tx, *person.ParentID); err != nil {
+			return err
+		}
+		return insertPerson(tx, person)
+	})
 }
 
 func insertPerson(q sqlx.Queryer, person *models.Person) error {

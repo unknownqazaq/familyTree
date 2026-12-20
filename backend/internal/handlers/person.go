@@ -46,6 +46,9 @@ func (h *PersonHandler) GetPerson(c *gin.Context) {
 // personErrStatus maps validation errors from the person service to 400,
 // anything else to 500.
 func personErrStatus(err error) int {
+	if errors.Is(err, services.ErrInRequest) {
+		return http.StatusConflict
+	}
 	switch err.Error() {
 	case "wife must have a parent", "parent cannot be a wife", "wife cannot have wives",
 		"invalid kind", "invalid gender", "wife must be female", "husband must be male", "wife's parent must be male", "alt_name too long", "parent not found",
@@ -109,9 +112,6 @@ func (h *PersonHandler) UpdatePerson(c *gin.Context) {
 
 	if err != nil {
 		status := personErrStatus(err)
-		if errors.Is(err, services.ErrInRequest) {
-			status = http.StatusConflict
-		}
 		switch err.Error() {
 		case "person not found":
 			status = http.StatusNotFound

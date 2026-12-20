@@ -431,6 +431,18 @@ func TestCreate_RepoError(t *testing.T) {
 	}
 }
 
+// A parent in an open request: the caller is told why, staff as well.
+func TestCreate_ParentInRequest(t *testing.T) {
+	repo := newMockRepo()
+	repo.createFn = func(p *models.Person) error { return repository.ErrInRequest }
+	svc := NewPersonService(repo)
+	parent := 1
+	_, err := svc.Create(&models.CreatePersonParams{Name: "Grandson", ParentID: &parent}, 1)
+	if !errors.Is(err, ErrInRequest) || err.Error() != "person in request" {
+		t.Fatalf("err = %v, want ErrInRequest", err)
+	}
+}
+
 // ─── Update ──────────────────────────────────────────────────────────────────
 
 func TestUpdate_OwnerCanEdit(t *testing.T) {
