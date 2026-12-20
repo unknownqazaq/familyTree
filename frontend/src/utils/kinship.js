@@ -83,14 +83,23 @@ export function jetiAta({ kind, downA, downB } = {}) {
 // RelationPage's `kin` computed builds the same phrase with bold-name slots: keep the two in sync.
 export function kinshipText(t, result, nameA, nameB) {
   if (!result) return null
-  const n = result.n
+  const params = kinTermParams(t, result)
   if (result.shape === 'both') {
-    return t('kin.both', { a: nameA, b: nameB, term: t(`kin.${result.key}`, { n }) })
+    return t('kin.both', { a: nameA, b: nameB, term: t(`kin.${result.key}`, params) })
   }
   return t('kin.pair', {
     a: nameA,
     b: nameB,
-    termA: t(`kin.${result.keyA}`, { n }),
-    termB: t(`kin.${result.keyB}`, { n }),
+    termA: t(`kin.${result.keyA}`, params),
+    termB: t(`kin.${result.keyB}`, params),
   })
+}
+
+/**
+ * Params for a term: `n`, plus `gens` (the pluralised «21 колено» / «21 буын»
+ * from `plural.generations`) for the far terms.
+ */
+export function kinTermParams(t, result) {
+  const n = result?.n
+  return n == null ? {} : { n, gens: t('plural.generations', n) }
 }

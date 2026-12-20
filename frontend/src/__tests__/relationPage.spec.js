@@ -610,12 +610,12 @@ describe('RelationPage kinship terms', () => {
     expect(headline().find('strong').exists()).toBe(false)
   })
 
-  it('through a daughter (жиен): a sister\'s son and her brother have no term, жеті ата still shown', async () => {
+  it('through a daughter (жиен): a sister\'s son and her brother have no term and no жеті ата line', async () => {
     seed([F(116, 'Ақбала', 109), P(117, 'Жиен', 116)])
     await mountAt('/relation?a=110&b=117')
     expect(headline().text()).toBe('Байғазы и Жиен — родственники через 18.Жанжігіт')
     expect(summary().text()).toContain('Общий предок — 18.Жанжігіт')
-    expect(jeti().text()).toBe('В пределах жеті ата — близкая родня')
+    expect(jeti().exists()).toBe(false)
   })
 
   it('a daughter at the end of the line is fine: brother and his brother\'s daughter', async () => {
@@ -659,6 +659,24 @@ describe('RelationPage kinship terms', () => {
     await mountAt('/relation?a=1012&b=307')
     expect(headline().text()).toBe('Сақаба(Шаңия) и N307 — дальняя родня: общий предок 8 колен назад')
     expect(jeti().text()).toBe('За пределами жеті ата')
+  })
+
+  it('far terms in Kazakh: no ordinals, «N буын жоғарыдағы / төмендегі»', async () => {
+    i18n.global.locale.value = 'kk'
+    // ids clear of CHAIN_610 (it has 301)
+    seed(chain([89, 3000, 3001, 3002, 3003, 3004, 3005, 3006, 3007]).slice(1))
+    await mountAt('/relation?a=1012&b=3007')
+    expect(headline().text()).toBe('Сақаба(Шаңия) және N3007 — 8 буын жоғарыдағы атадан қосылатын ағайын')
+    wrapper.unmount()
+    await mountAt('/relation?a=610&b=110')
+    expect(headline().text()).toBe('Дауыл — 6 буын төмендегі ұрпақ, Байғазы — 6 буын жоғарыдағы ата')
+  })
+
+  it('cousins 21 generations apart: «21 колено назад»', async () => {
+    const ids = (from) => Array.from({ length: 21 }, (_, i) => from + i)
+    seed([...chain([84, ...ids(700)]).slice(1), ...chain([84, ...ids(800)]).slice(1)])
+    await mountAt('/relation?a=720&b=820')
+    expect(headline().text()).toBe('N720 и N820 — дальняя родня: общий предок 21 колено назад')
   })
 })
 

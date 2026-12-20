@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { genderOf, kinship, jetiAta, kinshipText } from '../utils/kinship'
-import { messages } from '../i18n/index'
+import appI18n, { messages } from '../i18n/index'
 import { createI18n } from 'vue-i18n'
 
 const base = { genderA: 'm', genderB: 'm', sameMother: null }
@@ -111,7 +111,15 @@ describe('jetiAta', () => {
 })
 
 describe('kinshipText', () => {
-  const mk = (locale) => createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, fallbackWarn: false, messages }).global.t
+  const mk = (locale) => createI18n({
+      legacy: false,
+      locale,
+      fallbackLocale: false,
+      missingWarn: false,
+      fallbackWarn: false,
+      messages,
+      pluralRules: appI18n.global.pluralRules,
+    }).global.t
   const phrase = (loc, res) => kinshipText(mk(loc), res, 'Аян', 'Бек')
 
   it('both: ru/kk/en', () => {
@@ -129,11 +137,21 @@ describe('kinshipText', () => {
   it('n interpolation', () => {
     const r = kinship({ kind: 'ancestor', ancestor: 'a', distance: 6, genderB: 'm' })
     expect(phrase('ru', r)).toBe('Аян — предок в 6-м колене, Бек — потомок в 6-м колене')
-    expect(phrase('kk', r)).toBe('Аян — 6-ші ата, Бек — 6-ші ұрпақ')
+    expect(phrase('kk', r)).toBe('Аян — 6 буын жоғарыдағы ата, Бек — 6 буын төмендегі ұрпақ')
     expect(phrase('en', r)).toBe('Аян is the ancestor 6 generations up, Бек the descendant 6 generations down')
     const c = kinship(common(6, 6))
     expect(phrase('ru', c)).toBe('Аян и Бек — дальняя родня: общий предок 6 колен назад')
-    expect(phrase('kk', c)).toBe('Аян және Бек — 6 атадан қосылатын ағайын')
+    expect(phrase('kk', c)).toBe('Аян және Бек — 6 буын жоғарыдағы атадан қосылатын ағайын')
+  })
+  it('far terms use plural.generations: 21 колено, not 21 колен', () => {
+    const c = kinship(common(21, 21))
+    expect(phrase('ru', c)).toBe('Аян и Бек — дальняя родня: общий предок 21 колено назад')
+    expect(phrase('kk', c)).toBe('Аян және Бек — 21 буын жоғарыдағы атадан қосылатын ағайын')
+    expect(phrase('en', c)).toBe('Аян and Бек are distant kin: common ancestor 21 generations back')
+    expect(phrase('ru', kinship(common(22, 22)))).toBe('Аян и Бек — дальняя родня: общий предок 22 колена назад')
+    const up = kinship({ kind: 'ancestor', ancestor: 'b', distance: 21, genderA: 'f' })
+    expect(phrase('kk', up)).toBe('Аян — 21 буын төмендегі ұрпақ, Бек — 21 буын жоғарыдағы ата')
+    expect(phrase('ru', up)).toBe('Аян — потомок в 21-м колене, Бек — предок в 21-м колене')
   })
   it('half siblings / cousins render', () => {
     expect(phrase('ru', kinship(common(1, 1, { sameMother: false, genderB: 'f' })))).toBe('Аян и Бек — единокровные брат и сестра')

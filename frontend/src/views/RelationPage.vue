@@ -122,7 +122,7 @@ import { useTreeStore } from '../stores/tree'
 import { buildPersonById } from '../utils/treeUtils'
 import { buildLineage, displayName, isWife } from '../utils/lineage'
 import { computeRelation } from '../utils/relation'
-import { genderOf, jetiAta, kinship } from '../utils/kinship'
+import { genderOf, jetiAta, kinship, kinTermParams } from '../utils/kinship'
 import { parseId } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
 import PersonPicker from '../components/search/PersonPicker.vue'
@@ -354,6 +354,23 @@ const headline = computed(() => {
 })
 
 /**
+ * A line from the (common) ancestor down to A or B passes through a daughter
+ * (Kazakh «жиен»): neither a term nor the жеті ата line applies. The end
+ * persons themselves may be daughters.
+ */
+const throughDaughter = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'ancestor' && r?.kind !== 'common') return false
+  // People strictly between the (common) ancestor and each end person.
+  const between = (side) =>
+    (r.kind === 'ancestor' ? r.rows.slice(1) : r.rows)
+      .map((row) => row[side])
+      .filter(Boolean)
+      .slice(0, -1)
+  return [...between('a'), ...between('b')].some((p) => !isWife(p) && genderOf(p) === 'f')
+})
+
+/**
  * Kinship term for the pair (брат, дядя, отец…), or null: then the old
  * headline stays. None when either side is a wife (her husband stands in
  * for her, the spouse / «мать ветки» lines say who she is), none for a
@@ -369,13 +386,7 @@ const kinResult = computed(() => {
   const pb = personById.value.get(computedIds.b)
   if (!pa || !pb) return null
   if (r.kind === 'ancestor' && genderOf(r.ancestor === 'a' ? pa : pb) === 'f') return null
-  // People strictly between the (common) ancestor and each end person.
-  const between = (side) =>
-    (r.kind === 'ancestor' ? r.rows.slice(1) : r.rows)
-      .map((row) => row[side])
-      .filter(Boolean)
-      .slice(0, -1)
-  if ([...between('a'), ...between('b')].some((p) => !isWife(p) && genderOf(p) === 'f')) return null
+  if (throughDaughter.value) return null
   return kinship({
     kind: r.kind,
     distance: r.distance,
@@ -392,19 +403,21 @@ const kinResult = computed(() => {
 const kin = computed(() => {
   const k = kinResult.value
   if (!k) return null
-  const term = (key) => t(`kin.${key}`, { n: k.n })
+  const params = kinTermParams(t, k)
+  const term = (key) => t(`kin.${key}`, params)
   return k.shape === 'both'
     ? { keypath: 'kin.both', term: term(k.key) }
     : { keypath: 'kin.pair', termA: term(k.keyA), termB: term(k.keyB) }
 })
 /**
  * «В пределах жеті ата» / «За пределами» for every common-ancestor relation
- * without a wife on either side, with or without a term: distant pairs
- * usually have none, and this is still the most useful fact about them.
+ * without a wife on either side or a daughter's line, with or without a
+ * term: distant pairs usually have none, and this is still the most useful
+ * fact about them.
  */
 const jeti = computed(() => {
   const r = relation.value
-  if (r?.kind !== 'common' || r.aIsWife || r.bIsWife) return null
+  if (r?.kind !== 'common' || r.aIsWife || r.bIsWife || throughDaughter.value) return null
   return jetiAta(r)
 })
 
