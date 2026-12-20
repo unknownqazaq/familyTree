@@ -12,7 +12,7 @@
 
 <script setup>
 /** The record waits for a moderator to delete it; the author may change their mind. */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useTreeStore } from '../../stores/tree'
@@ -27,6 +27,7 @@ const tree = useTreeStore()
 const busy = ref(false)
 /** '' | 'gone' | 'error' */
 const failed = ref('')
+watch(() => props.person?.id, () => { failed.value = '' })
 const root = ref(null)
 defineExpose({ focus: () => root.value?.focus() })
 const canCancel = computed(() => isCreator(props.person, auth.user))
