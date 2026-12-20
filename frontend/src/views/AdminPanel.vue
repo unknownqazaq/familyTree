@@ -96,7 +96,7 @@ async function fetchBackups() {
     const { data } = await api.get('/admin/backups')
     backups.value = data || []
   } catch (e) {
-    backupError.value = t('admin.loadFailed')
+    backupError.value ||= t('admin.loadFailed') // a failed restore matters more
   }
 }
 

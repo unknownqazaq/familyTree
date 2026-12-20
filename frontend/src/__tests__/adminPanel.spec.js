@@ -65,6 +65,7 @@ describe('AdminPanel: restore', () => {
   ])('explains a failure: %o', async (response, text) => {
     api.post.mockRejectedValue({ response })
     await panel()
+    api.get.mockRejectedValue(new Error('net')) // the list fails as well
     await restore().trigger('click')
     await flushPromises()
     expect(wrapper.find('.error-msg').text()).toContain(text)
