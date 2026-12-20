@@ -1,5 +1,9 @@
 <template>
-  <section v-if="store.zhuzList.length" class="branches" aria-labelledby="branches-title">
+  <p v-if="store.zhuzFailed" class="branches__note" role="alert">
+    {{ t('search.zhuzFailed') }}
+    <button type="button" class="branches__retry" @click="emit('reload')">{{ t('tree.retry') }}</button>
+  </p>
+  <section v-else-if="store.zhuzList.length" ref="root" class="branches" aria-labelledby="branches-title">
     <h3 id="branches-title" class="branches__title">{{ t('search.branches') }}</h3>
     <div class="branches__zhuz">
       <button
@@ -21,10 +25,12 @@
       <p v-if="store.ruStatus === 'loading'" class="branches__note">{{ t('common.loading') }}</p>
       <p v-else-if="store.ruStatus === 'error'" class="branches__note" role="alert">
         {{ t('search.rusFailed') }}
-        <button type="button" class="branches__retry" @click="emit('zhuz', zhuz.id)">{{ t('tree.retry') }}</button>
+        <button type="button" class="branches__retry" @click="retryRus">{{ t('tree.retry') }}</button>
       </p>
       <template v-else>
-        <p class="branches__note">{{ store.ruList.length ? t('search.pickRu') : t('search.noRus', { name: displayName(zhuz) }) }}</p>
+        <p v-if="store.ruList.length" class="branches__note">{{ t('search.pickRu') }}</p>
+        <!-- a count without a list: the clans are recorded under a wife -->
+        <p v-else-if="!zhuz.children_count" class="branches__note">{{ t('search.noRus', { name: displayName(zhuz) }) }}</p>
         <div class="branches__chips">
           <router-link v-for="r in store.ruList" :key="r.id" :to="`/tree/${r.id}`" :class="['ru', { 'is-active': r.id === store.ruId }]">
             {{ displayName(r) }}
@@ -41,20 +47,27 @@
  * The search window before anything is typed: the zhuz, and the rus of the
  * chosen one, each opening in the tree. Shares the filters with the fields.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSearchStore } from '../../stores/search'
 import { displayName } from '../../utils/lineage'
 
-const emit = defineEmits(['zhuz'])
+const emit = defineEmits(['zhuz', 'reload'])
 const store = useSearchStore()
 const { t } = useI18n()
 
 const zhuz = computed(() => store.zhuzList.find((z) => z.id === store.zhuzId) || null)
+
+const root = ref(null)
+/** The retry button goes away once pressed: keep the focus in the block. */
+function retryRus() {
+  emit('zhuz', zhuz.value.id)
+  root.value?.querySelector('.zhuz.is-active')?.focus()
+}
 </script>
 
 <style scoped>
-.branches { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.branches { display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; }
 .branches__title { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
 .branches__zhuz { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .zhuz {

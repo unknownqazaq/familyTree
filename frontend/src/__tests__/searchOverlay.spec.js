@@ -28,7 +28,7 @@ let ui
 let searchAnswer
 let searchHeaders = {}
 
-const ZHUZ = [{ id: 85, name: 'Ұлы жүз' }, { id: 86, name: 'Орта жүз' }]
+let ZHUZ
 const RU = [{ id: 3, name: 'Керей' }, { id: 4, name: 'Найман' }]
 
 function routeApi() {
@@ -86,6 +86,7 @@ const KUSAIYN = [
 
 beforeEach(() => {
   vi.clearAllMocks()
+  ZHUZ = [{ id: 85, name: 'Ұлы жүз' }, { id: 86, name: 'Орта жүз' }]
   setActivePinia(createPinia())
   ui = useUiStore()
   appI18n.global.locale.value = 'ru'
@@ -387,6 +388,7 @@ describe('before anything is typed', () => {
     await wrapper.find('.branches__retry').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.ru')).toHaveLength(3)
+    expect(document.activeElement).toBe(zhuz(1).element)
   })
 
   it('gives way to the results and comes back when the field is cleared', async () => {
@@ -398,10 +400,46 @@ describe('before anything is typed', () => {
     expect(wrapper.find('.branches').exists()).toBe(true)
   })
 
-  it('shows nothing extra when the zhuz could not be loaded', async () => {
+  it('says when the zhuz could not be loaded and loads them again', async () => {
     api.get.mockRejectedValue(new Error('net'))
-    await open()
+    const input = await open()
     expect(wrapper.find('.branches').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').text()).toContain('Не удалось загрузить жүзы')
+    routeApi()
+    await wrapper.find('.branches__retry').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.zhuz')).toHaveLength(2)
+    expect(document.activeElement).toBe(input.element)
+  })
+
+  it('a link to the page already open closes the window too; ctrl-click does not', async () => {
+    await mountOverlay()
+    await router.push('/tree/3')
+    ui.openSearch()
+    await flushPromises()
+    await zhuz(1).trigger('click')
+    await flushPromises()
+    await wrapper.find('.ru').trigger('click', { ctrlKey: true })
+    expect(ui.searchOpen).toBe(true)
+    await wrapper.find('.ru').trigger('click')
+    await flushPromises()
+    expect(ui.searchOpen).toBe(false)
+  })
+
+  it('refreshes the counts on every opening and does not deny clans kept under a wife', async () => {
+    ZHUZ[1].children_count = 0
+    await open()
+    ui.closeSearch()
+    await flushPromises()
+    ZHUZ = [{ id: 86, name: 'Орта жүз', children_count: 2 }]
+    const ok = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url, o) => (url === '/persons/86/children' ? { data: [{ id: 9, name: 'Ана', kind: 'wife' }] } : ok(url, o)))
+    ui.openSearch()
+    await flushPromises()
+    expect(zhuz(0).text()).toContain('родов: 2')
+    await zhuz(0).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.branches__rus').text()).toBe('Открыть в дереве: Орта жүз')
   })
 })
 

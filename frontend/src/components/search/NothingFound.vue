@@ -37,7 +37,7 @@ const asked = computed(() => {
 </script>
 
 <style scoped>
-.nothing { display: flex; flex-direction: column; gap: 10px; }
+.nothing { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
 .nothing p { margin: 0; }
 .nothing__title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .nothing__hint { font-size: 14px; line-height: 1.5; color: var(--text-2); }
