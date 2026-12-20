@@ -95,6 +95,7 @@ export const messages = {
       },
     },
     search: {
+      zhuzFailed: 'Could not load the zhuz.',
       branches: 'Or open a branch',
       rusN: 'clans: {n}',
       branchEmpty: 'not filled in yet',
@@ -609,6 +610,7 @@ export const messages = {
       },
     },
     search: {
+      zhuzFailed: 'Не удалось загрузить жүзы.',
       branches: 'Или откройте ветку',
       rusN: 'родов: {n}',
       branchEmpty: 'пока не заполнен',
@@ -1123,6 +1125,7 @@ export const messages = {
       },
     },
     search: {
+      zhuzFailed: 'Жүздерді жүктеу мүмкін болмады.',
       branches: 'Немесе тармақты ашыңыз',
       rusN: 'ру: {n}',
       branchEmpty: 'әзірге толтырылмаған',

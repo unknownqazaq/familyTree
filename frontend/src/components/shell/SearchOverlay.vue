@@ -9,6 +9,7 @@
           role="dialog"
           aria-modal="true"
           aria-labelledby="search-title"
+          @click="onLink"
         >
           <div class="head">
             <h2 id="search-title" class="title">{{ t('search.title') }}</h2>
@@ -113,7 +114,7 @@
           </ul>
           <p v-else-if="store.error && store.params" class="empty" role="alert">{{ t('search.failed') }}</p>
           <NothingFound v-else-if="shown" @reset="resetFilters" />
-          <BranchPicker v-else-if="!store.params" @zhuz="(id) => store.selectZhuz(id)" />
+          <BranchPicker v-else-if="!store.params" @zhuz="(id) => store.selectZhuz(id)" @reload="reloadZhuz" />
 
           <p v-if="hasList" class="hint">{{ t('search.clickHint') }}</p>
         </section>
@@ -219,6 +220,17 @@ function resetFilters() {
   runNow()
   input.value?.focus()
 }
+function reloadZhuz() {
+  store.loadZhuz()
+  input.value?.focus()
+}
+/**
+ * A link the router took (so not ctrl/cmd-click) closes the window, also when
+ * it leads to the page already open and the route does not change.
+ */
+function onLink(e) {
+  if (e.defaultPrevented && e.target.closest('a')) close()
+}
 function pickFather(name) {
   store.setFather(name)
   runNow()
@@ -302,6 +314,7 @@ onBeforeUnmount(cancelTimer)
   margin: 92px auto 0;
   padding: 28px;
   display: flex; flex-direction: column; gap: 18px;
+  overflow-y: auto;
   background: var(--bg); color: var(--text);
   border-radius: 18px;
   box-shadow: var(--shadow-modal);
@@ -360,6 +373,12 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .results.is-stale .result { cursor: default; pointer-events: none; }
 .empty { margin: 0; color: var(--text-2); font-size: 14px; }
 .hint { margin: 0; font-size: 13px; color: var(--text-2); }
+
+/* too low for a list of its own: the whole window scrolls */
+@media (max-height: 600px) {
+  .search-panel { max-height: calc(100dvh - 24px); margin-top: 12px; }
+  .results { flex-shrink: 0; overflow: visible; }
+}
 
 @media (max-width: 640px) {
   .search-panel {
