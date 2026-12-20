@@ -45,7 +45,7 @@ import { compareSiblings } from './treeUtils'
  * @property {string} [access]  with `status`: as the server has them. Without
  * @property {string} [status]  them the person counts as published.
  * The rest comes from the open request or from moveKids: gender, kind,
- * parentName, newName, newGender, deleted, in_request, was_public, children_count.
+ * parentName, parentKind, newName, newGender, deleted, in_request, was_public, children_count.
  *
  * @typedef {Object} Draft
  * @property {Row} head  a Row too: the open request may be about the head
@@ -105,6 +105,8 @@ const parentOf = (row) => (row.movedTo ? refKey(row.movedTo) : row.parentKey)
 const isWife = (p) => p.kind === 'wife'
 /** parentKind of a LineState: what the person is to their children; undefined if it is not known. */
 export const motherOrFather = (p) => (p?.kind ? (isWife(p) || p.gender === 'f' ? 'wife' : 'person') : undefined)
+/** The same of the parent whom a state of an item names. */
+export const parentKindOf = (state) => motherOrFather({ kind: state.parent_kind, gender: state.parent_gender })
 const wivesFirst = (list) => [...list.filter(isWife), ...list.filter((p) => !isWife(p))]
 /** The children of the parent in the order of the server, which a state of an item keeps as well. */
 const sentUnder = (family, parentKey) => [...family.wives, ...family.children].filter((m) => keyOf(m.parent_id) === parentKey)
@@ -214,7 +216,9 @@ function markMovedFor(draft) {
 
 /** The parent the change asks for; null when it does not, or they are not seen any more. */
 const askedParent = ({ before, after }) =>
-  after?.parent_id != null && after.parent_id !== before.parent_id ? { id: after.parent_id, name: after.parent_name ?? '' } : null
+  after?.parent_id != null && after.parent_id !== before.parent_id
+    ? { id: after.parent_id, name: after.parent_name ?? '', ...(after.parent_kind && { kind: after.parent_kind, gender: after.parent_gender }) }
+    : null
 /** It asked for a new father whom the author does not see any more. */
 const asksForUnseen = ({ before, after }) => before?.parent_id != null && !!after && after.parent_id == null
 
@@ -285,6 +289,7 @@ function outsiderOf(item) {
     kind: before.kind,
     parentId: before.parent_id,
     parentName: before.parent_name,
+    parentKind: parentKindOf(before),
     toRef: askedParent(item),
   }
   if (item.action === 'delete') out.deleted = true
@@ -341,7 +346,8 @@ function layDeclined(draft, items) {
     const names = { add: 'add', readd: 'resubmit', change: isMove ? 'move' : 'change' }
     const skipped = { name: (before ?? after).name, action: names[item.action] ?? item.action }
     const isBrought = item.action === 'add' || item.action === 'readd'
-    if (isBrought && after.parent_id != null && after.parent_name && !inFamily(draft, keyOf(after.parent_id))) {
+    // Nobody stands anywhere who is gone: they have to be added again.
+    if (isBrought && item.person_id != null && after.parent_id != null && after.parent_name && !inFamily(draft, keyOf(after.parent_id))) {
       skipped.parent = { id: after.parent_id, name: after.parent_name }
     }
     draft.skipped.push(skipped)
@@ -546,6 +552,7 @@ export function moveKids(draft, key, kids, parent) {
       ...{ name, gender, kind, access, status, in_request, was_public, children_count },
       parentId,
       parentName: parentId === from.id ? from.was.name : old?.parentName,
+      parentKind: parentId === from.id ? motherOrFather(from.was) : old?.parentKind,
       toRef: ref,
       movedFor: withStep(old?.movedFor ?? [], { toRef: old?.toRef ?? null }),
     })
@@ -726,10 +733,10 @@ function peopleOf(draft, staff = false) {
       kind: o.kind ?? 'person',
       parent: o.toRef ? refKey(o.toRef) : parent,
       parentName: o.toRef ? o.toRef.name : parentName,
-      parentKind: motherOrFather(o.toRef),
+      parentKind: o.toRef ? motherOrFather(o.toRef) : o.parentKind,
       gone: !!o.deleted,
       resubmit: false,
-      was: { name: clean(o.name), gender, parent, parentName },
+      was: { name: clean(o.name), gender, parent, parentName, parentKind: hasLeft ? undefined : o.parentKind },
       access: o.access ?? 'public',
       status: o.status ?? 'published',
       inRequest: !!o.in_request,

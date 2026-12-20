@@ -2247,3 +2247,74 @@ func TestDecide_FatherIsNamedAsNow(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// parentIs: what the state says of the parent, "" for what it leaves out.
+func parentIs(s *models.ItemState) string {
+	name := ""
+	if s.ParentName != nil {
+		name = *s.ParentName
+	}
+	return strings.TrimSpace(name + " " + s.ParentKind + " " + s.ParentGender)
+}
+
+func TestItems_SayWhetherTheParentIsAFatherOrAMother(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle, aunt := f.live("Head", 0), f.live("Uncle", 0), f.live("Aunt", 0)
+	wife, a, b := f.live("Wife", head), f.live("A", head), f.live("B", head)
+	f.db.MustExec("UPDATE persons SET kind = 'wife', gender = 'f' WHERE id = $1", wife)
+	f.db.MustExec("UPDATE persons SET gender = 'f' WHERE id = $1", aunt)
+	res := f.save(head, uAuthor, opAdd("n", toID(wife)), opMove(a, toID(uncle)), opMove(b, toID(aunt)))
+	req, added := *res.RequestID, res.Created["n"]
+
+	check := func(when string, states map[*models.ItemState]string) {
+		t.Helper()
+		for s, want := range states {
+			if got := parentIs(s); got != want {
+				t.Errorf("%s: the parent is %q, want %q", when, got, want)
+			}
+		}
+	}
+	mine, err := f.svc.MyRequest(req, uAuthor)
+	f.must(err)
+	check("sent", map[*models.ItemState]string{
+		mine.Items[0].After: "Wife wife f", mine.Items[1].Before: "Head person m", mine.Items[1].After: "Uncle person m", mine.Items[2].After: "Aunt person f",
+	})
+
+	// The card tells of now, as it does with the names.
+	f.db.MustExec("UPDATE persons SET gender = 'f' WHERE id = $1", uncle)
+	f.db.MustExec("UPDATE persons SET parent_id = $2 WHERE id = $1", b, wife)
+	card := f.card(req)
+	check("card", map[*models.ItemState]string{
+		f.on(card, "change", a).After: "Uncle person f", f.on(card, "change", b).Now: "Wife wife f", f.on(card, "change", b).Before: "Head person m",
+	})
+
+	// Declined: the last state of the new one is written anew.
+	f.judged("declined", req)
+	check("decided", map[*models.ItemState]string{f.item(req, "add", added).After: "Wife wife f"})
+}
+
+func TestItems_AParentWhoIsNotSeenIsNotDescribed(t *testing.T) {
+	f := newFamFx(t)
+	father := f.add(uOther, "Secret", 0, "private", "published")
+	head := f.live("Head", father)
+	req := *f.save(head, uAuthor, opRename(head), opAdd("n", toID(head))).RequestID
+	if i := f.item(req, "change", head); strings.Contains(string(i.BeforeRaw)+string(i.AfterRaw), "parent_kind") ||
+		strings.Contains(string(i.BeforeRaw)+string(i.AfterRaw), "parent_gender") {
+		t.Errorf("stored: %s -> %s", i.BeforeRaw, i.AfterRaw)
+	}
+
+	// A father who is gone stays who he was, also after a later correction.
+	uncle := f.live("Uncle", 0)
+	kid := f.save(uncle, uAuthor, opAdd("k", toID(uncle))).Created["k"]
+	f.must(f.repo.Delete(uncle))
+	f.save(kid, uAuthor, opNamed(opRename(kid), "Third"))
+	requests, err := f.svc.MyRequests(uAuthor)
+	f.must(err)
+	for _, r := range requests {
+		for _, i := range r.Items {
+			if i.PersonID != nil && *i.PersonID == kid && parentIs(i.After) != "Uncle person m" {
+				t.Errorf("the father who is gone: %+v", i.After)
+			}
+		}
+	}
+}

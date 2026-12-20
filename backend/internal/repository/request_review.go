@@ -473,10 +473,10 @@ func (v *requestReview) named(item *models.CardItem) *namedChild {
 
 // describe adds what the moderator should know besides the change itself.
 func (v *requestReview) describe(item *models.CardItem, namesake bool) {
-	// The names of now: the father may have been renamed, or not seen by the author.
+	// The parents as they are now: one may have been renamed, or not seen by the author.
 	for _, s := range []*models.ItemState{item.Before, item.After} {
 		if s != nil && s.ParentID != nil && v.live.people[*s.ParentID] != nil {
-			s.ParentName = &v.live.people[*s.ParentID].Name
+			s.DescribeParent(v.live.people[*s.ParentID])
 		}
 	}
 	p := v.person(item)
@@ -485,11 +485,11 @@ func (v *requestReview) describe(item *models.CardItem, namesake bool) {
 	}
 	item.ChildrenCount = v.live.counts[p.ID].children
 	if v.changedSince(item, p) {
-		var parentName *string
+		var parent *models.Person
 		if p.ParentID != nil {
-			parentName = &v.live.people[*p.ParentID].Name
+			parent = v.live.people[*p.ParentID]
 		}
-		item.Now = itemState(p, parentName)
+		item.Now = itemState(p, parent)
 		if item.Action == "order" {
 			for _, c := range v.live.children[p.ID] {
 				item.Now.Order = append(item.Now.Order, models.PersonRef{ID: c.ID, Name: c.Name, AltName: c.AltName})

@@ -2,7 +2,7 @@
  * requests.js — pure helpers of change requests: «Мои заявки» and the
  * moderator's card. A request is that of GET /api/requests.
  */
-import { motherOrFather } from './family'
+import { motherOrFather, parentKindOf } from './family'
 
 /**
  * @typedef {import('./family').Line & {
@@ -44,22 +44,23 @@ export function requestLines(t, request) {
     gender: state.gender,
     kind: state.kind,
     parentName: state.parent_name,
-    parentKind: motherOrFather(people.get(state.parent_id)),
+    parentKind: motherOrFather(people.get(state.parent_id)) ?? parentKindOf(state),
     ofHead: isHead(state),
     childrenCount: 0,
   }
   /**
    * The panel puts back only its own rows, and somebody new stands where their
-   * father is, whichever panel they were added in. A parent who is not in the
-   * request may be a wife of this family: then it is this one.
+   * father is, whichever panel they were added in. A mother who is not in the
+   * request is most often a wife of this family: then it is this one, and so it
+   * is when nobody knows whether the parent is a mother.
    */
-  const familyOf = (item, { kind, parent_id: id, parent_name: name }) => {
+  const familyOf = (item, { kind, parent_id: id, parent_name: name, parent_kind: parentKind }) => {
     if (id == null) return null
     const own = item.family_id == null ? null : { id: item.family_id, name: item.family_name }
     if (id === own?.id) return own
     const parent = people.get(id)
     if (parent?.kind === 'wife') return familyOf(item, parent)
-    const isFather = !!parent || kind === 'wife' // a wife stands under her husband
+    const isFather = !!parent || parentKind === 'person' || kind === 'wife' // a wife stands under her husband
     return isFather || !own ? { id, name } : own
   }
   const correctIn = (item) => {

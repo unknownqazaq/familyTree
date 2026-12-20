@@ -109,6 +109,14 @@ describe('requestLines', () => {
     expect(other.now).toMatchObject({ parentName: 'Бану', parentKind: undefined, ofHead: false })
   })
 
+  it('the server tells a father from a mother; a daughter with children is one too', () => {
+    const kindOf = (extra) => lines(request(1, { items: [add(52, 'Дос', { parent_id: 33, parent_name: 'Бану', ...extra })] }))[0].now.parentKind
+    expect(kindOf({ parent_kind: 'wife', parent_gender: 'f' })).toBe('wife')
+    expect(kindOf({ parent_kind: 'person', parent_gender: 'f' })).toBe('wife')
+    expect(kindOf({ parent_kind: 'person', parent_gender: 'm' })).toBe('person')
+    expect(kindOf({})).toBeUndefined()
+  })
+
   it('a family that cannot be opened: its head is told by the name', () => {
     const hidden = (name) => lines(request(1, { family_id: null, items: [add(50, 'Жиен', { parent_id: null, parent_name: name }, { family_id: null })] }))[0].now.ofHead
     expect([hidden('Сақаба'), hidden('Құмар')]).toEqual([true, false])
@@ -186,6 +194,13 @@ describe('requestLines', () => {
       expect(ids(request(3, { status: 'partial', items: [add(60, 'Айша', { kind: 'wife', gender: 'f', ...far }, accepted), child] }))).toEqual([[50, 'Ерболат']])
       // Not in the request: most often a wife of this family.
       expect(ids(request(3, { status: 'declined', items: [add(61, 'Бала', { parent_id: 2, parent_name: 'Бану' }, declined)] }))).toEqual([[1, 'Сақаба']])
+    })
+
+    it('a man outside the request: his own family at once, for a mother that of the request', () => {
+      const under = (extra) => ids(request(3, { status: 'declined', items: [add(61, 'Бала', { parent_id: 70, parent_name: 'Құмар', ...extra }, declined)] }))
+      expect(under({ parent_kind: 'person', parent_gender: 'm' })).toEqual([[70, 'Құмар']])
+      expect(under({ parent_kind: 'wife', parent_gender: 'f' })).toEqual([[1, 'Сақаба']])
+      expect(under({})).toEqual([[1, 'Сақаба']])
     })
 
     it('a head who was declined is corrected together with his children', () => {

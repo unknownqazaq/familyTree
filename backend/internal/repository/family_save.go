@@ -469,6 +469,7 @@ func (s *familySaver) updateAdded(old *models.Person, after *models.ItemState) (
 	}
 	if after.ParentID == nil {
 		after.ParentID, after.ParentName = asked.ParentID, asked.ParentName
+		after.ParentKind, after.ParentGender = asked.ParentKind, asked.ParentGender
 	}
 	var was *models.ItemState // nil for an 'add'
 	if item.Before != nil {
@@ -536,11 +537,11 @@ func (s *familySaver) keepAsked(p *models.Person, item *storedItem) error {
 		p.Gender = after.Gender
 	}
 	if !sameParent(after.ParentID, before.ParentID) {
-		name, err := s.seenName(after.ParentID)
+		parent, err := s.seenParent(after.ParentID)
 		if err != nil {
 			return err
 		}
-		if name != nil {
+		if parent != nil {
 			p.ParentID, p.SortOrder = after.ParentID, nil
 		}
 	}
@@ -719,21 +720,22 @@ func applyOrder(tx *sqlx.Tx, parent int, ids []int) error {
 }
 
 // itemState is the person as a side of a change. Whoever reads the item reads
-// parentName: it must be nil when the author does not see the parent.
-func itemState(p *models.Person, parentName *string) *models.ItemState {
-	return &models.ItemState{
-		Name: p.Name, Gender: p.Gender, Kind: p.Kind,
-		ParentID: p.ParentID, ParentName: parentName, SortOrder: p.SortOrder,
+// of the parent: it must be nil when the author does not see them.
+func itemState(p, parent *models.Person) *models.ItemState {
+	s := &models.ItemState{
+		Name: p.Name, Gender: p.Gender, Kind: p.Kind, ParentID: p.ParentID, SortOrder: p.SortOrder,
 	}
+	s.DescribeParent(parent)
+	return s
 }
 
 func (s *familySaver) state(p *models.Person) (*models.ItemState, error) {
-	name, err := s.seenName(p.ParentID)
-	return itemState(p, name), err
+	parent, err := s.seenParent(p.ParentID)
+	return itemState(p, parent), err
 }
 
-// seenName is nil for nobody and for a person the caller does not see.
-func (s *familySaver) seenName(id *int) (*string, error) {
+// seenParent is nil for nobody and for a person the caller does not see.
+func (s *familySaver) seenParent(id *int) (*models.Person, error) {
 	if id == nil {
 		return nil, nil
 	}
@@ -742,12 +744,12 @@ func (s *familySaver) seenName(id *int) (*string, error) {
 	if uses {
 		args = append(args, s.viewer.UserID)
 	}
-	var name string
-	err := s.tx.Get(&name, "SELECT p.name FROM persons p WHERE p.id = $1 AND "+cond, args...)
+	var parent models.Person
+	err := s.tx.Get(&parent, "SELECT p.* FROM persons p WHERE p.id = $1 AND "+cond, args...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return &name, err
+	return &parent, err
 }
 
 func jsonArg(state *models.ItemState) (any, error) {

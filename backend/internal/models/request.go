@@ -20,12 +20,26 @@ type ItemState struct {
 	ParentID *int   `json:"parent_id"`
 	// ParentName keeps the parent readable after that record is gone.
 	ParentName *string `json:"parent_name"`
-	SortOrder  *int    `json:"sort_order"`
+	// ParentKind (person | wife) and ParentGender tell a father from a mother.
+	// They go with ParentName: empty when it is nil, or when not known.
+	ParentKind   string `json:"parent_kind,omitempty"`
+	ParentGender string `json:"parent_gender,omitempty"`
+	SortOrder    *int   `json:"sort_order"`
 	// Status and Note are set only in the before of a 'readd'.
 	Status string  `json:"status"`
 	Note   *string `json:"note"`
 	// Order is set only for an 'order' item.
 	Order []PersonRef `json:"order,omitempty"`
+}
+
+// DescribeParent takes nil for nobody and for one whom the reader must not see.
+func (s *ItemState) DescribeParent(p *Person) {
+	if p == nil {
+		s.ParentName, s.ParentKind, s.ParentGender = nil, "", ""
+		return
+	}
+	name := p.Name
+	s.ParentName, s.ParentKind, s.ParentGender = &name, p.Kind, p.Gender
 }
 
 // RequestItem is one change of a request. Names are the texts of the moment it

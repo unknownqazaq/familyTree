@@ -182,6 +182,13 @@ describe('buildDraft', () => {
     expect(toChanges(d)).toEqual([{ op: 'change', id: 10, name: 'Абайқан' }])
   })
 
+  it('says where a declined new person stands now, but not of one who is gone', () => {
+    const under = { parent_id: 50, parent_name: 'Ерболат' }
+    const add = (id, name) => item('add', person(id, name, under), under, { result: 'declined' })
+    const d = buildDraft(family(), { declined: [add(51, 'Жиен'), add(null, 'Жоқ')] })
+    expect(d.skipped).toEqual([{ name: 'Жиен', action: 'add', parent: { id: 50, name: 'Ерболат' } }, { name: 'Жоқ', action: 'add' }])
+  })
+
   it('keeps people of the request who are not in the family', () => {
     const grandson = person(20, 'Немере', { parent_id: 11 })
     const changes = [
@@ -201,6 +208,15 @@ describe('buildDraft', () => {
       { op: 'delete', id: 22 },
     ])
     expect(isDirty(d)).toBe(false)
+  })
+
+  it('tells a father from a mother outside the family as the request does', () => {
+    const uncle = { parent_id: 70, parent_name: 'Құмар', parent_kind: 'person', parent_gender: 'm' }
+    const aunt = { parent_id: 71, parent_name: 'Ажар', parent_kind: 'person', parent_gender: 'f' }
+    const bala = person(21, 'Бала')
+    const changes = [item('change', kid(13), uncle), item('change', bala, aunt, { before: state(bala, uncle) })]
+    const lines = summary(buildDraft(family({ changes }))).review
+    expect(lines.map((l) => [l.was.parentKind, l.now.parentKind])).toEqual([['person', 'person'], ['person', 'wife']])
   })
 
   it('keeps the order asked for, of the head and of a wife', () => {
