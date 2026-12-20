@@ -23,6 +23,8 @@ type mockPersonRepo struct {
 	orderCalls      []orderCall
 	updateCalls     int
 	lastEditor      repository.Editor
+	conflicts       int // the first n updates lose a race
+	onConflict      func()
 	notes           map[int]*models.ModerationNote
 	snapshots       map[int]*models.PersonSnapshot
 	edits           []models.EditItem
@@ -91,6 +93,12 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 func (m *mockPersonRepo) Update(p *models.Person, by repository.Editor) error {
 	m.updateCalls++
 	m.lastEditor = by
+	if m.updateCalls <= m.conflicts {
+		if m.onConflict != nil {
+			m.onConflict()
+		}
+		return repository.ErrPersonChanged
+	}
 	m.persons[p.ID] = p
 	return nil
 }

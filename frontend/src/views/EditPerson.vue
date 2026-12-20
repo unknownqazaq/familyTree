@@ -35,6 +35,8 @@
       <p v-if="excelError" class="error-msg">{{ excelError }}</p>
     </div>
 
+    <ModerationNote v-if="isEdit" :person="personData" />
+
     <PersonForm
       :initial-data="personData"
       :initial-parent="isEdit ? editParent : parentPerson"
@@ -60,6 +62,7 @@ import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
+import ModerationNote from '../components/moderation/ModerationNote.vue'
 import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()

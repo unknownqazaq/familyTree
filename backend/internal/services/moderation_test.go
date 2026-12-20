@@ -137,3 +137,23 @@ func TestGetEdits_SaysWhyRevertIsBlocked(t *testing.T) {
 		t.Fatal("the current record must stay as it is")
 	}
 }
+
+func TestUpdate_RereadsWhenTheRecordMovedOn(t *testing.T) {
+	repo := newMockRepo()
+	repo.conflicts = 1
+	uid := 1
+	repo.onConflict = func() {
+		repo.persons[1] = &models.Person{ID: 1, Name: "Alice", Access: AccessPublic, Status: StatusPending, CreatedBy: &uid}
+	}
+	name := "Alice 2"
+	p, err := NewPersonService(repo).Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user")
+	if err != nil || p.Name != name || p.Status != StatusPending || repo.updateCalls != 2 {
+		t.Fatalf("%+v %v after %d calls", p, err, repo.updateCalls)
+	}
+
+	repo = newMockRepo()
+	repo.conflicts = 99
+	if _, err := NewPersonService(repo).Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user"); err == nil || err.Error() != "failed to update person" || repo.updateCalls != 3 {
+		t.Fatalf("%v after %d calls", err, repo.updateCalls)
+	}
+}

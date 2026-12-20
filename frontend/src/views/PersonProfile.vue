@@ -37,6 +37,7 @@
         />
 
         <div class="profile__main">
+          <ModerationNote :person="person" />
           <header class="card profile__head">
             <div class="profile__title-row">
               <h1 class="profile__name">{{ person.name }}</h1>
@@ -241,6 +242,7 @@ import { buildPersonById, compareSiblings } from '../utils/treeUtils'
 import { buildLineage, collapseLineage, displayName, generationNumbers, isWife } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { genderOf } from '../utils/kinship'
+import ModerationNote from '../components/moderation/ModerationNote.vue'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'

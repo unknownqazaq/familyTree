@@ -39,11 +39,18 @@ func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
 // Update saves the person. When someone other than staff edits a record that
 // everyone sees, what it was before the first unreviewed edit is kept for the
 // moderators; an edit that is undone needs no review.
+//
+// person must come from a fresh read: its access and status were decided from
+// that read, so if the record moved on meanwhile ErrPersonChanged is returned
+// instead of publishing something nobody reviewed.
 func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
 		var old models.Person
 		if err := tx.Get(&old, "SELECT * FROM persons WHERE id = $1 FOR NO KEY UPDATE", person.ID); err != nil {
 			return err
+		}
+		if !old.UpdatedAt.Equal(person.UpdatedAt) {
+			return ErrPersonChanged
 		}
 		if !by.Staff {
 			if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {

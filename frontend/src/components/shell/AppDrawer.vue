@@ -18,6 +18,7 @@
           <nav class="drawer-nav">
             <router-link v-for="item in items" :key="item.key" :to="item.to" class="drawer-link">
               {{ t(item.labelKey) }}
+              <span v-if="item.key === 'moderation' && moderation.total" class="drawer-count">{{ moderation.total }}</span>
             </router-link>
           </nav>
 
@@ -46,12 +47,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useUiStore } from '../../stores/ui'
+import { useModerationStore } from '../../stores/moderation'
 import { useTheme } from '../../composables/useTheme'
 import { useModalKeys } from '../../composables/useModalKeys'
 import { buildMenuItems } from '../../utils/menu'
 
 const authStore = useAuthStore()
 const ui = useUiStore()
+const moderation = useModerationStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
@@ -79,6 +82,7 @@ let opener = null
 watch(() => ui.drawerOpen, async (open) => {
   if (open) {
     opener = document.activeElement
+    moderation.loadCounts()
     await nextTick()
     panel.value?.focus()
   } else {
@@ -111,8 +115,14 @@ watch(() => route.fullPath, close)
 .drawer-title { font-size: 18px; font-weight: 700; }
 .drawer-nav { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
 .drawer-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 12px 14px; border-radius: var(--radius-field);
   color: var(--text); font-size: 16px; font-weight: 500;
+}
+.drawer-count {
+  min-width: 24px; padding: 1px 8px;
+  border-radius: 999px; background: var(--node-branch-bg); color: var(--node-branch-text);
+  font-size: 13px; font-weight: 600; text-align: center;
 }
 .drawer-link:hover { background: var(--bg-2); color: var(--text); }
 .drawer-link.router-link-active { background: var(--bg-2); color: var(--accent); }

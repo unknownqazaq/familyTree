@@ -70,6 +70,8 @@ const (
 	KindWife   = "wife"
 
 	maxAltNameLen = 255
+
+	maxUpdateAttempts = 3
 )
 
 // Get retrieves a person, enforcing access control.
@@ -156,6 +158,20 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 // a published record is visible at once; the repository keeps the old version
 // for the moderators.
 func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID int, role string) (*models.Person, error) {
+	for attempt := 1; ; attempt++ {
+		person, err := s.updateOnce(id, req, userID, role)
+		if !errors.Is(err, ErrPersonChanged) {
+			return person, err
+		}
+		if attempt == maxUpdateAttempts {
+			return nil, errors.New("failed to update person")
+		}
+	}
+}
+
+// updateOnce reads the person, applies the request and saves. It returns
+// ErrPersonChanged when someone else saved the record in between.
+func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userID int, role string) (*models.Person, error) {
 	person, err := s.repo.GetByID(id)
 	if err != nil {
 		return nil, errors.New("person not found")
@@ -245,6 +261,9 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	}
 
 	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {
+		if errors.Is(err, ErrPersonChanged) {
+			return nil, err
+		}
 		return nil, errors.New("failed to update person")
 	}
 

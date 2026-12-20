@@ -288,3 +288,18 @@ func TestVersion_SurvivesJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUpdate_StaleReadCannotPublish(t *testing.T) {
+	f := newModFx(t)
+	id := f.live("Old", 0)
+	stale := f.get(id) // read while public and published
+	f.edit(id, author, func(p *models.Person) { p.Access = "private" })
+	f.edit(id, author, func(p *models.Person) { p.Access, p.Status = "public", "pending" })
+	stale.Name = "Unreviewed"
+	if err := f.r.Update(stale, author); !errors.Is(err, ErrPersonChanged) {
+		t.Fatalf("stale update: %v", err)
+	}
+	if p := f.get(id); p.Status != "pending" || p.Name != "Old" {
+		t.Fatalf("got %s %s", p.Status, p.Name)
+	}
+}
