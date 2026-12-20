@@ -49,6 +49,7 @@ async function mountAt(path) {
       { path: '/tree/:id', name: 'tree-person', component: Blank },
       { path: '/tree/:id/family', name: 'tree-family', component: Blank },
       { path: '/login', name: 'login', component: Blank },
+      { path: '/broken', name: 'broken', component: () => Promise.reject(new Error('chunk is gone')) },
       { path: '/person/new', name: 'new-person', component: Blank },
       { path: '/person/:id', name: 'person-profile', component: Blank },
       { path: '/person/:id/edit', name: 'edit-person', component: Blank },
@@ -1047,6 +1048,37 @@ describe('TreePage with the family panel', () => {
     expect(panel().props('personId')).toBe(100)
   })
 
+  it('«Back» asks, «Forward» takes the question away and keeps the edits', async () => {
+    await mountAt('/tree/6')
+    await go('/tree/6/family')
+    await type()
+    router.back()
+    await vi.waitFor(() => expect(question().exists()).toBe(true))
+    router.forward()
+    await vi.waitFor(() => expect(question().exists()).toBe(false))
+    await flushPromises()
+    expect(path()).toBe('/tree/6/family')
+    expect(wrapper.find('.row__name input').element.value).toBe('Басқа')
+    router.back()
+    await vi.waitFor(() => expect(question().exists()).toBe(true))
+    await question().findAll('button').find((b) => b.text() === messages.en.family.close).trigger('click')
+    await vi.waitFor(() => expect(path()).toBe('/tree/6'))
+  })
+
+  it('closed, and the page behind it cannot be loaded: the panel is gone all the same', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await mountAt('/tree/6')
+    router.options.history.push('/broken')
+    await go('/tree/6/family')
+    await type()
+    await wrapper.find('.family__close').trigger('click')
+    await question().findAll('button').find((b) => b.text() === messages.en.family.close).trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(path()).toBe('/tree/6/family')
+    expect(panel().exists()).toBe(false)
+  })
+
   it('without edits it goes at once', async () => {
     await mountAt('/tree/6/family')
     await go('/person/100')
@@ -1167,8 +1199,34 @@ describe('TreePage with the family panel', () => {
       await flushPromises()
       answer(saved)
       await vi.waitFor(() => expect(panel().exists()).toBe(false))
-      expect(path()).toBe('/tree/6')
       stop()
+    })
+
+    it.each([
+      ['a link', () => router.push('/broken').catch(() => {})],
+      ['«Back»', () => router.back()],
+    ])('%s to a page that cannot be loaded: no panel of the saved draft, the next one is new', async (_, leave) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await mountAt('/tree/6')
+      router.options.history.push('/broken')
+      await go('/tree/6/family')
+      await start()
+      leave()
+      await flushPromises()
+      expect(panel().exists()).toBe(true)
+      answer(saved)
+      await vi.waitFor(() => expect(panel().exists()).toBe(false))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(panel().exists()).toBe(false)
+      expect(path()).toBe('/tree/6/family') // the router has not moved
+      expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)
+
+      await go('/tree/6/family')
+      expect(wrapper.find('.row__name input').element.value).toBe('Абай')
+      await type()
+      router.push('/person/100')
+      await vi.waitFor(() => expect(question().exists()).toBe(true))
     })
 
     it('an error keeps the author at the edits', async () => {

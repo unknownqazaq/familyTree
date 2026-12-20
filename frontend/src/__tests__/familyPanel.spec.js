@@ -716,6 +716,25 @@ describe('FamilyPanel: sending', () => {
       expect(wrapper.find('.family__main').element.disabled).toBe(false)
     })
 
+    it('no access any more: still nobody knows whether it was saved', async () => {
+      await start()
+      answers['/families/1'] = Object.assign(new Error(), { response: { status: 403 } })
+      await wait()
+      const said = wrapper.find('.family__foot [role="alert"]').text()
+      expect(said).toContain('неизвестно, приняты ли правки')
+      expect(said).not.toContain('не сохранены')
+    })
+
+    it('a question asked by × is not the business of the router', async () => {
+      await open()
+      await addChild('Ерболат')
+      await byLabel('Закрыть').trigger('click')
+      wrapper.vm.dropHeld()
+      await flushPromises()
+      expect(dialog().exists()).toBe(true)
+      expect(wrapper.emitted('close')).toBeUndefined()
+    })
+
     describe('a new person under a father outside this family', () => {
       const box = () => wrapper.find('.family__unsure')
       const startAway = async () => {

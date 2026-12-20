@@ -63,7 +63,7 @@
     </div>
 
     <FamilyPanel
-      v-if="familyId != null"
+      v-if="familyId != null && draftOf(route) !== closedDraft"
       :key="draftOf(route)"
       ref="familyPanel"
       :person-id="familyId"
@@ -566,6 +566,12 @@ const familyPanel = ref(null)
 const familyId = computed(() => (route.name === 'tree-family' ? parseId(route.params.id) : null))
 /** Each family and each `?from` have a draft, and a panel, of their own. */
 const draftOf = (to) => `${parseId(to.params.id)}-${to.query.from ?? ''}`
+/**
+ * Saved or given up: its panel is not shown any more, whatever becomes of the
+ * navigation that follows (the page it leads to may fail to load). The next
+ * navigation that ends at the panel opens a new one.
+ */
+const closedDraft = ref(null)
 /** The page before this one, where the history does not say it (it does in browsers). */
 let openedFrom = null
 /** Pages that closing the panel does not lead back to. */
@@ -573,6 +579,7 @@ const NOT_BACK = new Set(['tree-family', 'login', 'register'])
 
 /** Back to where the panel was opened; `toTree`: only if that is the tree. */
 function closeFamily(toTree = false) {
+  closedDraft.value = draftOf(route)
   const back = router.options.history.state?.back ?? openedFrom
   const name = back == null ? null : router.resolve(back).name
   if (name != null && !NOT_BACK.has(name) && (!toTree || TREE_ROUTES.has(name))) router.back()
@@ -598,7 +605,7 @@ async function refreshFamilies(parentIds) {
 async function onFamilySaved({ requestId, parentIds, waits = true }) {
   const text = t(requestId != null && waits ? 'family.sent' : 'family.saved')
   // Somebody on the way out goes on to where they were going.
-  if (heldFor) savedDraft = draftOf(route)
+  if (heldFor) closedDraft.value = draftOf(route)
   else closeFamily(true)
   if (heldFor && !TREE_ROUTES.has(heldFor.name)) ui.showToast(text, LONG_TOAST_MS)
   else showToast(text, LONG_TOAST_MS)
@@ -617,8 +624,6 @@ async function onFamilySaved({ requestId, parentIds, waits = true }) {
 
 /** Where the author wants to go while the edits are being sent. */
 let heldFor = null
-/** Saved, and the panel goes with the navigation that was held: unless that one fails. */
-let savedDraft = null
 
 /** The author has stayed after all. The router has dropped what was held: true, or it would step back for it. */
 function dropHeld() {
@@ -645,12 +650,9 @@ const stopBeforeEach = router.beforeEach((to, from) => {
 const stopFamilyOrigin = router.afterEach((to, from, failure) => {
   if (!failure && to.name === 'tree-family') openedFrom = from.name ? from.fullPath : null
   // The same address again asks no guard.
-  if (isNavigationFailure(failure, NavigationFailureType.duplicated) && heldFor) dropHeld()
-  // Cancelled: another one is on its way and ends here too.
-  if (savedDraft == null || isNavigationFailure(failure, NavigationFailureType.cancelled)) return
-  const isOpen = familyId.value != null && draftOf(route) === savedDraft
-  savedDraft = null
-  if (isOpen) closeFamily(true)
+  const isSameAddress = isNavigationFailure(failure, NavigationFailureType.duplicated)
+  if (isSameAddress) dropHeld()
+  if (!failure || isSameAddress) closedDraft.value = null
 })
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────

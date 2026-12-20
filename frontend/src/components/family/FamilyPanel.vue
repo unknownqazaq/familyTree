@@ -752,7 +752,8 @@ async function readAnew({ isUnknown = false } = {}) {
   try {
     ;({ data: fresh } = await inTime((signal) => api.get(`/families/${old.head.id}`, { signal }), READ_MS))
   } catch (e) {
-    const reason = e?.response?.status === 403 ? 'denied' : !isUnknown ? 'reload' : elsewhere.length ? 'unknownElsewhere' : 'unknownReload'
+    const ofKnown = e?.response?.status === 403 ? 'denied' : 'reload'
+    const reason = !isUnknown ? ofKnown : elsewhere.length ? 'unknownElsewhere' : 'unknownReload'
     if (alive) sendError.value = { text: t(`family.error.${reason}`) }
     return
   }
@@ -784,6 +785,8 @@ const asking = ref(false)
 /** Saved, or the author agreed to lose the edits. */
 let hasLeft = false
 let answer = null
+/** The question is about a navigation, not about ×. */
+let isOnTheWay = false
 
 const hasEdits = () => !hasLeft && dirty.value
 
@@ -802,8 +805,13 @@ function release(ok) {
 function confirmLeave() {
   if (sending.value) return new Promise((resolve) => { held.push(resolve) })
   if (!hasEdits()) return Promise.resolve(true)
+  return ask({ onTheWay: true })
+}
+
+function ask({ onTheWay = false } = {}) {
   answer?.(false) // a newer question
   asking.value = true
+  isOnTheWay = onTheWay
   return new Promise((resolve) => { answer = resolve })
 }
 
@@ -815,7 +823,7 @@ function answerLeave(ok) {
 
 async function requestClose() {
   if (sending.value) return // a save closes the panel itself
-  if (!(await confirmLeave())) return
+  if (hasEdits() && !(await ask())) return
   hasLeft = true
   emit('close')
 }
@@ -853,8 +861,11 @@ defineExpose({
   confirmLeave,
   hasEdits,
   isSending: () => sending.value,
-  /** The author has gone elsewhere or stayed: those who were held need no answer any more. */
-  dropHeld: () => release(true),
+  /** The navigation that was held or asked about is gone: the router has cancelled it. */
+  dropHeld: () => {
+    release(true)
+    if (asking.value && isOnTheWay) answerLeave(true)
+  },
 })
 </script>
 
