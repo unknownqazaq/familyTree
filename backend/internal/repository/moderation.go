@@ -197,25 +197,33 @@ func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
 // moderator saw; if the record moved on, ErrPersonChanged is returned.
 func (r *PersonRepository) Publish(id int, version time.Time) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := decide(tx, "published", id, version); err != nil {
-			return err
-		}
-		if err := dropReview(tx, id); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", id)
-		return err
+		return publish(tx, id, version)
 	})
+}
+
+func publish(tx *sqlx.Tx, id int, version time.Time) error {
+	if err := decide(tx, "published", id, version); err != nil {
+		return err
+	}
+	if err := dropReview(tx, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", id)
+	return err
 }
 
 // Reject declines a pending person; the note (may be nil) is for its author.
 func (r *PersonRepository) Reject(id int, version time.Time, note *string) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := decide(tx, "rejected", id, version); err != nil {
-			return err
-		}
-		return saveNote(tx, id, "rejected", note)
+		return reject(tx, id, version, note)
 	})
+}
+
+func reject(tx *sqlx.Tx, id int, version time.Time, note *string) error {
+	if err := decide(tx, "rejected", id, version); err != nil {
+		return err
+	}
+	return saveNote(tx, id, "rejected", note)
 }
 
 // decide never touches access: a record made private meanwhile is not pending
@@ -310,7 +318,7 @@ func (r *PersonRepository) ModerationCounts() (models.ModerationCounts, error) {
 		(SELECT COUNT(*) FROM persons p WHERE p.status = 'pending' AND p.access = 'public' AND `+notLockedSQL+`) AS pending,
 		(SELECT COUNT(*) FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id
 			WHERE p.status = 'published' AND p.access = 'public') AS edits,
-		(SELECT COUNT(*) FROM person_delete_requests) AS deletions,
+		(SELECT COUNT(*) FROM person_delete_requests d JOIN persons p ON p.id = d.person_id WHERE `+notLockedSQL+`) AS deletions,
 		(SELECT COUNT(*) FROM change_requests WHERE status = 'open') AS requests`)
 	return c, err
 }
@@ -358,16 +366,20 @@ type moderationRow struct {
 }
 
 func (row moderationRow) user() *models.UserRef {
-	if row.UserRefID == nil {
+	return userRef(row.UserRefID, row.FirstName, row.LastName)
+}
+
+func userRef(id *int, names ...*string) *models.UserRef {
+	if id == nil {
 		return nil
 	}
 	parts := []string{}
-	for _, s := range []*string{row.FirstName, row.LastName} {
+	for _, s := range names {
 		if s != nil && strings.TrimSpace(*s) != "" {
 			parts = append(parts, strings.TrimSpace(*s))
 		}
 	}
-	return &models.UserRef{ID: *row.UserRefID, Name: strings.Join(parts, " ")}
+	return &models.UserRef{ID: *id, Name: strings.Join(parts, " ")}
 }
 
 // setRowCounts fills the children counts as staff sees them.
@@ -393,11 +405,18 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 		return nil, err
 	}
 	r.setRowCounts(rows)
-	places, err := r.places(rows)
+	places, err := places(r.db, personIDs(rows))
 	if err != nil {
 		return nil, err
 	}
-	namesakes, err := r.namesakes(rows, places)
+	named := make([]namedChild, len(rows))
+	for i, row := range rows {
+		named[i] = namedChild{ID: row.ID, Name: row.Name, Kind: row.Kind}
+		if f := places[row.ID].father; f != nil {
+			named[i].Father = f.ID
+		}
+	}
+	namesakes, err := namesakes(r.db, named)
 	if err != nil {
 		return nil, err
 	}
@@ -408,11 +427,8 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 			SearchResult:   models.SearchResult{Person: row.Person, Father: pl.father, Generation: pl.generation, Path: pl.path},
 			HiddenAncestor: pl.hidden,
 			Mother:         pl.mother,
-			Namesakes:      namesakes[row.ID],
+			Namesakes:      namesakes[i],
 			Creator:        row.user(),
-		}
-		if out[i].Namesakes == nil {
-			out[i].Namesakes = []models.PersonRef{}
 		}
 	}
 	return out, nil
@@ -429,7 +445,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 		return nil, err
 	}
 	r.setRowCounts(rows)
-	places, err := r.places(rows)
+	places, err := places(r.db, personIDs(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -494,11 +510,15 @@ type place struct {
 	hidden     *models.HiddenRef
 }
 
-func (r *PersonRepository) places(rows []moderationRow) (map[int]place, error) {
+func personIDs(rows []moderationRow) []int {
 	ids := make([]int, len(rows))
 	for i, row := range rows {
 		ids[i] = row.ID
 	}
+	return ids
+}
+
+func places(q sqlx.Queryer, ids []int) (map[int]place, error) {
 	var chain []struct {
 		RID      int     `db:"rid"`
 		ID       int     `db:"id"`
@@ -510,7 +530,7 @@ func (r *PersonRepository) places(rows []moderationRow) (map[int]place, error) {
 		Status   string  `db:"status"`
 		Depth    int     `db:"depth"`
 	}
-	if err := r.db.Select(&chain, `WITH RECURSIVE chain AS (
+	if err := sqlx.Select(q, &chain, `WITH RECURSIVE chain AS (
 			SELECT id AS rid, id, parent_id, name, alt_name, kind, access, status, 0 AS depth
 			FROM persons WHERE id = ANY($1)
 			UNION ALL
@@ -584,34 +604,46 @@ func (r *PersonRepository) Ancestries(ids []int) (map[int][]int, error) {
 	return out, nil
 }
 
-// namesakes finds the same father's other children (or wives) of the same name.
-func (r *PersonRepository) namesakes(rows []moderationRow, places map[int]place) (map[int][]models.PersonRef, error) {
-	ids, fathers := []int{}, []int{}
-	for _, row := range rows {
-		if f := places[row.ID].father; f != nil {
-			ids = append(ids, row.ID)
-			fathers = append(fathers, f.ID)
-		}
+// namedChild is a child or a wife of the father, as they are or are to be.
+type namedChild struct {
+	ID     int
+	Father int // 0: none
+	Name   string
+	Kind   string
+}
+
+// namesakes finds, for each in turn, the same father's other children (or
+// wives) of the same name.
+func namesakes(q sqlx.Queryer, named []namedChild) ([][]models.PersonRef, error) {
+	ids, fathers := make([]int, len(named)), make([]int, len(named))
+	names, kinds := make([]string, len(named)), make([]string, len(named))
+	for i, n := range named {
+		ids[i], fathers[i], names[i], kinds[i] = n.ID, n.Father, n.Name, n.Kind
 	}
 	var found []struct {
-		RID     int     `db:"rid"`
+		N       int     `db:"n"`
 		ID      int     `db:"id"`
 		Name    string  `db:"name"`
 		AltName *string `db:"alt_name"`
 	}
-	if err := r.db.Select(&found, `SELECT t.rid, s.id, s.name, s.alt_name
-		FROM unnest($1::int[], $2::int[]) AS t(rid, fid)
-		JOIN persons me ON me.id = t.rid
-		JOIN persons s ON s.parent_id = t.fid
-			OR s.parent_id IN (SELECT w.id FROM persons w WHERE w.parent_id = t.fid AND w.kind = 'wife')
-		WHERE s.id <> me.id AND s.kind = me.kind AND s.status <> 'rejected'
-			AND LOWER(BTRIM(s.name)) = LOWER(BTRIM(me.name))
-		ORDER BY t.rid, s.id`, pq.Array(ids), pq.Array(fathers)); err != nil {
+	if err := sqlx.Select(q, &found, `SELECT t.n, s.id, s.name, s.alt_name
+		FROM unnest($1::int[], $2::int[], $3::text[], $4::text[]) WITH ORDINALITY AS t(rid, fid, name, kind, n)
+		CROSS JOIN LATERAL (
+			SELECT c.* FROM persons c WHERE c.parent_id = t.fid
+			UNION ALL
+			SELECT c.* FROM persons w JOIN persons c ON c.parent_id = w.id WHERE w.parent_id = t.fid AND w.kind = 'wife'
+		) s
+		WHERE s.id <> t.rid AND s.kind = t.kind AND s.status <> 'rejected'
+			AND LOWER(BTRIM(s.name)) = LOWER(BTRIM(t.name))
+		ORDER BY t.n, s.id`, pq.Array(ids), pq.Array(fathers), pq.Array(names), pq.Array(kinds)); err != nil {
 		return nil, err
 	}
-	out := map[int][]models.PersonRef{}
+	out := make([][]models.PersonRef, len(named))
+	for i := range out {
+		out[i] = []models.PersonRef{}
+	}
 	for _, f := range found {
-		out[f.RID] = append(out[f.RID], models.PersonRef{ID: f.ID, Name: f.Name, AltName: f.AltName})
+		out[f.N-1] = append(out[f.N-1], models.PersonRef{ID: f.ID, Name: f.Name, AltName: f.AltName})
 	}
 	return out, nil
 }

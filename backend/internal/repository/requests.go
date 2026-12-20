@@ -246,6 +246,12 @@ func (b brought) lock(tx *sqlx.Tx) error {
 			ids = append(ids, *p.was.ParentID)
 		}
 	}
+	return lockPeople(tx, ids, b.added)
+}
+
+// lockPeople locks the people, parents first, then all the children, hidden
+// ones too, of the parents.
+func lockPeople(tx *sqlx.Tx, ids, parents []int) error {
 	ids, err := parentsFirst(tx, ids)
 	if err != nil {
 		return err
@@ -254,7 +260,7 @@ func (b brought) lock(tx *sqlx.Tx) error {
 		ORDER BY o.n FOR UPDATE OF p`, pq.Array(ids)); err != nil {
 		return err
 	}
-	_, err = tx.Exec("SELECT 1 FROM persons WHERE parent_id = ANY($1) ORDER BY id FOR UPDATE", pq.Array(b.added))
+	_, err = tx.Exec("SELECT 1 FROM persons WHERE parent_id = ANY($1) ORDER BY id FOR UPDATE", pq.Array(parents))
 	return err
 }
 

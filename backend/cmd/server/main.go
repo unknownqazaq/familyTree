@@ -137,6 +137,8 @@ func main() {
 			admin.GET("/deletions", adminHandler.GetDeletions)
 			admin.PUT("/deletions/:id/approve", adminHandler.ApproveDelete)
 			admin.PUT("/deletions/:id/refuse", adminHandler.RefuseDelete)
+			admin.GET("/requests", familyHandler.OpenRequests)
+			admin.PUT("/requests/:id", familyHandler.DecideRequest)
 			admin.GET("/recent-persons", adminHandler.GetRecentPersons)
 			admin.POST("/backup", adminHandler.CreateBackup)
 			admin.GET("/backups", adminHandler.ListBackups)

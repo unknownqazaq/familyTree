@@ -74,3 +74,12 @@ type SaveFamilyRequest struct {
 	Source  *string               `json:"source"`
 	Changes []models.FamilyChange `json:"changes"`
 }
+
+// DecideRequestRequest is a moderator's decision of a whole change request.
+type DecideRequestRequest struct {
+	Version string `json:"version" binding:"required"`
+	// Accept lists the accepted items. An empty list declines everything, so a
+	// missing one is an error.
+	Accept []int   `json:"accept" binding:"required"`
+	Note   *string `json:"note"`
+}

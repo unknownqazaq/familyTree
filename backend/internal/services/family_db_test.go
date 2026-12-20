@@ -1393,3 +1393,705 @@ func TestUnseen(t *testing.T) {
 	f.decide(ids[3], "declined")
 	want(uAuthor, 1)
 }
+
+// cards are the open requests as a moderator sees them.
+func (f *famFx) cards() []models.RequestCard {
+	f.t.Helper()
+	cards, err := f.svc.OpenRequests()
+	f.must(err)
+	return cards
+}
+
+func (f *famFx) card(request int) models.RequestCard {
+	f.t.Helper()
+	for _, c := range f.cards() {
+		if c.ID == request {
+			return c
+		}
+	}
+	f.t.Fatalf("no card of request %d", request)
+	return models.RequestCard{}
+}
+
+// on finds the item of the card; person 0 is one who is gone.
+func (f *famFx) on(card models.RequestCard, action string, person int) models.CardItem {
+	f.t.Helper()
+	for _, i := range card.Items {
+		if i.Action == action && (person == 0 && i.PersonID == nil || i.PersonID != nil && *i.PersonID == person) {
+			return i
+		}
+	}
+	f.t.Fatalf("no item %q about %d on the card %d", action, person, card.ID)
+	return models.CardItem{}
+}
+
+func ids(items ...models.CardItem) []int {
+	out := []int{}
+	for _, i := range items {
+		out = append(out, i.ID)
+	}
+	return out
+}
+
+// judge decides the request as it is shown now.
+func (f *famFx) judge(request int, accept ...models.CardItem) (string, error) {
+	f.t.Helper()
+	return f.svc.DecideRequest(request, f.card(request).Version, ids(accept...), nil, uStaff)
+}
+
+func (f *famFx) judged(want string, request int, accept ...models.CardItem) {
+	f.t.Helper()
+	got, err := f.judge(request, accept...)
+	if err != nil || got != want || f.status(request) != want {
+		f.t.Fatalf("%q, %v, stored %s; want %s", got, err, f.status(request), want)
+	}
+}
+
+// badSelection: refused, and nothing is written.
+func (f *famFx) badSelection(request int, accept ...models.CardItem) {
+	f.t.Helper()
+	tables := []string{"persons", "change_requests", "change_items", "person_moderation_notes"}
+	was := []string{}
+	for _, name := range tables {
+		was = append(was, f.table(name))
+	}
+	if _, err := f.judge(request, accept...); !errors.Is(err, ErrBadSelection) {
+		f.t.Fatalf("accepting %v: %v", ids(accept...), err)
+	}
+	for i, name := range tables {
+		if f.table(name) != was[i] {
+			f.t.Errorf("%s changed", name)
+		}
+	}
+}
+
+func (f *famFx) wantItem(i models.CardItem, blocked string, needs ...int) {
+	f.t.Helper()
+	if i.Blocked != blocked || fmt.Sprint(i.Needs) != fmt.Sprint(append([]int{}, needs...)) {
+		f.t.Fatalf("%s %v: blocked %q, needs %v; want %q, %v", i.Action, i.PersonID, i.Blocked, i.Needs, blocked, needs)
+	}
+}
+
+func (f *famFx) exists(id int) bool {
+	f.t.Helper()
+	return f.count("SELECT COUNT(*) FROM persons WHERE id = $1", id) == 1
+}
+
+func (f *famFx) results(request int) string {
+	f.t.Helper()
+	var out []string
+	f.must(f.db.Select(&out, "SELECT COALESCE(result, '-') FROM change_items WHERE request_id = $1 ORDER BY id", request))
+	return strings.Join(out, " ")
+}
+
+// edit changes the record on the page of the person.
+func (f *famFx) edit(id, user int, change func(*models.Person)) {
+	f.t.Helper()
+	p := f.person(id)
+	change(&p)
+	f.must(f.repo.Update(&p, repository.Editor{UserID: user, Staff: user == uStaff}))
+}
+
+func TestDecide_Partial(t *testing.T) {
+	f := newFamFx(t)
+	f.db.MustExec("UPDATE users SET first_name = 'Aida', last_name = 'S' WHERE id = 7")
+	head := f.live("Head", f.live("Root", 0))
+	a, b := f.live("A", head), f.live("B", head)
+	source := " Book "
+	res, err := f.svc.Save(head, f.family(head, uAuthor).Version, &source, planOps{
+		opNamed(opAdd("n1", toID(head)), "New one"), opNamed(opAddWife("n2", toID(head)), "Wife"), opNamed(opAdd("n3", toID(head)), "Third"),
+		opRename(a), opDelete(b)}, uAuthor, "user")
+	f.must(err)
+	req, one, wife, third := *res.RequestID, res.Created["n1"], res.Created["n2"], res.Created["n3"]
+	f.edit(one, uStaff, func(p *models.Person) { p.Name = "Corrected" })
+	f.edit(third, uAuthor, func(p *models.Person) { p.Reference, p.History = strp("Own"), strp("Told") })
+
+	card := f.card(req)
+	if card.Author == nil || *card.Author != (models.UserRef{ID: uAuthor, Name: "Aida S"}) || card.Generation == nil || *card.Generation != 2 ||
+		card.FamilyName != "Head" || *card.FamilyID != head || *card.Source != "Book" || len(card.Items) != 5 || card.Version == "" || card.Path == nil {
+		t.Errorf("card %+v", card)
+	}
+	first := f.on(card, "add", one)
+	if first.Now == nil || first.Now.Name != "Corrected" || !reflect.DeepEqual(first.Warnings, []string{"changed"}) {
+		t.Errorf("corrected: %+v", first)
+	}
+	if i := f.on(card, "add", third); i.Now != nil || !reflect.DeepEqual(i.Texts, map[string]string{"reference": "Own", "history": "Told"}) {
+		t.Errorf("third: %+v", i)
+	}
+	status, err := f.svc.DecideRequest(req, card.Version, ids(first, f.on(card, "add", third), f.on(card, "change", a), f.on(card, "delete", b)), strp(" Who is she? "), uStaff)
+	if err != nil || status != "partial" || f.status(req) != "partial" {
+		t.Fatalf("%q, %v", status, err)
+	}
+	if p := f.person(one); p.Status != "published" || p.Name != "Corrected" || p.Reference == nil || *p.Reference != "Book" {
+		t.Errorf("one: %+v", p)
+	}
+	if p := f.person(third); p.Status != "published" || *p.Reference != "Own" {
+		t.Errorf("third: %+v", p)
+	}
+	if p := f.person(wife); p.Status != "rejected" || p.Reference != nil || *p.ParentID != head {
+		t.Errorf("wife: %+v", p)
+	}
+	note, err := f.repo.GetModerationNote(wife)
+	f.must(err)
+	if note == nil || note.Action != "rejected" || *note.Note != "Who is she?" {
+		t.Errorf("note: %+v", note)
+	}
+	if f.person(a).Name != "Басқа" || f.exists(b) {
+		t.Error("the changes were not applied")
+	}
+	if n := f.count("SELECT COUNT(*) FROM person_edit_reviews"); n != 0 {
+		t.Errorf("%d edit reviews", n)
+	}
+	if got := f.results(req); got != "accepted declined accepted accepted accepted" {
+		t.Errorf("results %s", got)
+	}
+	if i := f.item(req, "add", one); i.After.Name != "Corrected" || *i.After.ParentName != "Head" {
+		t.Errorf("after: %+v", i.After)
+	}
+	mine, err := f.svc.MyRequest(req, uAuthor)
+	f.must(err)
+	if mine.Seen || mine.Note == nil || *mine.Note != "Who is she?" || mine.DecidedAt == nil ||
+		f.count("SELECT COUNT(*) FROM change_requests WHERE decided_by = $1", uStaff) != 1 {
+		t.Errorf("the answer: %+v", mine)
+	}
+	if len(f.cards()) != 0 {
+		t.Error("still open")
+	}
+	if _, err := f.svc.DecideRequest(req, card.Version, nil, nil, uStaff); !errors.Is(err, ErrFamilyChanged) {
+		t.Errorf("again: %v", err)
+	}
+	if _, err := f.svc.DecideRequest(req+100, card.Version, nil, nil, uStaff); !errors.Is(err, ErrNoRequest) {
+		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestDecide_Dependencies(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	old := f.live("Old", head)
+	k1, k2 := f.live("K1", old), f.live("K2", old)
+	res := f.save(old, uAuthor, opAdd("n", toID(head)), opNamed(opAdd("g", toKey("n")), "Grandchild"), opMove(k1, toKey("n")), opDelete(k2), opDelete(old))
+	req, n := *res.RequestID, res.Created["n"]
+	card := f.card(req)
+	father, grandchild := f.on(card, "add", n), f.on(card, "add", res.Created["g"])
+	move, del, gone := f.on(card, "change", k1), f.on(card, "delete", old), f.on(card, "delete", k2)
+	f.wantItem(father, "")
+	f.wantItem(grandchild, "", father.ID)
+	f.wantItem(move, "", father.ID)
+	f.wantItem(gone, "")
+	f.wantItem(del, "", move.ID, gone.ID)
+	if del.ChildrenCount != 2 {
+		t.Errorf("%d children", del.ChildrenCount)
+	}
+
+	f.badSelection(req, grandchild)
+	f.badSelection(req, del)
+	f.badSelection(req, father, move, del)
+	f.badSelection(req, father, father)
+	f.badSelection(req, models.CardItem{RequestItem: models.RequestItem{ID: del.ID + 1000}})
+	f.judged("accepted", req, del, gone, move, grandchild, father)
+	if f.exists(old) || f.exists(k2) || f.parentOf(k1) != n || f.person(n).Status != "published" || f.person(res.Created["g"]).Status != "published" {
+		t.Error("not applied")
+	}
+}
+
+func TestDecide_ChangedSince(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a := f.add(uAuthor, "A", head, "public", "published")
+	f.live("Son", a)
+	req := *f.save(head, uAuthor, opRename(a)).RequestID
+	if i := f.on(f.card(req), "change", a); i.Now != nil || !reflect.DeepEqual(i.Warnings, []string{"children_stay"}) || i.ChildrenCount != 1 {
+		t.Errorf("before: %+v", i)
+	}
+	f.edit(a, uAuthor, func(p *models.Person) { p.Name, p.History, p.Gender = "Edited", strp("Told"), "f" })
+	i := f.on(f.card(req), "change", a)
+	if i.Now == nil || i.Now.Name != "Edited" || !reflect.DeepEqual(i.Warnings, []string{"changed", "children_stay"}) {
+		t.Errorf("after: %+v", i)
+	}
+	f.judged("accepted", req, i)
+	if p := f.person(a); p.Name != "Басқа" || p.History == nil || *p.History != "Told" || p.Gender != "f" {
+		t.Errorf("%+v", p)
+	}
+	// The edit still waits for its own review. To revert it leaves the new name.
+	f.must(f.svcPersons().RevertEdit(a, f.person(a).UpdatedAt, nil))
+	if p := f.person(a); p.Name != "Басқа" || p.History != nil || p.Gender != "m" {
+		t.Errorf("reverted: %+v", p)
+	}
+}
+
+func (f *famFx) svcPersons() *PersonService { return NewPersonService(f.repo) }
+
+func TestDecide_HiddenChildBlocksDelete(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a, b := f.live("A", head), f.live("B", head)
+	req := *f.save(head, uAuthor, opDelete(a), opDelete(b)).RequestID
+	child := f.add(uOther, "Hidden", a, "private", "published")
+	card := f.card(req)
+	blocked := f.on(card, "delete", a)
+	f.wantItem(blocked, "has_children")
+	f.badSelection(req, blocked)
+	f.judged("partial", req, f.on(card, "delete", b))
+	if !f.exists(a) || f.exists(b) || f.parentOf(child) != a {
+		t.Error("the hidden child")
+	}
+}
+
+func TestDecide_FatherDeletedElsewhere(t *testing.T) {
+	f := newFamFx(t)
+	head, other := f.live("Head", 0), f.live("Other", 0)
+	a := f.live("A", other)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)), opNamed(opAdd("g", toKey("n")), "Grandchild"), opMove(a, toID(head)), opOrder(toID(head), models.Ref{Key: "n"}, models.Ref{ID: a}))
+	req, n := *res.RequestID, res.Created["n"]
+	second := *f.save(other, uOther, opAdd("n", toID(other))).RequestID
+	f.must(f.repo.Delete(head))
+
+	cards := f.cards()
+	if len(cards) != 2 || cards[0].ID != req || cards[1].ID != second {
+		t.Fatalf("cards %+v", cards)
+	}
+	card := cards[0]
+	if card.FamilyID != nil || card.FamilyName != "Head" || card.Generation != nil || card.Path == nil {
+		t.Errorf("card %+v", card)
+	}
+	father := f.on(card, "add", n)
+	f.wantItem(father, "parent_gone")
+	f.wantItem(f.on(card, "change", a), "parent_gone")
+	f.wantItem(f.on(card, "add", res.Created["g"]), "needs", father.ID)
+	f.wantItem(f.on(card, "order", 0), "gone")
+	for _, i := range card.Items {
+		f.badSelection(req, i)
+	}
+	// The author renames their own one: the stored father is nobody by now.
+	f.save(n, uAuthor, opNamed(opRename(n), "Renamed"))
+	f.wantItem(f.on(f.card(req), "add", n), "parent_gone")
+
+	f.judged("declined", req)
+	if f.person(n).Status != "rejected" || f.person(res.Created["g"]).Status != "rejected" || f.parentOf(res.Created["g"]) != n || f.parentOf(a) != other {
+		t.Error("not declined as it was")
+	}
+}
+
+func TestDecide_StaleCard(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a := f.live("A", head)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)), opRename(a))
+	req, n := *res.RequestID, res.Created["n"]
+	stale := func(what string, change func()) {
+		t.Helper()
+		card := f.card(req)
+		if again := f.card(req); again.Version != card.Version {
+			t.Fatal("another version of the same card")
+		}
+		change()
+		was := f.table("persons")
+		for _, accept := range [][]int{nil, ids(card.Items...)} {
+			if _, err := f.svc.DecideRequest(req, card.Version, accept, nil, uStaff); !errors.Is(err, ErrFamilyChanged) {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if f.table("persons") != was || f.status(req) != "open" {
+			t.Errorf("%s: something changed", what)
+		}
+	}
+	stale("history", func() { f.edit(n, uAuthor, func(p *models.Person) { p.History = strp("Told") }) })
+	stale("name", func() { f.edit(a, uOther, func(p *models.Person) { p.Name = "Edited" }) })
+	stale("request", func() { f.save(head, uAuthor, opAdd("m", toID(head)), opRename(a)) })
+	stale("child", func() { f.live("Son", a) })
+	f.judged("accepted", req, f.card(req).Items...)
+}
+
+func TestDecide_TwoAtOnce(t *testing.T) {
+	f := newFamFx(t)
+	for round := 0; round < 10; round++ {
+		head := f.live("Head", 0)
+		res := f.save(head, uAuthor, opAdd("n", toID(head)))
+		card := f.card(*res.RequestID)
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, accept := range [][]int{ids(card.Items...), nil} {
+			wg.Add(1)
+			go func(i int, accept []int) {
+				defer wg.Done()
+				_, errs[i] = f.svc.DecideRequest(card.ID, card.Version, accept, nil, uStaff)
+			}(i, accept)
+		}
+		wg.Wait()
+		if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), ErrFamilyChanged) {
+			t.Fatalf("round %d: %v", round, errs)
+		}
+		want := [2]string{"published", "accepted"}
+		if errs[0] != nil {
+			want = [2]string{"rejected", "declined"}
+		}
+		if got := [2]string{f.person(res.Created["n"]).Status, f.status(card.ID)}; got != want {
+			t.Fatalf("round %d: %v, want %v", round, got, want)
+		}
+	}
+}
+
+func TestDecide_WhileWithdrawing(t *testing.T) {
+	f := newFamFx(t)
+	for round := 0; round < 20; round++ {
+		head := f.live("Head", 0)
+		a := f.live("A", head)
+		res := f.save(head, uAuthor, opAdd("n", toID(head)), opMove(a, toKey("n")))
+		card := f.card(*res.RequestID)
+		start := make(chan struct{})
+		decided, withdrawn := make(chan error, 1), make(chan error, 1)
+		go func() {
+			<-start
+			_, err := f.svc.DecideRequest(card.ID, card.Version, ids(card.Items...), nil, uStaff)
+			decided <- err
+		}()
+		go func() {
+			<-start
+			withdrawn <- f.svc.WithdrawRequest(card.ID, uAuthor)
+		}()
+		close(start)
+		dErr, wErr := <-decided, <-withdrawn
+		switch {
+		case dErr == nil && errors.Is(wErr, ErrRequestClosed):
+			if f.person(res.Created["n"]).Status != "published" || f.parentOf(a) != res.Created["n"] || f.status(card.ID) != "accepted" {
+				t.Fatalf("round %d: accepted by half", round)
+			}
+		case wErr == nil && errors.Is(dErr, ErrFamilyChanged):
+			if f.exists(res.Created["n"]) || f.parentOf(a) != head || f.status(card.ID) != "withdrawn" {
+				t.Fatalf("round %d: withdrawn by half", round)
+			}
+		default:
+			t.Fatalf("round %d: decide %v, withdraw %v", round, dErr, wErr)
+		}
+	}
+}
+
+func TestDecide_OrderSkipsGoneKeepsNew(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a, b, c := f.live("A", head), f.live("B", head), f.live("C", head)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)),
+		opOrder(toID(head), models.Ref{ID: c}, models.Ref{ID: b}, models.Ref{Key: "n"}, models.Ref{ID: a}))
+	req := *res.RequestID
+	if i := f.on(f.card(req), "order", head); i.Now != nil || len(i.Warnings) != 0 || i.Blocked != "" {
+		t.Errorf("order: %+v", i)
+	}
+	late := f.live("Late", head)
+	if i := f.on(f.card(req), "order", head); i.Now != nil {
+		t.Errorf("a newcomer is no change of the order: %+v", i.Now)
+	}
+	f.must(f.repo.Delete(b))
+	i := f.on(f.card(req), "order", head)
+	if i.Now == nil || len(i.Now.Order) != 4 || !reflect.DeepEqual(i.Warnings, []string{"changed"}) {
+		t.Errorf("order: %+v", i)
+	}
+	f.judged("accepted", req, f.card(req).Items...)
+	f.wantPlaces([]int{c, res.Created["n"], a, late}, 1, 2, 3, 0)
+}
+
+// Neither move may put a person under their own descendant on the way.
+func TestDecide_TurnsALineRound(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	upper := f.live("Upper", head)
+	middle := f.live("Middle", upper)
+	lower := f.live("Lower", middle)
+	// The requests of one family keep the order they were asked in.
+	req := *f.save(head, uAuthor, opMove(lower, toID(head)), opMove(upper, toID(lower))).RequestID
+	f.db.MustExec(`UPDATE change_items SET (person_id, before, after) =
+		(SELECT o.person_id, o.before, o.after FROM change_items o WHERE o.id <> change_items.id AND o.request_id = change_items.request_id)
+		WHERE request_id = $1`, req)
+	f.wantLines(req, "change Upper", "change Lower")
+	card := f.card(req)
+	up, down := f.on(card, "change", lower), f.on(card, "change", upper)
+	f.wantItem(up, "")
+	f.wantItem(down, "", up.ID)
+	f.badSelection(req, down)
+	f.judged("accepted", req, down, up)
+	if f.parentOf(lower) != head || f.parentOf(upper) != lower || f.parentOf(middle) != upper {
+		t.Errorf("fathers %d %d %d", f.parentOf(lower), f.parentOf(upper), f.parentOf(middle))
+	}
+}
+
+func TestDecide_Cycle(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a, b, c := f.live("A", head), f.live("B", head), f.live("C", head)
+	req := *f.save(head, uAuthor, opMove(a, toID(b)), opRename(c)).RequestID
+	f.edit(b, uStaff, func(p *models.Person) { p.ParentID = &a })
+	card := f.card(req)
+	f.wantItem(f.on(card, "change", a), "cycle")
+	f.badSelection(req, f.on(card, "change", a))
+	f.judged("partial", req, f.on(card, "change", c))
+
+	// Each of the two is possible, both are not.
+	x, y := f.live("X", head), f.live("Y", head)
+	req = *f.save(head, uAuthor, opMove(x, toID(y)), opRename(y)).RequestID
+	f.db.MustExec(`UPDATE change_items SET after = jsonb_set(after, '{parent_id}', to_jsonb($2::int)) WHERE person_id = $1`, y, x)
+	card = f.card(req)
+	f.wantItem(f.on(card, "change", y), "")
+	f.wantItem(f.on(card, "change", x), "cycle") // asked for later
+
+	// No loop when all are accepted, and none is needed by another alone.
+	z, low := f.live("Z", 0), f.live("Low", 0)
+	f.edit(low, uStaff, func(p *models.Person) { p.ParentID = &z })
+	one := f.live("One", head)
+	req = *f.save(z, uAuthor, opMove(low, toID(head)), opMove(z, toID(one)), opMove(one, toID(low))).RequestID
+	card = f.card(req)
+	first, second, third := f.on(card, "change", low), f.on(card, "change", z), f.on(card, "change", one)
+	for _, i := range []models.CardItem{first, second, third} {
+		f.wantItem(i, "")
+	}
+	f.badSelection(req, second, third)
+	f.judged("accepted", req, second, third, first)
+	if f.parentOf(low) != head || f.parentOf(one) != low || f.parentOf(z) != one {
+		t.Error("not applied")
+	}
+}
+
+// The author deletes their own new person while a published child is leaving.
+func TestDecide_AddAndDelete(t *testing.T) {
+	f := newFamFx(t)
+	build := func() (req, n, kid int) {
+		t.Helper()
+		head := f.live("Head", 0)
+		res := f.save(head, uAuthor, opAdd("n", toID(head)))
+		n = res.Created["n"]
+		kid = f.live("Kid", n)
+		f.save(head, uAuthor, opMove(kid, toID(head)), opDelete(n))
+		f.wantLines(*res.RequestID, "add Жаңа", "change Kid", "delete Жаңа")
+		return *res.RequestID, n, kid
+	}
+	pick := func(req, n, kid int) (add, move, del models.CardItem) {
+		t.Helper()
+		card := f.card(req)
+		add, move, del = f.on(card, "add", n), f.on(card, "change", kid), f.on(card, "delete", n)
+		f.wantItem(add, "")
+		f.wantItem(del, "", move.ID)
+		return add, move, del
+	}
+	for _, tc := range []struct {
+		name         string
+		add, del     bool
+		want, result string
+	}{
+		{"both", true, true, "accepted", "accepted accepted accepted"},
+		{"only the deletion", false, true, "partial", "declined accepted accepted"},
+		{"only the person", true, false, "partial", "accepted accepted declined"},
+		{"neither", false, false, "partial", "declined accepted declined"},
+	} {
+		req, n, kid := build()
+		add, move, del := pick(req, n, kid)
+		accept := []models.CardItem{move}
+		if tc.add {
+			accept = append(accept, add)
+		}
+		if tc.del {
+			accept = append(accept, del)
+		}
+		f.judged(tc.want, req, accept...)
+		if got := f.results(req); got != tc.result || f.exists(n) == tc.del {
+			t.Errorf("%s: results %s, exists %v", tc.name, got, f.exists(n))
+		}
+		if !tc.del {
+			want := map[bool]string{true: "published", false: "rejected"}[tc.add]
+			if got := f.person(n).Status; got != want {
+				t.Errorf("%s: %s", tc.name, got)
+			}
+		}
+		if f.parentOf(kid) == 0 {
+			t.Errorf("%s: the child lost its father", tc.name)
+		}
+	}
+}
+
+// The deletion waits until the request that takes the child away is decided.
+func TestDecide_MoveInAnotherRequest(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	a := f.live("A", head)
+	kid := f.live("Kid", a)
+	first := *f.save(a, uAuthor, opMove(kid, toID(uncle))).RequestID
+	second := f.save(head, uAuthor, opRename(a)).RequestID
+	f.db.MustExec("UPDATE change_items SET action = 'delete', after = NULL WHERE request_id = $1", *second)
+	f.wantItem(f.on(f.card(*second), "delete", a), "has_children")
+	f.judged("accepted", first, f.card(first).Items...)
+	f.judged("accepted", *second, f.card(*second).Items...)
+	if f.exists(a) || f.parentOf(kid) != uncle {
+		t.Error("not applied")
+	}
+}
+
+// A new father who waits in another request is nobody yet, whoever's it is.
+func TestDecide_FatherInAnotherRequest(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	a := f.live("A", uncle)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)))
+	n := res.Created["n"]
+	second := *f.save(uncle, uAuthor, opMove(a, toID(n)), opAdd("m", toID(uncle))).RequestID
+	if second == *res.RequestID {
+		t.Fatal("one request")
+	}
+	card := f.card(second)
+	f.wantItem(f.on(card, "change", a), "parent_gone")
+	f.badSelection(second, f.on(card, "change", a))
+	f.judged("accepted", *res.RequestID, f.card(*res.RequestID).Items...)
+	f.judged("accepted", second, f.card(second).Items...)
+	if f.parentOf(a) != n {
+		t.Error("not moved")
+	}
+	// Nor is one who was hidden meanwhile.
+	wife := f.live("W", uncle)
+	f.db.MustExec("UPDATE persons SET kind = 'wife', gender = 'f' WHERE id = $1", wife)
+	third := *f.save(uncle, uAuthor, opAdd("k", toID(uncle)), opAdd("l", toID(wife))).RequestID
+	f.edit(uncle, uStaff, func(p *models.Person) { p.Access = "private" })
+	for _, i := range f.card(third).Items { // the mother is seen, but not her husband
+		f.wantItem(i, "parent_gone")
+	}
+}
+
+func TestDecide_LockedElsewhere(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	a := f.add(uOther, "A", head, "public", "published")
+	b := f.add(uOther, "B", head, "public", "published")
+	req := *f.save(head, uAuthor, opMove(a, toID(uncle)), opDelete(b)).RequestID
+	for _, id := range []int{a, b} {
+		f.reject(id, 1, "No")
+	}
+	f.save(head, uOther, opRename(a), opRename(b))
+	card := f.card(req)
+	f.wantItem(f.on(card, "change", a), "invalid")
+	f.wantItem(f.on(card, "delete", b), "invalid")
+	f.judged("declined", req)
+	if f.person(a).Status != "pending" || f.parentOf(a) != head {
+		t.Errorf("%+v", f.person(a))
+	}
+}
+
+func TestDecide_WivesNeedAHusband(t *testing.T) {
+	f := newFamFx(t)
+	head, other := f.live("Head", 0), f.live("Other", 0)
+	a := f.live("A", head)
+	wife := f.live("W", other)
+	f.db.MustExec("UPDATE persons SET kind = 'wife', gender = 'f' WHERE id = $1", wife)
+	first := *f.save(other, uAuthor, opMove(wife, toID(a))).RequestID
+	second := *f.save(head, uAuthor, opGender(a, "f")).RequestID
+	f.wantItem(f.card(first).Items[0], "")
+	f.wantItem(f.card(second).Items[0], "")
+	f.judged("accepted", second, f.card(second).Items...)
+	f.wantItem(f.card(first).Items[0], "invalid")
+	// A man again by the same request that brings the wife.
+	f.save(a, uAuthor, opGender(a, "m"))
+	f.db.MustExec("UPDATE change_items SET request_id = $1 WHERE person_id = $2 AND result IS NULL", first, a)
+	card := f.card(first)
+	man := f.on(card, "change", a)
+	f.wantItem(f.on(card, "change", wife), "", man.ID)
+	f.judged("accepted", first, card.Items...)
+
+	third := *f.save(other, uAuthor, opGender(other, "f"), opMove(a, toID(other))).RequestID
+	f.wantItem(f.on(f.card(third), "change", other), "")
+	hidden := f.add(uOther, "Hidden", other, "private", "published")
+	f.db.MustExec("UPDATE persons SET kind = 'wife', gender = 'f' WHERE id = $1", hidden)
+	f.wantItem(f.on(f.card(third), "change", other), "invalid")
+	if f.person(a).Gender != "m" || f.parentOf(wife) != a {
+		t.Error("not applied")
+	}
+}
+
+func TestDecide_Warnings(t *testing.T) {
+	f := newFamFx(t)
+	root := f.live("Root", 0)
+	head := f.live("Head", root)
+	a, b, c := f.live("A", head), f.live("B", head), f.live("C", head)
+	f.add(uOther, "Айдос", head, "private", "published")
+	res := f.save(head, uAuthor, opNamed(opAdd("n", toID(head)), " айдос"), opNamed(opRename(a), "B"), opGender(b, "f"), opMove(c, toID(a)))
+	req := *res.RequestID
+	f.edit(root, uStaff, func(p *models.Person) { p.Access = "private" })
+	card := f.card(req)
+	for _, tc := range []struct {
+		action string
+		person int
+		want   []string
+	}{
+		{"add", res.Created["n"], []string{"namesake", "hidden_father"}},
+		{"change", a, []string{"namesake"}},
+		{"change", b, []string{}},
+		{"change", c, []string{"hidden_father"}},
+	} {
+		i := f.on(card, tc.action, tc.person)
+		if i.Blocked != "" || !reflect.DeepEqual(i.Warnings, tc.want) {
+			t.Errorf("%s %d: blocked %q, warnings %q, want %q", tc.action, tc.person, i.Blocked, i.Warnings, tc.want)
+		}
+	}
+}
+
+// A deletion by a moderator ends whatever else was open about the person.
+func TestDecide_DeleteCleansUp(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a := f.add(uAuthor, "A", head, "public", "published")
+	f.edit(a, uAuthor, func(p *models.Person) { p.History = strp("Told") })
+	f.must(f.repo.RequestDelete(a, uAuthor))
+	f.db.MustExec("INSERT INTO person_moderation_notes (person_id, action, note) VALUES ($1, 'kept', 'No')", a)
+	req := *f.save(head, uAuthor, opDelete(a)).RequestID
+	f.judged("accepted", req, f.card(req).Items...)
+	for _, name := range []string{"person_delete_requests", "person_edit_reviews", "person_moderation_notes"} {
+		if f.table(name) != "[]" {
+			t.Errorf("%s: %s", name, f.table(name))
+		}
+	}
+	if i := f.items(req)[0]; f.exists(a) || i.PersonID != nil || i.Before.Name != "A" {
+		t.Errorf("the request no longer tells who it was: %+v", i)
+	}
+}
+
+// People of open requests are decided there and nowhere else.
+func TestDecide_QueuesAndCounts(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	old := f.add(uAuthor, "Old", head, "public", "rejected")
+	f.reject(old, 1, "No source")
+	f.db.MustExec("INSERT INTO person_once_public (person_id) VALUES ($1)", old)
+	f.must(f.repo.RequestDelete(old, uAuthor))
+	queues := func(pending, deletions, requests int) {
+		t.Helper()
+		counts, err := f.repo.ModerationCounts()
+		f.must(err)
+		p, err := f.repo.GetPending(10)
+		f.must(err)
+		d, err := f.repo.GetDeletions(10)
+		f.must(err)
+		if want := (models.ModerationCounts{Pending: pending, Deletions: deletions, Requests: requests}); counts != want ||
+			len(p) != pending || len(d) != deletions || len(f.cards()) != requests {
+			t.Errorf("counts %+v, lists %d %d %d, want %+v", counts, len(p), len(d), len(f.cards()), want)
+		}
+	}
+	queues(0, 1, 0)
+	first := *f.save(head, uAuthor, opAdd("n", toID(head)), opNamed(opRename(old), "Old")).RequestID
+	second := *f.save(uncle, uAuthor, opAdd("n", toID(uncle))).RequestID
+	queues(0, 0, 2)
+	f.must(f.svc.WithdrawRequest(second, uAuthor))
+	queues(0, 0, 1)
+	f.judged("declined", first)
+	queues(0, 1, 0)
+}
+
+func TestDecide_Note(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)))
+	req := *res.RequestID
+	version := f.card(req).Version
+	if _, err := f.svc.DecideRequest(req, version, nil, strp(strings.Repeat("ә", 501)), uStaff); !errors.Is(err, ErrNoteTooLong) {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := f.svc.DecideRequest(req, version, nil, strp("  "), uStaff); err != nil {
+		t.Error(err)
+	}
+	if n := f.count("SELECT COUNT(*) FROM change_requests WHERE note IS NULL AND status = 'declined'"); n != 1 {
+		t.Error("an empty note is no note")
+	}
+}

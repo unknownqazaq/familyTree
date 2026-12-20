@@ -187,11 +187,11 @@ func (r *PersonRepository) GetDeletions(limit int) ([]models.DeletionItem, error
 			EXISTS (SELECT 1 FROM persons w WHERE w.parent_id = p.id AND w.kind = 'wife') AS has_wives,
 			u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM person_delete_requests d JOIN persons p ON p.id = d.person_id LEFT JOIN users u ON u.id = d.requested_by
-		ORDER BY d.created_at, p.id LIMIT $1`, limit); err != nil {
+		WHERE `+notLockedSQL+` ORDER BY d.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
 	r.setRowCounts(rows)
-	places, err := r.places(rows)
+	places, err := places(r.db, personIDs(rows))
 	if err != nil {
 		return nil, err
 	}

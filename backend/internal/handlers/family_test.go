@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"family-tree/internal/middleware"
 	"family-tree/internal/models"
 	"family-tree/internal/repository"
 	"family-tree/internal/services"
@@ -22,6 +23,14 @@ type familyRepo struct {
 	viewer repository.Viewer
 	save   repository.FamilySave
 	limit  int
+	decided
+}
+
+type decided struct {
+	request, moderator int
+	version            string
+	accept             []int
+	note               *string
 }
 
 func (m *familyRepo) GetFamily(id int, v repository.Viewer) (*models.Family, error) {
@@ -69,6 +78,19 @@ func (m *familyRepo) UnseenRequests(userID int) (int, error) {
 func (m *familyRepo) MarkRequestsSeen(userID int) error {
 	m.viewer.UserID = userID
 	return m.err
+}
+
+func (m *familyRepo) GetRequestCards(limit int) ([]models.RequestCard, error) {
+	m.limit = limit
+	return []models.RequestCard{{
+		Request: models.Request{ID: 5, Status: "open", Seen: true}, Path: []models.PersonRef{}, Version: "v",
+		Items: []models.CardItem{{RequestItem: models.RequestItem{ID: 2, Action: "delete"}, Texts: map[string]string{}, Warnings: []string{}, Blocked: "gone", Needs: []int{}}},
+	}}, m.err
+}
+
+func (m *familyRepo) DecideRequest(id int, version string, accept []int, note *string, moderator int) (string, error) {
+	m.decided = decided{id, moderator, version, accept, note}
+	return "partial", m.err
 }
 
 // hiddenPersonRepo holds one person whom the caller cannot see.
@@ -259,6 +281,93 @@ func TestRequests_Statuses(t *testing.T) {
 		w := send(&familyRepo{err: errors.New("pq: secret detail")}, which, "/x/5")
 		if w.Code != 500 || w.Body.String() != `{"error":"`+which+`"}` || !strings.Contains(logged.String(), "secret detail") {
 			t.Errorf("%s: %d %s, logged %q", which, w.Code, w.Body, logged.String())
+		}
+	}
+}
+
+func TestDecideRequest_Statuses(t *testing.T) {
+	put := func(repo *familyRepo, path, body string) *httptest.ResponseRecorder {
+		return sendAs("staff", http.MethodPut, path, body, NewFamilyHandler(services.NewFamilyService(repo)).DecideRequest)
+	}
+	const ok = `{"version":"v","accept":[3,2],"note":" Why? "}`
+	for _, tc := range []struct {
+		name, path, body string
+		err              error
+		code             int
+		want             string
+	}{
+		{"decided", "/x/5", ok, nil, 200, `{"status":"partial"}`},
+		{"changed", "/x/5", ok, repository.ErrFamilyChanged, 409, `{"error":"request changed"}`},
+		{"missing", "/x/5", ok, repository.ErrNoRequest, 404, `{"error":"request not found"}`},
+		{"bad selection", "/x/5", ok, repository.ErrBadSelection, 400, `{"error":"bad selection"}`},
+		{"long note", "/x/5", `{"version":"v","accept":[],"note":"` + strings.Repeat("ә", 501) + `"}`, nil, 400, `{"error":"note too long"}`},
+		{"failure", "/x/5", ok, errors.New("pq: secret detail"), 500, `{"error":"failed to decide request"}`},
+		{"bad id", "/x/99999999999", ok, nil, 400, `{"error":"invalid id"}`},
+		{"nothing said of what to accept", "/x/5", `{"version":"v"}`, nil, 400, ""},
+		{"no version", "/x/5", `{"accept":[]}`, nil, 400, ""},
+		{"no body", "/x/5", "", nil, 400, ""},
+		{"huge body", "/x/5", `{"version":"` + strings.Repeat("a", 1<<20) + `"}`, nil, 413, `{"error":"request too large"}`},
+	} {
+		w := put(&familyRepo{err: tc.err}, tc.path, tc.body)
+		if w.Code != tc.code || tc.want != "" && w.Body.String() != tc.want {
+			t.Errorf("%s: %d %s, want %d %s", tc.name, w.Code, w.Body, tc.code, tc.want)
+		}
+	}
+	repo := &familyRepo{}
+	put(repo, "/x/5", ok)
+	if d := repo.decided; d.request != 5 || d.moderator != 8 || d.version != "v" || len(d.accept) != 2 || d.note == nil || *d.note != "Why?" {
+		t.Errorf("decided %+v", d)
+	}
+	repo = &familyRepo{}
+	if w := put(repo, "/x/5", `{"version":"v","accept":[],"note":"  "}`); w.Code != 200 || repo.decided.note != nil || repo.request != 5 {
+		t.Errorf("decline everything: %d, %+v", w.Code, repo.decided)
+	}
+
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	put(&familyRepo{err: errors.New("put cause")}, "/x/5", ok)
+	getAs("staff", "/x/5", NewFamilyHandler(services.NewFamilyService(&familyRepo{err: errors.New("get cause")})).OpenRequests)
+	if !strings.Contains(logged.String(), "put cause") || !strings.Contains(logged.String(), "get cause") {
+		t.Errorf("logged %q", logged.String())
+	}
+}
+
+func TestOpenRequests_Shape(t *testing.T) {
+	repo := &familyRepo{}
+	w := getAs("staff", "/x/5", NewFamilyHandler(services.NewFamilyService(repo)).OpenRequests)
+	want := `[{"id":5,"family_id":null,"family_name":"","source":null,"status":"open","note":null,` +
+		`"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z","decided_at":null,"seen":true,` +
+		`"author":null,"generation":null,"path":[],"version":"v","items":[` +
+		`{"id":2,"action":"delete","family_id":null,"family_name":"","person_id":null,"before":null,"after":null,"result":null,` +
+		`"now":null,"texts":{},"warnings":[],"children_count":0,"blocked":"gone","needs":[]}]}]`
+	if w.Code != 200 || w.Body.String() != want || repo.limit != 100 {
+		t.Errorf("%d %s, limit %d", w.Code, w.Body, repo.limit)
+	}
+}
+
+// The same guards as around the /admin routes in cmd/server.
+func TestModerationOfRequests_StaffOnly(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for role, code := range map[string]int{"user": 403, "staff": 200, "admin": 200} {
+		repo := &familyRepo{}
+		h := NewFamilyHandler(services.NewFamilyService(repo))
+		r := gin.New()
+		admin := r.Group("/api/admin", func(c *gin.Context) { c.Set("user_id", 8); c.Set("role", role) }, middleware.RoleMiddleware("admin", "staff"))
+		admin.GET("/requests", h.OpenRequests)
+		admin.PUT("/requests/:id", h.DecideRequest)
+		for _, req := range []*http.Request{
+			httptest.NewRequest(http.MethodGet, "/api/admin/requests", nil),
+			httptest.NewRequest(http.MethodPut, "/api/admin/requests/5", strings.NewReader(`{"version":"v","accept":[]}`)),
+		} {
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != code {
+				t.Errorf("%s, %s: %d, want %d", role, req.Method, w.Code, code)
+			}
+		}
+		if reached := repo.limit != 0 || repo.request != 0; reached != (code == 200) {
+			t.Errorf("%s: reached the repository: %v", role, reached)
 		}
 	}
 }

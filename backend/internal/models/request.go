@@ -58,3 +58,32 @@ type Request struct {
 	Seen  bool          `json:"seen" db:"seen"`
 	Items []RequestItem `json:"items" db:"-"` // in the order they were asked for
 }
+
+// RequestCard is an open request as the moderators decide it. Unlike the
+// author they see every record that it points at.
+type RequestCard struct {
+	Request
+	Author *UserRef `json:"author"`
+	// Generation and Path are those of the family, as in SearchResult.
+	Generation *int        `json:"generation"`
+	Path       []PersonRef `json:"path"`
+	// Version changes with anything on the card: a decision is about what was shown.
+	Version string     `json:"version"`
+	Items   []CardItem `json:"items"`
+}
+
+type CardItem struct {
+	RequestItem
+	// Now is set when what the change is about is no longer as it was when the
+	// request was sent: for a new person as in After, else as in Before.
+	Now *ItemState `json:"now"`
+	// Texts of a new person that are not empty: alt_name, designation, reference, history.
+	Texts    map[string]string `json:"texts"`
+	Warnings []string          `json:"warnings"` // namesake | children_stay | hidden_father | changed
+	// ChildrenCount is as in the other queues: hidden children too, without wives.
+	ChildrenCount int `json:"children_count"`
+	// Blocked says why the change cannot be accepted:
+	// "" | gone | parent_gone | cycle | has_children | invalid | needs
+	Blocked string `json:"blocked"`
+	Needs   []int  `json:"needs"` // items that must be accepted with this one
+}

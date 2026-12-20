@@ -231,6 +231,16 @@ func openChanges(q sqlx.Queryer, f *models.Family, v Viewer) ([]models.RequestIt
 // requestItems returns the items i of requests q that match the condition, as
 // their author may see them now. The author v.UserID must be $2.
 func requestItems(q sqlx.Queryer, v Viewer, which string, args ...any) ([]models.RequestItem, error) {
+	items, err := loadItems(q, v, which, args...)
+	if err != nil {
+		return nil, err
+	}
+	return items, hideUnseen(q, items, v)
+}
+
+// loadItems returns the items as they are stored, but for links to a person or
+// a family that v does not see.
+func loadItems(q sqlx.Queryer, v Viewer, which string, args ...any) ([]models.RequestItem, error) {
 	family, _ := v.VisibleCond("f", 2)
 	person, _ := v.VisibleCond("p", 2)
 	rows := []itemRow{}
@@ -259,7 +269,7 @@ func requestItems(q sqlx.Queryer, v Viewer, which string, args ...any) ([]models
 			}
 		}
 	}
-	return items, hideUnseen(q, items, v)
+	return items, nil
 }
 
 // hideUnseen leaves the author the texts of their request but takes away what

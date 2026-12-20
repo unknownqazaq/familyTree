@@ -51,20 +51,27 @@ func idParam(c *gin.Context) (int, bool) {
 	return int(id), err == nil
 }
 
+// bindLimited answers for itself when the body is bad or too large.
+func bindLimited(c *gin.Context, to any) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFamilyBody)
+	err := c.ShouldBindJSON(to)
+	var large *http.MaxBytesError
+	switch {
+	case errors.As(err, &large):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request too large"})
+	case err != nil:
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	}
+	return err == nil
+}
+
 func (h *FamilyHandler) SaveFamily(c *gin.Context) {
 	id, ok := idParam(c)
 	if !ok {
 		return
 	}
 	var req SaveFamilyRequest
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFamilyBody)
-	if err := c.ShouldBindJSON(&req); err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
-			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request too large"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !bindLimited(c, &req) {
 		return
 	}
 	result, err := h.familyService.Save(id, req.Base, req.Source, req.Changes, middleware.GetUserID(c), middleware.GetRole(c))
@@ -154,4 +161,40 @@ func (h *FamilyHandler) MarkRequestsSeen(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "requests seen"})
+}
+
+// OpenRequests and DecideRequest are for staff: the route guards them.
+func (h *FamilyHandler) OpenRequests(c *gin.Context) {
+	cards, err := h.familyService.OpenRequests()
+	if err != nil {
+		log.Printf("get open requests: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get open requests"})
+		return
+	}
+	c.JSON(http.StatusOK, cards)
+}
+
+func (h *FamilyHandler) DecideRequest(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var req DecideRequestRequest
+	if !bindLimited(c, &req) {
+		return
+	}
+	status, err := h.familyService.DecideRequest(id, req.Version, req.Accept, req.Note, middleware.GetUserID(c))
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, gin.H{"status": status})
+	case errors.Is(err, services.ErrNoteTooLong), errors.Is(err, services.ErrBadSelection):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrNoRequest):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrFamilyChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": "request changed"})
+	default:
+		log.Printf("decide request %d: %v", id, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decide request"})
+	}
 }

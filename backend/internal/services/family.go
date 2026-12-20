@@ -18,6 +18,8 @@ type FamilyRepository interface {
 	WithdrawRequest(id, userID int) error
 	UnseenRequests(userID int) (int, error)
 	MarkRequestsSeen(userID int) error
+	GetRequestCards(limit int) ([]models.RequestCard, error)
+	DecideRequest(id int, version string, accept []int, note *string, moderator int) (status string, err error)
 }
 
 var (
@@ -25,6 +27,7 @@ var (
 	ErrFamilyChanged = repository.ErrFamilyChanged
 	ErrNoRequest     = repository.ErrNoRequest
 	ErrRequestClosed = repository.ErrRequestClosed
+	ErrBadSelection  = repository.ErrBadSelection
 )
 
 type HasOthersError = repository.HasOthersError
@@ -108,6 +111,23 @@ func (s *FamilyService) UnseenRequests(userID int) (int, error) {
 
 func (s *FamilyService) MarkRequestsSeen(userID int) error {
 	return s.repo.MarkRequestsSeen(userID)
+}
+
+// OpenRequests returns the requests that wait for a moderator. For staff only.
+func (s *FamilyService) OpenRequests() ([]models.RequestCard, error) {
+	return s.repo.GetRequestCards(moderationLimit)
+}
+
+// DecideRequest accepts the listed items of an open request and declines the
+// others. version is that of the card the moderator saw: if anything on it has
+// changed since, or the request is decided or withdrawn already, the answer is
+// ErrFamilyChanged. The note is for the author.
+func (s *FamilyService) DecideRequest(id int, version string, accept []int, note *string, moderator int) (status string, err error) {
+	n, err := normalizeNote(note)
+	if err != nil {
+		return "", err
+	}
+	return s.repo.DecideRequest(id, version, accept, n, moderator)
 }
 
 // countRefs counts the mentions of people, repeated ones included.
