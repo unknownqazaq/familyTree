@@ -470,6 +470,33 @@ func TestCreate_HiddenParentIsNotFound(t *testing.T) {
 
 // ─── Update ──────────────────────────────────────────────────────────────────
 
+// A new parent whom the editor does not see is one who does not exist, before
+// anything about him is told; the parent kept as it is is not asked about.
+func TestUpdate_HiddenNewParentIsNotFound(t *testing.T) {
+	repo := newMockRepo()
+	other := 9
+	repo.persons[3] = &models.Person{ID: 3, Name: "Hidden", Kind: "wife", Gender: "f", Access: "private", Status: "published", CreatedBy: &other}
+	repo.persons[4] = &models.Person{ID: 4, Name: "Mine", Kind: "person", Access: "private", Status: "published", CreatedBy: intp(1), ParentID: intp(3)}
+	svc := NewPersonService(repo)
+	for _, kind := range []string{"person", "wife"} {
+		for _, parent := range []int{3, 404} {
+			_, err := svc.Update(2, &models.UpdatePersonParams{ParentID: intp(parent), Kind: strp(kind)}, 1, "user")
+			if !errors.Is(err, ErrParentNotFound) || err.Error() != "parent not found" {
+				t.Errorf("%s under %d: err = %v", kind, parent, err)
+			}
+		}
+	}
+	if repo.updateCalls != 0 {
+		t.Fatal("repo.Update must not be called")
+	}
+	if _, err := svc.Update(4, &models.UpdatePersonParams{Name: strp("N"), ParentID: intp(3)}, 1, "user"); err != nil {
+		t.Fatalf("the same hidden parent: %v", err)
+	}
+	if _, err := svc.Update(2, &models.UpdatePersonParams{ParentID: intp(3)}, 1, "staff"); err != nil {
+		t.Fatalf("staff: %v", err)
+	}
+}
+
 func TestUpdate_OwnerCanEdit(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
 	name := "Updated"

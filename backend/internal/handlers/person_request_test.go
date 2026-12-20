@@ -18,8 +18,12 @@ type lockedRepo struct {
 	services.PersonRepository
 }
 
+// Person 7 is somebody else's private record.
 func (lockedRepo) GetByID(id int) (*models.Person, error) {
 	uid := 1
+	if id == 7 {
+		uid = 9
+	}
 	return &models.Person{ID: id, Kind: "person", Gender: "m", Access: "private", Status: "published", CreatedBy: &uid}, nil
 }
 func (lockedRepo) GetChildren(int) ([]models.Person, error)             { return nil, nil }
@@ -29,7 +33,7 @@ func (lockedRepo) Create(*models.Person, repository.Viewer) error       { return
 func (lockedRepo) Update(*models.Person, repository.Editor) error       { return repository.ErrInRequest }
 func (lockedRepo) DeleteUnpublished(int) error                          { return repository.ErrInRequest }
 func (lockedRepo) Delete(int) error                                     { return repository.ErrInRequest }
-func (lockedRepo) CanAccess(_, userID int) (bool, error)                { return userID == 1, nil }
+func (lockedRepo) CanAccess(id, userID int) (bool, error)               { return userID == 1 && id != 7, nil }
 
 func serveLocked(t *testing.T, role, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -73,6 +77,14 @@ func TestPersonInRequest_IsAConflict(t *testing.T) {
 // Whoever does not see the parent is not told of his request.
 func TestCreate_UnderAHiddenParentIsNotFound(t *testing.T) {
 	w := serveLockedAs(t, 2, "user", http.MethodPost, "/persons", `{"name":"Grandson","parent_id":5}`)
+	if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != `{"error":"parent not found"}` {
+		t.Fatalf("code=%d body=%s", w.Code, w.Body)
+	}
+}
+
+// Moving under a new parent whom the editor does not see: as in create.
+func TestUpdate_UnderAHiddenParentIsNotFound(t *testing.T) {
+	w := serveLocked(t, "user", http.MethodPut, "/persons/5", `{"parent_id":7}`)
 	if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != `{"error":"parent not found"}` {
 		t.Fatalf("code=%d body=%s", w.Code, w.Body)
 	}

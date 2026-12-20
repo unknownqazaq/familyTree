@@ -265,3 +265,52 @@ func TestCreate_UnderAHiddenParent(t *testing.T) {
 	f.db.MustExec("INSERT INTO person_editors (person_id, user_id) VALUES ($1, 8)", private)
 	f.must(f.r.Create(f.child(private, "private"), UserViewer(8)))
 }
+
+// Nobody is moved on a page under somebody new of an open request, as in
+// Create; whoever does not see the new parent is told that there is none.
+// Leaving such a parent is not refused.
+func TestUpdate_NotUnderAPersonInRequest(t *testing.T) {
+	f := newModFx(t)
+	head := f.live("Head", 0)
+	kid := f.add("Kid", head, "person", "public", "pending") // created by 7
+	q := f.request(7, head, "open")
+	f.item(q, head, "add", kid)
+	var hidden, below int
+	if err := f.db.Get(&hidden, `INSERT INTO persons (name, parent_id, access, status, created_by, kind, gender)
+		VALUES ('Hidden', $1, 'private', 'published', 8, 'person', 'm') RETURNING id`, head); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Get(&below, `INSERT INTO persons (name, parent_id, access, status, created_by, kind, gender)
+		VALUES ('Below', $1, 'private', 'published', 7, 'person', 'm') RETURNING id`, kid); err != nil {
+		t.Fatal(err)
+	}
+	live := f.live("Live", head)
+	mine := f.add("Mine", head, "person", "private", "published")
+	to := func(parent int) func(*models.Person) { return func(p *models.Person) { p.ParentID = &parent } }
+
+	for _, id := range []int{live, mine} {
+		for _, by := range []Editor{author, staffer} {
+			if err := f.tryUpdate(id, by, to(kid)); !errors.Is(err, ErrInRequest) {
+				t.Errorf("%d under the locked one (staff %v): %v", id, by.Staff, err)
+			}
+		}
+	}
+	other := Editor{UserID: 8}
+	for name, parent := range map[string]int{"locked": kid, "missing": kid + 100} {
+		if err := f.tryUpdate(live, other, to(parent)); !errors.Is(err, ErrParentNotFound) {
+			t.Errorf("%s for another user: %v, want ErrParentNotFound", name, err)
+		}
+	}
+	if err := f.tryUpdate(live, author, to(hidden)); !errors.Is(err, ErrParentNotFound) {
+		t.Errorf("hidden: %v, want ErrParentNotFound", err)
+	}
+	if got := f.get(live).ParentID; got == nil || *got != head {
+		t.Fatalf("moved: %v", got)
+	}
+
+	f.edit(below, author, rename("Renamed")) // the parent stays
+	f.edit(below, author, to(head))          // and may be left
+	f.edit(live, other, to(hidden))          // 8 sees his own
+	f.db.MustExec("UPDATE change_requests SET status = 'declined' WHERE id = $1", q)
+	f.edit(mine, author, to(kid))
+}

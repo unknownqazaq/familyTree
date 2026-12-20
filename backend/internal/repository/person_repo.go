@@ -32,36 +32,42 @@ const (
 // him: the two must not be told apart.
 var ErrParentNotFound = errors.New("parent not found")
 
-// Create inserts the person under a parent whom v sees. Nobody is added under
-// somebody new of an open request (ErrInRequest): its family panel adds them
-// into the request, so that both are decided together.
+// Create inserts the person, under a parent as placeUnder allows.
 func (r *PersonRepository) Create(person *models.Person, v Viewer) error {
 	if person.ParentID == nil {
 		return insertPerson(r.db, person)
 	}
 	return r.inTx(func(tx *sqlx.Tx) error {
-		// The parent is locked in a statement of its own, as in decide(): the
-		// next ones see what the lock has waited for.
-		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR KEY SHARE", *person.ParentID); err != nil {
-			return err
-		}
-		cond, uses := v.VisibleCond("p", 2)
-		args := []any{*person.ParentID}
-		if uses {
-			args = append(args, v.UserID)
-		}
-		var seen bool
-		if err := tx.Get(&seen, "SELECT EXISTS (SELECT 1 FROM persons p WHERE p.id = $1 AND "+cond+")", args...); err != nil {
-			return err
-		}
-		if !seen {
-			return ErrParentNotFound
-		}
-		if err := lockedBy(tx, *person.ParentID); err != nil {
+		if err := placeUnder(tx, *person.ParentID, v); err != nil {
 			return err
 		}
 		return insertPerson(tx, person)
 	})
+}
+
+// placeUnder locks the parent whom somebody is to be put under: ErrParentNotFound
+// when v does not see him, ErrInRequest when he is somebody new of an open
+// request (its family panel puts people under him, into the request, so that
+// all is decided together).
+func placeUnder(tx *sqlx.Tx, parent int, v Viewer) error {
+	// The lock is a statement of its own, as in decide(): the next ones see
+	// what it has waited for.
+	if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR KEY SHARE", parent); err != nil {
+		return err
+	}
+	cond, uses := v.VisibleCond("p", 2)
+	args := []any{parent}
+	if uses {
+		args = append(args, v.UserID)
+	}
+	var seen bool
+	if err := tx.Get(&seen, "SELECT EXISTS (SELECT 1 FROM persons p WHERE p.id = $1 AND "+cond+")", args...); err != nil {
+		return err
+	}
+	if !seen {
+		return ErrParentNotFound
+	}
+	return lockedBy(tx, parent)
 }
 
 func insertPerson(q sqlx.Queryer, person *models.Person) error {

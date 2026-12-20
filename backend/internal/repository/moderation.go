@@ -25,6 +25,13 @@ type Editor struct {
 	Staff  bool
 }
 
+func (by Editor) viewer() Viewer {
+	if by.Staff {
+		return AllViewer()
+	}
+	return UserViewer(by.UserID)
+}
+
 func isLive(p *models.Person) bool { return p.Access == "public" && p.Status == "published" }
 
 func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
@@ -69,6 +76,15 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		}
 		if moved(&old, person) {
 			if err := lockedBy(tx, person.ID); err != nil {
+				return err
+			}
+		}
+		if person.ParentID != nil && !sameParent(old.ParentID, person.ParentID) {
+			// moveLock before the new parent, as in the writers of the tree.
+			if _, err := tx.Exec("SELECT pg_advisory_xact_lock($1)", moveLock); err != nil {
+				return err
+			}
+			if err := placeUnder(tx, *person.ParentID, by.viewer()); err != nil {
 				return err
 			}
 		}
@@ -214,8 +230,10 @@ func personName(tx *sqlx.Tx, id *int) (*string, error) {
 }
 
 // moveLock serialises moves in the tree, so two of them at once cannot close a
-// loop that neither sees.
-const moveLock = 20261220
+// loop that neither sees. A variable only for the tests of this package, which
+// take another key: an advisory lock is one for the whole database, and the
+// tests of other packages wait on it with timers.
+var moveLock int64 = 20261220
 
 func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
 	if person.ParentID != nil && (oldParent == nil || *oldParent != *person.ParentID) {

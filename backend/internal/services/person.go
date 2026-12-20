@@ -231,7 +231,12 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 	if req.Name != nil {
 		person.Name = *req.Name
 	}
-	if req.ParentID != nil {
+	if req.ParentID != nil && !sameParent(oldParent, req.ParentID) {
+		// First: the checks below must tell nothing of a hidden new parent.
+		parent, err := s.repo.GetByID(*req.ParentID)
+		if err != nil || !s.sees(parent, userID, role) {
+			return nil, ErrParentNotFound
+		}
 		person.ParentID = req.ParentID
 	}
 	if req.Reference != nil {
@@ -302,7 +307,8 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 	}
 
 	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {
-		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) || errors.Is(err, repository.ErrInRequest) {
+		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) || errors.Is(err, repository.ErrInRequest) ||
+			errors.Is(err, ErrParentNotFound) {
 			return nil, err
 		}
 		return nil, errors.New("failed to update person")
