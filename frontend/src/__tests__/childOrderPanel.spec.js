@@ -55,6 +55,23 @@ afterEach(() => {
   wrapper = null
 })
 
+describe('ChildOrderPanel baibishe', () => {
+  const tags = () => rows(0).map((r) => r.find('.order__tag').exists() ? r.find('.order__tag').text() : '')
+  it('marks the first wife as baibishe and moves the mark on reorder', async () => {
+    mountPanel()
+    expect(tags()).toEqual(['бәйбіше', '', ''])
+    await down(0, 0).trigger('click')
+    await flushPromises()
+    expect(names(0)).toEqual(['Жүзбике', 'Күнбөпе', 'Сайболат'])
+    expect(tags()).toEqual(['бәйбіше', '', ''])
+    expect(wrapper.findAll('.order__tag')).toHaveLength(1)
+  })
+  it('shows the order hint', () => {
+    mountPanel()
+    expect(wrapper.find('.order__hint').text()).toBe('Старший — первым. Сохраняется сразу для всех детей.')
+  })
+})
+
 describe('ChildOrderPanel', () => {
   it('renders a titled dialog, one list per group, numbered rows', () => {
     mountPanel()

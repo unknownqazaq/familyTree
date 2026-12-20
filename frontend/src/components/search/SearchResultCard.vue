@@ -1,115 +1,90 @@
 <template>
-  <div class="result-card" @click="goToProfile">
-    <div class="card-avatar">{{ initials }}</div>
-    <div class="card-content">
-      <div class="card-main">
-        <div class="name-row">
-          <h4 class="person-name">{{ displayName(person) }}</h4>
-          <span :class="['badge', person.access === 'public' ? 'badge-public' : 'badge-private']">
-            {{ person.access }}
-          </span>
-        </div>
-        <p v-if="person.parent_name" class="lineage">Son of {{ person.parent_name }}</p>
-        <p v-if="person.designation" class="designation">{{ person.designation }}</p>
-        <p v-if="person.excerpt" class="excerpt">{{ person.excerpt }}</p>
-      </div>
-      <div class="card-actions" @click.stop>
-        <router-link :to="`/person/${person.id}`" class="btn-ghost">View Profile</router-link>
-        <router-link :to="`/tree/${person.id}`" class="btn-ghost">View in Tree</router-link>
-      </div>
-    </div>
+  <div :class="['result-card', { 'is-dup': duplicate, 'is-active': active }]">
+    <span class="name-row">
+      <span class="person-name">{{ displayName(person) }}</span>
+      <span v-if="meta" class="meta">{{ meta }}</span>
+      <span v-if="duplicate" class="dup-flag">{{ t('search.maybeDuplicate') }}</span>
+    </span>
+    <span v-if="pathText" class="path">{{ pathText }}</span>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { displayName } from '../../utils/lineage'
+import { useI18n } from 'vue-i18n'
+import { displayName, isWife } from '../../utils/lineage'
 
+/**
+ * One search result (board TumSearch): name, «сын/жена X · N колено · N детей»,
+ * the line of ancestors under it, and the duplicate flag. Every part but the
+ * name is optional: an older backend sends no father, generation or path.
+ */
 const props = defineProps({
   person: { type: Object, required: true },
+  /** Shares name and father with another result. */
+  duplicate: { type: Boolean, default: false },
+  /** Keyboard-selected in the list. */
+  active: { type: Boolean, default: false },
 })
 
-const router = useRouter()
+const { t } = useI18n()
 
-const initials = computed(() => {
-  if (!props.person?.name) return '?'
-  return props.person.name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
+const meta = computed(() => {
+  const p = props.person
+  const parts = []
+  if (p.father?.name) {
+    parts.push(t(isWife(p) ? 'search.wifeOf' : 'search.sonOf', { name: p.father.name }))
+  }
+  if (!isWife(p) && p.generation) parts.push(t('tree.generation', { n: p.generation }))
+  if (typeof p.children_count === 'number') {
+    parts.push(p.children_count === 0 ? t('search.noChildren') : t('tree.childrenN', p.children_count))
+  }
+  return parts.join(' · ')
 })
 
-function goToProfile() {
-  router.push(`/person/${props.person.id}`)
-}
+const pathText = computed(() => {
+  const path = props.person.path
+  return Array.isArray(path) && path.length ? path.map(displayName).join(' › ') : ''
+})
 </script>
 
 <style scoped>
 .result-card {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 16px;
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 0.15s, border-color 0.15s;
 }
-.result-card:hover { background: var(--bg-2); }
-
-.card-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--bg-2);
-  color: var(--accent-hover);
-  font-size: 16px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.card-content {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.card-main { flex: 1; }
+.result-card.is-dup { background: var(--warn-bg); }
+.result-card:hover { border-color: var(--field-border); background: var(--bg-2); }
+.result-card.is-dup:hover { background: var(--warn-bg); }
+.result-card.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
 .name-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  row-gap: 2px;
 }
-
-.person-name { font-size: 15px; font-weight: 600; color: var(--text); }
-
-.lineage     { font-size: 13px; color: var(--text-2); margin-bottom: 2px; }
-.designation { font-size: 13px; color: var(--text-2); }
-.excerpt {
-  font-size: 13px;
-  color: var(--text-3);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  margin-top: 4px;
+.person-name { font-size: 16px; font-weight: 700; }
+.meta { font-size: 13px; color: var(--text-2); }
+.dup-flag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn-text);
 }
+.path { min-width: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; color: var(--text-3); }
 
-.card-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.card-actions .btn-ghost {
-  min-height: 32px;
-  padding: 4px 12px;
-  font-size: 13px;
-  white-space: nowrap;
+@media (prefers-reduced-motion: reduce) {
+  .result-card { transition: none; }
 }
 </style>

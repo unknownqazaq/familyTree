@@ -325,6 +325,29 @@ export const useTreeStore = defineStore('tree', () => {
     return persons.value.find((p) => p.id === personId) ?? null
   }
 
+  /**
+   * Re-read GET /persons/:id for the selected person to get descendants_count
+   * (the lists the tree is built from don't carry it) and merge just that
+   * field into the cached record: nothing else in the cache is touched. An
+   * answer for a reset store, or for a record no longer cached, is dropped; a
+   * failure or an old backend (no field) leaves the record as it was.
+   */
+  async function loadDescendantCount(personId) {
+    const mine = epoch.value
+    let data
+    try {
+      ;({ data } = await api.get(`/persons/${personId}`))
+    } catch {
+      return
+    }
+    if (stale(mine) || typeof data?.descendants_count !== 'number') return
+    const i = persons.value.findIndex((p) => p.id === personId)
+    if (i < 0) return
+    const next = persons.value.slice()
+    next[i] = { ...next[i], descendants_count: data.descendants_count }
+    persons.value = next
+  }
+
   /** Only the latest call's response is applied (searchSeq). */
   let searchSeq = 0
   async function searchPersons(query) {
@@ -441,6 +464,7 @@ export const useTreeStore = defineStore('tree', () => {
     deletePerson,
     loadAncestorChain,
     loadFocus,
+    loadDescendantCount,
     searchPersons,
     getChildren,
     saveChildOrder,

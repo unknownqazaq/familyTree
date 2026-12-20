@@ -6,7 +6,7 @@ export const routes = [
   { path: '/', name: 'home', component: HomeView },
   { path: '/about', name: 'about', component: () => import('../views/AboutView.vue') },
   { path: '/search', name: 'search', component: () => import('../views/SearchView.vue') },
-  { path: '/relation', name: 'relation', component: () => import('../views/RelationPage.vue') },
+  { path: '/relation', name: 'relation', component: () => import('../views/RelationPage.vue'), meta: { paper: true } },
   // The old «Путь» page: keep shared links working.
   { path: '/path', redirect: (to) => ({ path: '/relation', query: to.query }) },
   { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
@@ -14,7 +14,7 @@ export const routes = [
   { path: '/tree', name: 'tree', component: () => import('../views/TreePage.vue'), meta: { fullscreen: true } },
   { path: '/tree/:id', name: 'tree-person', component: () => import('../views/TreePage.vue'), meta: { fullscreen: true } },
   { path: '/person/new', name: 'new-person', component: () => import('../views/EditPerson.vue'), meta: { requiresAuth: true } },
-  { path: '/person/:id', name: 'person-profile', component: () => import('../views/PersonProfile.vue') },
+  { path: '/person/:id', name: 'person-profile', component: () => import('../views/PersonProfile.vue'), meta: { paper: true } },
   { path: '/person/:id/edit', name: 'edit-person', component: () => import('../views/EditPerson.vue'), meta: { requiresAuth: true } },
   { path: '/settings', name: 'settings', component: () => import('../views/SettingsView.vue'), meta: { requiresAuth: true } },
   { path: '/admin', name: 'admin', component: () => import('../views/AdminPanel.vue'), meta: { requiresAuth: true, requiresAdmin: true } },

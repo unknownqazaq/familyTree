@@ -64,3 +64,42 @@ describe('loadFocus', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 })
+
+describe('loadDescendantCount', () => {
+  let store
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    failChildrenOf = new Set()
+    mockApi()
+    store = useTreeStore()
+    store.persons = fixture.map((p) => ({ ...p }))
+    store.loadedParentIds = new Set([1])
+  })
+
+  it('merges descendants_count into the cached record without touching the rest of the cache', async () => {
+    const base = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url) => (url === '/persons/4' ? { data: { ...fixture.find((p) => p.id === 4), descendants_count: 53 } } : base(url)))
+    const before = store.persons.length
+    await store.loadDescendantCount(4)
+    expect(store.persons.find((p) => p.id === 4).descendants_count).toBe(53)
+    expect(store.persons).toHaveLength(before)
+    expect([...store.loadedParentIds]).toEqual([1])
+  })
+
+  it('leaves the record alone when the answer has no count (old backend) or the request fails', async () => {
+    await store.loadDescendantCount(4)
+    expect('descendants_count' in store.persons.find((p) => p.id === 4)).toBe(false)
+    await expect(store.loadDescendantCount(999)).resolves.toBeUndefined()
+  })
+
+  it('drops an answer that arrives after a store reset', async () => {
+    let resolve
+    api.get.mockImplementation(() => new Promise((r) => (resolve = r)))
+    const p = store.loadDescendantCount(4)
+    store.reset()
+    store.persons = fixture.map((x) => ({ ...x }))
+    resolve({ data: { id: 4, descendants_count: 9 } })
+    await p
+    expect(store.persons.find((x) => x.id === 4).descendants_count).toBeUndefined()
+  })
+})

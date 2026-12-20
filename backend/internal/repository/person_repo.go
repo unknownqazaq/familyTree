@@ -16,17 +16,6 @@ func NewPersonRepository(db *sqlx.DB) *PersonRepository {
 
 // Query texts are constants so tests can assert them without a database.
 const (
-	searchPublicSQL = `SELECT * FROM persons
-		WHERE (LOWER(name) LIKE LOWER($1) OR LOWER(COALESCE(alt_name, '')) LIKE LOWER($1))
-		AND access = 'public' AND status = 'published'
-		ORDER BY name LIMIT $2`
-
-	searchForUserSQL = `SELECT * FROM persons
-		WHERE (LOWER(name) LIKE LOWER($1) OR LOWER(COALESCE(alt_name, '')) LIKE LOWER($1))
-		AND ((access = 'public' AND status = 'published') OR created_by = $2
-			OR id IN (SELECT person_id FROM person_editors WHERE user_id = $2))
-		ORDER BY name LIMIT $3`
-
 	childrenSQL = `SELECT * FROM persons WHERE parent_id = $1 ORDER BY sort_order NULLS LAST, name`
 
 	childrenForUserSQL = `SELECT * FROM persons
@@ -54,10 +43,6 @@ func (r *PersonRepository) GetByID(id int) (*models.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	var count int
-	if err := r.db.Get(&count, "SELECT COUNT(*) FROM persons WHERE parent_id = $1", id); err == nil {
-		person.HasChildren = count > 0
-	}
 	return person, nil
 }
 
@@ -81,53 +66,13 @@ func (r *PersonRepository) Delete(id int) error {
 	return err
 }
 
-func (r *PersonRepository) Search(query string, limit int) ([]models.Person, error) {
-	persons := []models.Person{}
-	err := r.db.Select(&persons, searchPublicSQL, "%"+query+"%", limit)
-	return persons, err
-}
-
-func (r *PersonRepository) SearchForUser(query string, userID int, limit int) ([]models.Person, error) {
-	persons := []models.Person{}
-	err := r.db.Select(&persons, searchForUserSQL, "%"+query+"%", userID, limit)
-	return persons, err
-}
-
-// setHasChildren marks which persons in the slice have at least one child,
-// using a single batch query. Errors are non-fatal; the field stays false.
-func (r *PersonRepository) setHasChildren(persons []models.Person) {
-	if len(persons) == 0 {
-		return
-	}
-	ids := make([]int, len(persons))
-	for i, p := range persons {
-		ids[i] = p.ID
-	}
-	query, args, err := sqlx.In("SELECT DISTINCT parent_id FROM persons WHERE parent_id IN (?)", ids)
-	if err != nil {
-		return
-	}
-	query = r.db.Rebind(query)
-	var parentIds []int
-	if err := r.db.Select(&parentIds, query, args...); err != nil {
-		return
-	}
-	parentSet := make(map[int]bool, len(parentIds))
-	for _, id := range parentIds {
-		parentSet[id] = true
-	}
-	for i := range persons {
-		persons[i].HasChildren = parentSet[persons[i].ID]
-	}
-}
-
 func (r *PersonRepository) GetChildren(parentID int) ([]models.Person, error) {
 	children := []models.Person{}
 	err := r.db.Select(&children, childrenSQL, parentID)
 	if err != nil {
 		return nil, err
 	}
-	r.setHasChildren(children)
+	r.setCounts(children, AllViewer())
 	return children, nil
 }
 
@@ -137,7 +82,7 @@ func (r *PersonRepository) GetChildrenForUser(parentID, userID int) ([]models.Pe
 	if err != nil {
 		return nil, err
 	}
-	r.setHasChildren(children)
+	r.setCounts(children, UserViewer(userID))
 	return children, nil
 }
 
@@ -148,7 +93,7 @@ func (r *PersonRepository) GetRootsPublic() ([]models.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.setHasChildren(persons)
+	r.setCounts(persons, PublicViewer())
 	return persons, nil
 }
 
@@ -163,7 +108,7 @@ func (r *PersonRepository) GetRootsForUser(userID int) ([]models.Person, error) 
 	if err != nil {
 		return nil, err
 	}
-	r.setHasChildren(persons)
+	r.setCounts(persons, UserViewer(userID))
 	return persons, nil
 }
 
@@ -173,7 +118,7 @@ func (r *PersonRepository) GetAllPublic() ([]models.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.setHasChildren(persons)
+	r.setCounts(persons, PublicViewer())
 	return persons, nil
 }
 
@@ -187,7 +132,7 @@ func (r *PersonRepository) GetAllForUser(userID int) ([]models.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.setHasChildren(persons)
+	r.setCounts(persons, UserViewer(userID))
 	return persons, nil
 }
 

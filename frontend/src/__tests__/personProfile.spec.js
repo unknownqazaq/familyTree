@@ -182,6 +182,176 @@ describe('PersonProfile header and line', () => {
   })
 })
 
+describe('PersonProfile #children anchor', () => {
+  it('the children section has id="children"; the hash scrolls to it once the page is ready', async () => {
+    const targets = []
+    const scroll = vi.fn(function () {
+      targets.push(this)
+    })
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll)
+    await mountAt('/person/125#children')
+    const el = wrapper.find('#children')
+    expect(el.exists()).toBe(true)
+    expect(el.classes()).toContain('profile__children')
+    expect(scroll).toHaveBeenCalled()
+    expect(targets[0]).toBe(el.element)
+    spy.mockRestore()
+  })
+
+  it('does not scroll without the hash', async () => {
+    const scroll = vi.fn()
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll)
+    await mountAt('/person/125')
+    expect(scroll).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+})
+
+describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () => {
+  // Алаш → … → ЕСЕНТАЙ → Сеңге → Сақаба (also Шаңия); ЕСЕНТАЙ's wife Күнбөпе.
+  beforeEach(() => {
+    seed([
+      P(952, 'Сеңге', 125, { has_children: true }),
+      P(1012, 'Сақаба', 952, { alt_name: 'Шаңия' }),
+      P(130, 'Күнбөпе', 125, { kind: 'wife', has_children: true }),
+      P(131, 'Байғазы', 130),
+    ])
+  })
+
+  it('puts the lineage column beside the name card, not under it', async () => {
+    await mountAt('/person/1012')
+    const grid = wrapper.find('.profile').element
+    const cols = Array.from(grid.children)
+    expect(cols).toHaveLength(2)
+    expect(cols[0].tagName).toBe('ASIDE')
+    expect(cols[0].classList.contains('lineage')).toBe(true)
+    expect(cols[1].classList.contains('profile__main')).toBe(true)
+    // Name card first in the right column, then children, siblings, info.
+    const main = Array.from(cols[1].children).map((el) => el.className)
+    expect(main[0]).toContain('profile__head')
+    expect(main[1]).toContain('profile__children')
+    expect(main.at(-1)).toContain('profile__info')
+  })
+
+  it('titles the lineage with the person name', async () => {
+    await mountAt('/person/1012')
+    expect(wrapper.find('.lineage__title').text()).toBe('Линия рода · Сақаба')
+  })
+
+  it('shows son-of line', async () => {
+    await mountAt('/person/1012')
+    // With an alt name the path goes on the «также» line; the son-of line is the father only.
+    expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия · Орта жүз › Керей › Абақ')
+    expect(wrapper.find('.profile__kin').text()).toBe('Сын Сеңге')
+    wrapper.unmount()
+    // Without an alt name: «Сын {отец} · путь», as on ProfileB.
+    await mountAt('/person/125')
+    expect(wrapper.find('.profile__alt').exists()).toBe(false)
+    expect(wrapper.find('.profile__kin').text()).toBe('Сын Абақ · Орта жүз › Керей › Абақ')
+    expect(wrapper.find('.profile__clan').text()).toBe('Орта жүз › Керей › Абақ')
+  })
+
+  it('the son of a wife is the son of her husband', async () => {
+    await mountAt('/person/131')
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^Сын ЕСЕНТАЙ/)
+  })
+
+  it('shows wife-of for a wife', async () => {
+    await mountAt('/person/130')
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^жена ЕСЕНТАЙ/)
+    expect(wrapper.find('.profile__kin').text()).not.toContain('Сын')
+  })
+
+  it('the root has no son-of line', async () => {
+    await mountAt('/person/84')
+    expect(wrapper.find('.profile__kin').exists()).toBe(false)
+  })
+
+  it('has an anchor for children', async () => {
+    await mountAt('/person/1012')
+    expect(wrapper.find('.profile__main #children').exists()).toBe(true)
+  })
+
+  it('the order panel and the toast sit outside the grid', async () => {
+    await mountAt('/person/1012')
+    expect(wrapper.find('.profile-page .profile__toast-region').exists()).toBe(true)
+    expect(wrapper.find('.profile .profile__toast-region').exists()).toBe(false)
+  })
+
+  /** Mount with the phone media query (≤ 640px) matching. */
+  async function mountAsPhone(path) {
+    const original = window.matchMedia
+    window.matchMedia = (q) => ({
+      matches: q === '(max-width: 640px)',
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })
+    try {
+      return await mountAt(path)
+    } finally {
+      window.matchMedia = original
+    }
+  }
+
+  it('phone: short action labels and an icon share button (ProfilePhone)', async () => {
+    await mountAsPhone('/person/1012')
+    expect(wrapper.find('.profile__actions a[href="/tree/1012"]').text()).toBe('В дереве')
+    expect(wrapper.find('.profile__actions a[href="/relation?a=1012"]').text()).toBe('Как связаны?')
+    const share = wrapper.find('.profile__actions button.profile__share')
+    expect(share.attributes('aria-label')).toBe('Поделиться')
+    expect(share.text()).toBe('')
+  })
+
+  it('phone: one meta line «N колено · сын X · N детей», no path; «также» without path', async () => {
+    children.set(1012, [P(2001, 'Абдрахман', 1012), P(2002, 'Бабышан', 1012)])
+    await mountAsPhone('/person/1012')
+    expect(wrapper.find('.profile__meta').text()).toBe('7 колено · сын Сеңге · 2 ребёнка')
+    expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия')
+    expect(wrapper.find('.profile__gen').exists()).toBe(false)
+    expect(wrapper.find('.profile__kin').exists()).toBe(false)
+    expect(wrapper.find('.profile__clan').exists()).toBe(false)
+  })
+
+  it('phone: a wife gets «жена X · N сын»; no count without children', async () => {
+    children.set(130, [P(131, 'Байғазы', 130)])
+    await mountAsPhone('/person/130')
+    expect(wrapper.find('.profile__meta').text()).toBe('жена ЕСЕНТАЙ · 1 сын')
+    wrapper.unmount()
+    await mountAsPhone('/person/131')
+    expect(wrapper.find('.profile__meta').text()).toBe('6 колено · сын ЕСЕНТАЙ')
+  })
+
+  it('desktop has no meta line', async () => {
+    await mountAt('/person/1012')
+    expect(wrapper.find('.profile__meta').exists()).toBe(false)
+  })
+
+  it('phone: siblings collapsed to «Братья · N  Показать ›», expanding on tap', async () => {
+    children.set(952, [P(1013, 'Біләл', 952), { ...db.get(1012) }, P(1014, 'Қасен', 952)])
+    await mountAsPhone('/person/1012')
+    const sibs = section('siblings')
+    expect(sibs.find('h2').text()).toBe('Братья · 2')
+    const toggle = sibs.find('button.profile__sibs-toggle')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.text()).toContain('Показать')
+    expect(chipNames('siblings')).toEqual([])
+    expect(sibs.find(`#${toggle.attributes('aria-controls')}`).exists()).toBe(false)
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.text()).toContain('Скрыть')
+    expect(chipNames('siblings')).toEqual(['Біләл', 'Қасен'])
+    expect(sibs.find(`#${toggle.attributes('aria-controls')}`).exists()).toBe(true)
+  })
+
+  it('desktop: siblings are shown without a toggle', async () => {
+    children.set(952, [P(1013, 'Біләл', 952), { ...db.get(1012) }])
+    await mountAt('/person/1012')
+    expect(section('siblings').find('.profile__sibs-toggle').exists()).toBe(false)
+    expect(chipNames('siblings')).toEqual(['Біләл'])
+  })
+})
+
 describe('PersonProfile sections', () => {
   it('siblings exclude the person', async () => {
     children.set(89, [P(201, 'A', 89, { has_children: true }), P(202, 'B', 89), { ...CHAIN[4] }])
@@ -516,7 +686,7 @@ describe('PersonProfile with branch mothers (wives)', () => {
   it('alt name: «также: Шаңия» under the name; no line without it', async () => {
     await mountAt('/person/205')
     expect(wrapper.find('h1').text()).toBe('Сақаба')
-    expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия')
+    expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия · Орта жүз › Керей › Абақ')
     wrapper.unmount()
     await mountAt('/person/204')
     expect(wrapper.find('.profile__alt').exists()).toBe(false)

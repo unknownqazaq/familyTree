@@ -6,14 +6,18 @@ import (
 	"testing"
 
 	"family-tree/internal/models"
+	"family-tree/internal/repository"
 )
 
 // ─── Mock ────────────────────────────────────────────────────────────────────
 
 type mockPersonRepo struct {
-	persons  map[int]*models.Person
-	editors  map[[2]int]bool // [personID, userID] → true
-	createFn func(*models.Person) error
+	persons    map[int]*models.Person
+	countsFn   func(id int, v repository.Viewer) (int, int, error)
+	lastViewer repository.Viewer
+	hasErr     error
+	editors    map[[2]int]bool // [personID, userID] → true
+	createFn   func(*models.Person) error
 
 	orderCalls      []orderCall
 	updateCalls     int
@@ -42,6 +46,22 @@ func newMockRepo() *mockPersonRepo {
 		},
 		editors: make(map[[2]int]bool),
 	}
+}
+
+func (m *mockPersonRepo) HasVisibleChildren(id int, v repository.Viewer) (bool, error) {
+	if m.hasErr != nil {
+		return false, m.hasErr
+	}
+	c, _, err := m.Counts(id, v)
+	return c > 0, err
+}
+
+func (m *mockPersonRepo) Counts(id int, v repository.Viewer) (int, int, error) {
+	m.lastViewer = v
+	if m.countsFn != nil {
+		return m.countsFn(id, v)
+	}
+	return 0, 0, nil
 }
 
 func (m *mockPersonRepo) GetByID(id int) (*models.Person, error) {
@@ -90,9 +110,9 @@ func (m *mockPersonRepo) IsEditor(personID, userID int) (bool, error) {
 	return m.editors[[2]int{personID, userID}], nil
 }
 
-func (m *mockPersonRepo) Search(q string, limit int) ([]models.Person, error) { return nil, nil }
-func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.Person, error) {
-	return nil, nil
+func (m *mockPersonRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error) {
+	m.lastViewer = v
+	return nil, false, nil
 }
 func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
 	m.childrenCalls++
@@ -146,6 +166,58 @@ func (m *mockPersonRepo) Reject(id int) error {
 }
 
 // ─── Get ─────────────────────────────────────────────────────────────────────
+
+func TestGet_SetsCounts(t *testing.T) {
+	repo := newMockRepo()
+	repo.countsFn = func(id int, v repository.Viewer) (int, int, error) { return 2, 5, nil }
+	svc := NewPersonService(repo)
+	p, err := svc.Get(1, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ChildrenCount == nil || *p.ChildrenCount != 2 || p.DescendantsCount == nil || *p.DescendantsCount != 5 || !p.HasChildren {
+		t.Fatalf("counts not propagated: %+v", p)
+	}
+	if repo.lastViewer != repository.PublicViewer() {
+		t.Fatalf("viewer = %+v, want public", repo.lastViewer)
+	}
+	if _, err := svc.Get(1, 3, "user"); err != nil || repo.lastViewer != repository.UserViewer(3) {
+		t.Fatalf("viewer = %+v", repo.lastViewer)
+	}
+	if _, err := svc.Get(1, 4, "staff"); err != nil || repo.lastViewer != repository.AllViewer() {
+		t.Fatalf("viewer = %+v", repo.lastViewer)
+	}
+}
+
+func TestGet_CountsError_FailsClosed(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].HasChildren = true
+	repo.countsFn = func(id int, v repository.Viewer) (int, int, error) { return 0, 0, errors.New("db") }
+	p, err := NewPersonService(repo).Get(1, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HasChildren || p.ChildrenCount != nil || p.DescendantsCount != nil {
+		t.Fatalf("expected fail-closed, got %+v", p)
+	}
+}
+
+func TestUpdate_ReturnsVisibleCounts(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].HasChildren = true // stale raw value must not leak
+	repo.countsFn = func(id int, v repository.Viewer) (int, int, error) { return 0, 0, nil }
+	name := "Alice2"
+	p, err := NewPersonService(repo).Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HasChildren || p.ChildrenCount == nil || *p.ChildrenCount != 0 {
+		t.Fatalf("got %+v", p)
+	}
+	if repo.lastViewer != repository.UserViewer(1) {
+		t.Fatalf("viewer %+v", repo.lastViewer)
+	}
+}
 
 func TestGet_PublicPerson_NoAuth(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
@@ -369,19 +441,25 @@ func TestDelete_NotFound(t *testing.T) {
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 
-func TestSearch_AnonymousUsesPublicSearch(t *testing.T) {
-	svc := NewPersonService(newMockRepo())
-	_, err := svc.Search("test", 0, 10)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestSearch_AuthenticatedUsesUserSearch(t *testing.T) {
-	svc := NewPersonService(newMockRepo())
-	_, err := svc.Search("test", 1, 10)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+func TestSearch_ViewerMapping(t *testing.T) {
+	for _, c := range []struct {
+		uid  int
+		role string
+		want repository.Viewer
+	}{
+		{0, "", repository.PublicViewer()},
+		{1, "user", repository.UserViewer(1)},
+		{2, "admin", repository.AllViewer()},
+		{3, "staff", repository.AllViewer()},
+	} {
+		repo := newMockRepo()
+		svc := NewPersonService(repo)
+		if _, _, err := svc.Search(repository.SearchParams{Q: "x"}, c.uid, c.role); err != nil {
+			t.Fatal(err)
+		}
+		if repo.lastViewer != c.want {
+			t.Fatalf("uid=%d role=%q: viewer %+v, want %+v", c.uid, c.role, repo.lastViewer, c.want)
+		}
 	}
 }
 

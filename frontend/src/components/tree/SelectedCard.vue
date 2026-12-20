@@ -11,9 +11,13 @@
     <p v-if="error" class="selected-card__error" role="alert">{{ error }}</p>
 
     <template v-else-if="person">
-      <div class="selected-card__head">
+      <div class="selected-card__head" :class="{ 'selected-card__head--phone': isPhone }">
         <h2 class="selected-card__name" :title="person.name">{{ person.name }}</h2>
-        <div v-if="(canEdit || canDelete) && !loading" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
+        <p v-if="isPhone" class="selected-card__sub">
+          <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
+          {{ sub }}
+        </p>
+        <div v-if="(canEdit || canDelete || canAdd) && !loading" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
           <button
             ref="moreBtn"
             type="button"
@@ -33,6 +37,11 @@
                 {{ t('tree.actions.edit') }}
               </router-link>
             </li>
+            <li v-if="canAdd">
+              <router-link :to="`/person/new?parent=${person.id}`" class="selected-card__menu-item">
+                {{ t('tree.actions.addChild') }}
+              </router-link>
+            </li>
             <li v-if="canDelete">
               <button type="button" class="selected-card__menu-item selected-card__menu-item--danger" @click="onDelete">
                 {{ t('tree.actions.delete') }}
@@ -42,20 +51,26 @@
         </div>
       </div>
 
-      <p class="selected-card__meta">
+      <p v-if="!isPhone" class="selected-card__meta">
         <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
         {{ meta }}
       </p>
-
+      <p v-if="!isPhone && counts" class="selected-card__counts">{{ counts }}</p>
       <div v-if="loadError" class="selected-card__load-error" role="alert">
         <span>{{ loadError }}</span>
         <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
       </div>
 
       <div class="selected-card__actions">
-        <router-link :to="`/person/${person.id}`" class="btn btn-ghost">{{ t('tree.actions.profile') }}</router-link>
-        <router-link v-if="canAdd" :to="`/person/new?parent=${person.id}`" class="btn btn-primary">
-          {{ t('tree.actions.addChild') }}
+        <router-link :to="`/person/${person.id}`" class="btn btn-primary">{{ t('tree.actions.profile') }}</router-link>
+        <template v-if="isPhone">
+          <router-link :to="`/person/${person.id}#children`" class="btn btn-ghost" @click="emit('descendants')">
+            {{ t('tree.descendantsShort') }}
+          </router-link>
+          <button type="button" class="btn btn-ghost selected-card__share" :aria-label="t('tree.fab.share')" @click="emit('share')">↗</button>
+        </template>
+        <router-link v-else-if="canAdd" :to="`/person/${person.id}#children`" class="btn btn-ghost" @click="emit('descendants')">
+          {{ t('tree.editDescendants') }}
         </router-link>
       </div>
     </template>
@@ -73,7 +88,7 @@
  * (--sheet-h = SHEET_H high) on phones. `error` replaces the person (not
  * found); `loadError` is shown next to it with a «Retry» button (emits retry).
  */
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isWife } from '../../utils/lineage.js'
 
@@ -84,6 +99,10 @@ const props = defineProps({
   generation: { type: Number, default: 0 },
   /** Loaded children count, or null when not known yet. */
   childCount: { type: Number, default: null },
+  /** Visible descendants (without wives), or null while unknown: the second half of the counts line is then left out. */
+  descendantCount: { type: Number, default: null },
+  /** Alternative name: «также …» next to the generation (phone: before the children count). */
+  altName: { type: String, default: null },
   canEdit: { type: Boolean, default: false },
   canDelete: { type: Boolean, default: false },
   canAdd: { type: Boolean, default: false },
@@ -94,7 +113,7 @@ const props = defineProps({
   loadError: { type: String, default: null },
 })
 
-const emit = defineEmits(['delete', 'retry'])
+const emit = defineEmits(['delete', 'retry', 'descendants', 'share'])
 const { t } = useI18n()
 
 const menuId = `selected-card-menu-${useId()}`
@@ -104,12 +123,36 @@ const moreBtn = ref(null)
 
 const wife = computed(() => isWife(props.person))
 
+const alt = computed(() => props.altName?.trim() || null)
+const childrenText = computed(() => (props.childCount != null ? t('tree.childrenN', props.childCount) : ''))
+
+/** «также Шаңия · 12 колено»: parts joined by « · », a wife has the badge instead of a generation. */
 const meta = computed(() => {
   const parts = []
+  if (alt.value) parts.push(t('tree.alsoKnown', { name: alt.value }))
   if (props.generation > 0) parts.push(t('tree.generation', { n: props.generation }))
-  if (props.childCount != null) parts.push(t('tree.childrenCount', { n: props.childCount }))
   return parts.join(' · ')
 })
+
+/** «14 детей · 53 потомка»; the second half only when the descendants are known. */
+const counts = computed(() => {
+  const parts = []
+  if (childrenText.value) parts.push(childrenText.value)
+  if (props.descendantCount != null) parts.push(t('tree.descendantsN', props.descendantCount))
+  return parts.join(' · ')
+})
+
+/** Phone sheet second line: «Шаңия · 14 детей». */
+const sub = computed(() => [alt.value, childrenText.value].filter(Boolean).join(' · '))
+
+// Same breakpoint as the CSS below: the phone sheet has other content.
+const PHONE_QUERY = '(max-width: 640px)'
+const phoneMql = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
+const isPhone = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
+const onPhoneChange = (e) => {
+  isPhone.value = e.matches
+}
+onMounted(() => phoneMql?.addEventListener?.('change', onPhoneChange))
 
 function onDocumentPointerDown(e) {
   if (!moreRoot.value?.contains(e.target)) closeMenu(false)
@@ -145,22 +188,25 @@ watch(
   },
 )
 
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown))
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  phoneMql?.removeEventListener?.('change', onPhoneChange)
+})
 </script>
 
 <style scoped>
 .selected-card {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 20px;
+  right: 24px;
   z-index: 20;
-  width: 340px;
+  width: 210px;
   padding: 16px;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-card);
 }
 
 .selected-card__progress {
@@ -205,7 +251,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   flex: 1;
   min-width: 0;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -268,10 +314,36 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
 }
 
 .selected-card__meta {
-  margin-top: 2px;
-  font-size: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--text-2);
-  min-height: 21px;
+}
+
+.selected-card__counts {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.selected-card__sub {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selected-card__head--phone {
+  align-items: baseline;
+}
+.selected-card__head--phone .selected-card__name {
+  flex: 0 1 auto;
+  font-size: 20px;
+}
+.selected-card__head--phone .selected-card__more {
+  margin-left: auto;
+  align-self: flex-start;
 }
 
 .selected-card__badge {
@@ -311,11 +383,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
 
 .selected-card__actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
   margin-top: 14px;
 }
 .selected-card__actions .btn {
+  width: 100%;
   min-height: 38px;
   padding: 6px 14px;
   font-size: 14px;
@@ -333,6 +406,21 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
     padding: 16px 16px 12px;
     border-width: 1px 0 0;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
+    box-shadow: var(--shadow-2);
+  }
+  .selected-card__actions {
+    flex-direction: row;
+    margin-top: 12px;
+  }
+  .selected-card__actions .btn {
+    width: auto;
+    flex: 1;
+    min-height: 44px;
+  }
+  .selected-card__actions .selected-card__share {
+    flex: 0 0 46px;
+    padding: 6px 0;
+    font-size: 18px;
   }
   .selected-card__name {
     display: -webkit-box;
@@ -345,9 +433,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
   .selected-card--load-error .selected-card__name {
     -webkit-line-clamp: 1;
     line-clamp: 1;
-  }
-  .selected-card__actions .btn {
-    flex: 1;
   }
 }
 </style>

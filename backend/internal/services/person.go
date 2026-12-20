@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"family-tree/internal/models"
+	"family-tree/internal/repository"
 )
 
 // PersonRepository defines the data-access contract for the Person aggregate.
@@ -14,8 +15,7 @@ type PersonRepository interface {
 	GetByID(id int) (*models.Person, error)
 	Update(person *models.Person) error
 	Delete(id int) error
-	Search(query string, limit int) ([]models.Person, error)
-	SearchForUser(query string, userID int, limit int) ([]models.Person, error)
+	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error)
 	GetChildren(parentID int) ([]models.Person, error)
 	GetChildrenForUser(parentID, userID int) ([]models.Person, error)
 	SetChildOrder(parentID int, ordered []int, cleared []int) error
@@ -29,6 +29,8 @@ type PersonRepository interface {
 	Reject(id int) error
 	IsEditor(personID, userID int) (bool, error)
 	CanAccess(personID, userID int) (bool, error)
+	Counts(id int, v repository.Viewer) (children, descendants int, err error)
+	HasVisibleChildren(id int, v repository.Viewer) (bool, error)
 }
 
 // UserRepository defines the data-access contract for the User aggregate.
@@ -79,6 +81,8 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 			return nil, errors.New("access denied")
 		}
 	}
+
+	s.applyCounts(person, userID, role)
 
 	return person, nil
 }
@@ -196,7 +200,29 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 		return nil, errors.New("failed to update person")
 	}
 
+	s.applyCounts(person, userID, role)
 	return person, nil
+}
+
+// applyCounts sets children_count, descendants_count and has_children by the
+// caller's visibility. Fails closed: on error the counts stay nil and
+// has_children is false.
+func (s *PersonService) applyCounts(person *models.Person, userID int, role string) {
+	person.HasChildren = false
+	person.ChildrenCount = nil
+	person.DescendantsCount = nil
+	v := repository.ViewerFor(userID, role)
+	children, descendants, err := s.repo.Counts(person.ID, v)
+	if err != nil {
+		return
+	}
+	has, err := s.repo.HasVisibleChildren(person.ID, v)
+	if err != nil {
+		return
+	}
+	person.ChildrenCount = &children
+	person.DescendantsCount = &descendants
+	person.HasChildren = has
 }
 
 func sameParent(a, b *int) bool {
@@ -270,12 +296,10 @@ func (s *PersonService) Delete(id, userID int, role string) error {
 	return nil
 }
 
-// Search finds persons matching a query, respecting access control.
-func (s *PersonService) Search(query string, userID int, limit int) ([]models.Person, error) {
-	if userID > 0 {
-		return s.repo.SearchForUser(query, userID, limit)
-	}
-	return s.repo.Search(query, limit)
+// Search finds persons matching the params, respecting access control. The
+// bool reports that the candidate cap was hit (results may be incomplete).
+func (s *PersonService) Search(p repository.SearchParams, userID int, role string) ([]models.SearchResult, bool, error) {
+	return s.repo.SearchV2(p, repository.ViewerFor(userID, role))
 }
 
 // GetChildren returns children of a person, enforcing access control for non-admins.

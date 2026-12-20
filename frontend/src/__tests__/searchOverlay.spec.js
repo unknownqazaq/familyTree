@@ -1,0 +1,307 @@
+/**
+ * SearchOverlay (board TumSearch): filters, father tally, result cards,
+ * keyboard (Esc, focus trap, ↑/↓/Enter) and Enter picking only results of
+ * the current text.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+
+import api from '../api'
+import appI18n from '../i18n/index.js'
+import { useUiStore } from '../stores/ui'
+import SearchOverlay from '../components/shell/SearchOverlay.vue'
+
+const Blank = { template: '<div />' }
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled])'
+
+let wrapper
+let router
+let outside
+let ui
+/** Answers of /persons/search, by the params it was called with. */
+let searchAnswer
+let searchHeaders = {}
+
+const ZHUZ = [{ id: 85, name: 'Ұлы жүз' }, { id: 86, name: 'Орта жүз' }]
+const RU = [{ id: 3, name: 'Керей' }, { id: 4, name: 'Найман' }]
+
+function routeApi() {
+  api.get.mockImplementation(async (url, opts) => {
+    if (url === '/tree/roots') return { data: [{ id: 84, name: 'Алаш' }] }
+    if (url === '/persons/84/children') return { data: ZHUZ }
+    if (url === '/persons/86/children') return { data: RU }
+    if (url === '/persons/search') return { data: await searchAnswer(opts.params), headers: searchHeaders }
+    throw new Error('unexpected ' + url)
+  })
+}
+
+async function mountOverlay() {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: Blank },
+      { path: '/:rest(.*)*', component: Blank },
+    ],
+  })
+  router.push('/')
+  await router.isReady()
+  wrapper = mount(SearchOverlay, {
+    global: { plugins: [router, appI18n], stubs: { teleport: true } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+}
+
+async function open() {
+  await mountOverlay()
+  ui.openSearch()
+  await flushPromises()
+  return wrapper.find('input.name-input')
+}
+
+/** Type into an input and let the 250ms debounce fire. */
+async function type(input, text) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await input.setValue(text)
+  vi.advanceTimersByTime(300)
+  vi.useRealTimers()
+  await flushPromises()
+}
+
+const key = (target, init) =>
+  target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+
+const sakaba = { id: 1012, name: 'Сақаба', alt_name: 'Шаңия' }
+const KUSAIYN = [
+  { id: 1030, name: 'Құсайын', children_count: 11, father: sakaba, generation: 13, path: [{ id: 86, name: 'Орта жүз' }, sakaba] },
+  { id: 1017, name: 'Құсайын', children_count: 0, father: sakaba, generation: 13, path: [{ id: 86, name: 'Орта жүз' }, sakaba] },
+  { id: 1365, name: 'Құсайын', children_count: 8, father: { id: 1351, name: 'Бүркітбай' }, generation: 12, path: [] },
+]
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  setActivePinia(createPinia())
+  ui = useUiStore()
+  appI18n.global.locale.value = 'ru'
+  // results carry the query so a test can tell which query they belong to
+  searchHeaders = {}
+  searchAnswer = (params) => [{ id: (params.q || '').length, name: params.q }]
+  routeApi()
+  outside = document.createElement('button')
+  document.body.appendChild(outside)
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  outside.remove()
+  vi.useRealTimers()
+})
+
+const searchCalls = () => api.get.mock.calls.filter(([url]) => url === '/persons/search')
+
+describe('SearchOverlay window', () => {
+  it('has the title, four fields and focuses the name', async () => {
+    const input = await open()
+    expect(wrapper.find('h2').text()).toBe('Найти человека')
+    expect(wrapper.findAll('.fields label').map((l) => l.find('.label').text())).toEqual([
+      'Жүз', 'Род', 'Имя', 'Имя отца',
+    ])
+    expect(wrapper.find('input.father-input').attributes('placeholder')).toBe('уточнит поиск')
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.find('.hint').text()).toBe(
+      'Клик по результату раскрывает дерево до этого человека и выделяет его линию.',
+    )
+  })
+
+  it('says «20+» and marks the tally partial when the server truncated', async () => {
+    searchAnswer = () => Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: `Құсайын${i}`, father: sakaba, generation: 13, path: [] }))
+    searchHeaders = { 'x-search-truncated': 'true' }
+    const input = await open()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('.found').text()).toBe('Найдено 20+ · уточните поиск')
+    expect(wrapper.find('.tally').text()).toMatch(/…$/)
+  })
+
+  it('shows the alternative name in results', async () => {
+    searchAnswer = () => [{ id: 1, name: 'Сақаба', alt_name: 'Шаңия' }]
+    const input = await open()
+    await type(input, 'Сақ')
+    expect(wrapper.find('.result .person-name').text()).toBe('Сақаба (Шаңия)')
+  })
+
+  it('shows the count, the father tally and the cards with duplicates flagged', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('.found').text()).toBe('Найдено 3 · ищет и по вариантам имени')
+    const tally = wrapper.findAll('.tally button').map((b) => b.text())
+    expect(tally).toEqual(['Сақаба ×2', 'Бүркітбай'])
+    expect(wrapper.find('.tally').text()).toContain('Отец:')
+    const cards = wrapper.findAll('.result-card')
+    expect(cards).toHaveLength(3)
+    expect(cards.map((c) => c.classes().includes('is-dup'))).toEqual([true, true, false])
+    expect(cards[0].find('.meta').text()).toBe('сын Сақаба · 13 колено · 11 детей')
+    expect(cards[0].find('.path').text()).toBe('Орта жүз › Сақаба (Шаңия)')
+  })
+
+  it('clicking a father name in the tally fills the father field and searches', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    await wrapper.findAll('.tally button')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('input.father-input').element.value).toBe('Бүркітбай')
+    expect(searchCalls().at(-1)[1].params).toEqual({ q: 'Құсайын', father: 'Бүркітбай' })
+  })
+
+  it('searches by the father field alone', async () => {
+    searchAnswer = () => KUSAIYN
+    await open()
+    await type(wrapper.find('input.father-input'), 'Сақаба')
+    expect(searchCalls().at(-1)[1].params).toEqual({ father: 'Сақаба' })
+    expect(wrapper.findAll('.result-card')).toHaveLength(3)
+  })
+
+  it('sends nothing while both terms are shorter than two characters', async () => {
+    const input = await open()
+    await type(input, 'Қ')
+    await type(wrapper.find('input.father-input'), 'С')
+    expect(searchCalls()).toHaveLength(0)
+    expect(wrapper.find('.error').exists()).toBe(false)
+  })
+
+  it('ru is disabled until a zhuz is chosen; choosing one loads its rus and searches with it', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    const [zhuz, ru] = wrapper.findAll('select')
+    expect(zhuz.findAll('option').map((o) => o.text())).toEqual(['Любой жүз', 'Ұлы жүз', 'Орта жүз'])
+    expect(ru.attributes('disabled')).toBeDefined()
+
+    await type(input, 'Құсайын')
+    await zhuz.setValue('86')
+    await flushPromises()
+    expect(ru.attributes('disabled')).toBeUndefined()
+    expect(ru.findAll('option').map((o) => o.text())).toEqual(['Любой род', 'Керей', 'Найман'])
+    expect(searchCalls().at(-1)[1].params).toEqual({ q: 'Құсайын', zhuz_id: 86 })
+
+    await ru.setValue('3')
+    await flushPromises()
+    expect(searchCalls().at(-1)[1].params).toEqual({ q: 'Құсайын', zhuz_id: 86, ru_id: 3 })
+  })
+
+  it('results are a listbox; ↓ moves the selection and Enter opens it', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+    const opts = () => wrapper.findAll('[role="option"]')
+    expect(opts().map((o) => o.attributes('aria-selected'))).toEqual(['true', 'false', 'false'])
+    expect(wrapper.findAll('.result-card.is-active')).toHaveLength(0) // no ring until ↑/↓, as on the board
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.findAll('.result-card').map((c) => c.classes().includes('is-active'))).toEqual([false, true, false])
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(opts().map((o) => o.attributes('aria-selected'))).toEqual(['false', 'false', 'true'])
+    expect(input.attributes('aria-activedescendant')).toBe(opts()[2].attributes('id'))
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/tree/1017')
+    expect(ui.searchOpen).toBe(false)
+  })
+
+  it('clicking a result opens it in the tree', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    await wrapper.findAll('[role="option"]')[2].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/tree/1365')
+  })
+
+  it('says nobody was found', async () => {
+    searchAnswer = () => []
+    const input = await open()
+    await type(input, 'Жоқ')
+    expect(wrapper.find('.empty').text()).toBe('Никого не нашли')
+  })
+
+  it('the × button closes and reopening starts empty', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    await wrapper.find('.close').trigger('click')
+    await flushPromises()
+    expect(ui.searchOpen).toBe(false)
+    ui.openSearch()
+    await flushPromises()
+    expect(wrapper.find('input.name-input').element.value).toBe('')
+    expect(wrapper.findAll('.result-card')).toHaveLength(0)
+  })
+})
+
+describe('SearchOverlay keyboard', () => {
+  it('Esc closes even when focus has left the dialog', async () => {
+    await open()
+    outside.focus()
+    key(outside, { key: 'Escape' })
+    await nextTick()
+    expect(ui.searchOpen).toBe(false)
+  })
+
+  it('Shift+Tab with focus outside goes to the last control', async () => {
+    await open()
+    const els = wrapper.find('[role="dialog"]').element.querySelectorAll(FOCUSABLE)
+    outside.focus()
+    key(outside, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(els[els.length - 1])
+  })
+
+  it('Enter during the debounce searches the current text and picks from its results', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const input = await open()
+    await input.setValue('ab')
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(wrapper.findAll('.result .person-name').map((b) => b.text())).toEqual(['ab'])
+
+    await input.setValue('abc')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(searchCalls().at(-1)[1].params).toEqual({ q: 'abc' })
+    expect(router.currentRoute.value.fullPath).toBe('/tree/3')
+  })
+
+  it('Enter while the current search is in flight waits for it', async () => {
+    let resolveSearch
+    searchAnswer = (params) =>
+      new Promise((resolve) => {
+        resolveSearch = () => resolve([{ id: params.q.length, name: params.q }])
+      })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const input = await open()
+    await input.setValue('abcd')
+    vi.advanceTimersByTime(300)
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    resolveSearch()
+    await flushPromises()
+    expect(searchCalls()).toHaveLength(1)
+    expect(router.currentRoute.value.fullPath).toBe('/tree/4')
+  })
+
+  it('Enter with a too-short query does nothing', async () => {
+    const input = await open()
+    await input.setValue('a')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(searchCalls()).toHaveLength(0)
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+})

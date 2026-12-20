@@ -6,7 +6,7 @@ import { messages } from '../i18n/index.js'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
 import { computeVisibleNodes } from '../utils/treeAccordion.js'
-import { fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
+import { LAYOUT, fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
 import { persons, loadedParentIds } from './fixtures/shejireTree.js'
 
 const personById = buildPersonById(persons)
@@ -65,12 +65,86 @@ describe('TreeCanvas rendering', () => {
   })
 })
 
+describe('TreeCanvas columns (Tree A)', () => {
+  it('draws a band per column, every other one filled', () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    const bands = w.findAll('.tree-canvas__band')
+    expect(bands).toHaveLength(layout.columns.length)
+    expect(bands.map((b) => b.classes().includes('tree-canvas__band--fill'))).toEqual(layout.columns.map((c) => c.band))
+  })
+
+  it('keeps bands and generation labels out of the scene, following the horizontal pan only', async () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    w.vm.fit()
+    await nextTick()
+    const sel = layout.nodes.find((n) => n.id === 6)
+    const exp = fitToBox(focusBox(layout, 6), { width: 800, height: 600 }, INSETS, undefined, {
+      x: sel.x + sel.w / 2,
+      y: sel.y,
+    })
+    const c = layout.columns[1]
+    const left = `left: ${(c.x - LAYOUT.colGap / 2) * exp.scale + exp.panX}px`
+    const width = `width: ${(c.w + LAYOUT.colGap) * exp.scale}px`
+    const label = w.findAll('.tree-canvas__generation')[1]
+    const band = w.findAll('.tree-canvas__band')[1]
+    for (const el of [label, band]) {
+      expect(el.element.closest('.tree-canvas__scene')).toBeNull()
+      expect(el.attributes('style')).toContain(left)
+      expect(el.attributes('style')).toContain(width)
+      expect(el.attributes('style')).not.toContain('top:')
+    }
+    expect(label.text()).toBe(`Generation ${c.depth + 1}`)
+  })
+
+  it('draws bands under the pills and the generation labels above them', () => {
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
+    const order = [...w.find('.tree-canvas').element.children].map((el) => el.className.split(' ')[0])
+    expect(order.indexOf('tree-canvas__bands')).toBeLessThan(order.indexOf('tree-canvas__scene'))
+    expect(order.indexOf('tree-canvas__labels')).toBeGreaterThan(order.indexOf('tree-canvas__scene'))
+    expect(w.findAll('.tree-canvas__labels .tree-canvas__generation')).toHaveLength(layoutFor(6).columns.length)
+    // the label strip carries its band's fill so pills panned under it are hidden
+    const cells = w.findAll('.tree-canvas__generation')
+    expect(cells.map((l) => l.classes().includes('tree-canvas__generation--fill'))).toEqual(
+      layoutFor(6).columns.map((c) => c.band),
+    )
+    // the outcome, not just the class: each cell carries its own opaque background
+    // inline (--strip-bg, read by the single .tree-canvas__generation rule), so no
+    // cascade order between rules can drop the band tint
+    layoutFor(6).columns.forEach((c, i) => {
+      const bg = cells[i].element.style.getPropertyValue('--strip-bg')
+      expect(bg).toContain('var(--tree-bg)')
+      if (c.band) expect(bg).toContain('var(--tree-band)')
+      else expect(bg).not.toContain('var(--tree-band)')
+    })
+  })
+
+  it('draws the edges as brackets without curves', () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    const ds = w.findAll('svg path').map((p) => p.attributes('d'))
+    expect(ds.length).toBeGreaterThan(0)
+    ds.forEach((d) => expect(d).not.toContain('C'))
+  })
+})
+
 describe('TreeCanvas clicks', () => {
   it('emits select for a normal node', async () => {
     const w = mountCanvas({ layout: layoutFor(4), selectedId: 4 })
     await pill(w, 6).trigger('click')
     expect(w.emitted('select')).toEqual([[6]])
     expect(w.emitted('expand-collapsed')).toBeUndefined()
+  })
+
+  it('gives the collapsed column no generation label', () => {
+    const layout = layoutFor(6, 2)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    const labels = w.findAll('.tree-canvas__generation').map((l) => l.text())
+    expect(labels).toHaveLength(layout.columns.length)
+    expect(labels[0]).toBe('')
+    expect(labels.slice(1).every((t) => t !== '')).toBe(true)
   })
 
   it('emits expand-collapsed with collapsedIds for the collapsed node', async () => {

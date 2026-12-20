@@ -23,11 +23,24 @@
       </nav>
 
       <div class="header-right">
-        <select v-model="localeValue" class="lang-select" :aria-label="t('nav.language')">
-          <option value="ru">RU</option>
-          <option value="en">EN</option>
-          <option value="kk">KK</option>
-        </select>
+        <div class="lang" role="group" :aria-label="t('nav.language')">
+          <template v-for="(l, i) in LOCALES" :key="l.code">
+            <span v-if="i > 0" class="lang-dot" aria-hidden="true">·</span>
+            <button
+              type="button"
+              class="lang-btn"
+              :class="{ 'lang-btn--active': locale === l.code }"
+              :aria-current="locale === l.code ? 'true' : undefined"
+              @click="setLocale(l.code)"
+            >{{ t(l.key) }}</button>
+          </template>
+        </div>
+        <button
+          type="button"
+          class="lang-cycle"
+          :aria-label="t('nav.language')"
+          @click="setLocale(nextLocale)"
+        >{{ t(currentLocale.key) }}</button>
         <button
           class="icon-btn"
           type="button"
@@ -44,9 +57,12 @@
       </div>
     </div>
 
-    <nav v-if="crumbs.length" class="crumbs crumbs-strip" :aria-label="t('nav.breadcrumb')">
-      <BreadcrumbItems :crumbs="crumbs" />
-    </nav>
+    <div v-if="crumbs.length" class="crumbs-strip">
+      <nav class="crumbs" :aria-label="t('nav.breadcrumb')">
+        <BreadcrumbItems :crumbs="phoneCrumbs" show-count />
+      </nav>
+      <span v-if="ui.generation > 0" class="strip-gen">{{ t('tree.generation', { n: ui.generation }) }}</span>
+    </div>
   </header>
 </template>
 
@@ -55,6 +71,7 @@ import { computed, defineComponent, h } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '../../i18n'
+import { compactCrumbs } from '../../utils/crumbs'
 import { useAuthStore } from '../../stores/auth'
 import { useUiStore } from '../../stores/ui'
 
@@ -62,10 +79,13 @@ const authStore = useAuthStore()
 const ui = useUiStore()
 const { t, locale } = useI18n()
 
-const localeValue = computed({
-  get: () => locale.value,
-  set: (v) => setLocale(v),
-})
+const LOCALES = [
+  { code: 'kk', key: 'nav.langKk' },
+  { code: 'ru', key: 'nav.langRu' },
+  { code: 'en', key: 'nav.langEn' },
+]
+const currentLocale = computed(() => LOCALES.find((l) => l.code === locale.value) ?? LOCALES[1])
+const nextLocale = computed(() => LOCALES[(LOCALES.indexOf(currentLocale.value) + 1) % LOCALES.length].code)
 
 const avatarLetter = computed(() => {
   const u = authStore.user
@@ -74,23 +94,29 @@ const avatarLetter = computed(() => {
   return '?'
 })
 
-// More than 5 items: first › … › last three
-const crumbs = computed(() => {
-  const items = ui.breadcrumb
-  if (items.length <= 5) return items
-  return [items[0], { id: 'collapsed', name: '…' }, ...items.slice(-3)]
-})
+const crumbs = computed(() =>
+  compactCrumbs(ui.breadcrumb.map((c) => ({ id: c.id, label: c.name }))),
+)
+
+// Phone strip (board TumPhone): first, «…N…», last two.
+const phoneCrumbs = computed(() =>
+  compactCrumbs(ui.breadcrumb.map((c) => ({ id: c.id, label: c.name })), 1, 2),
+)
 
 const BreadcrumbItems = defineComponent({
-  props: { crumbs: { type: Array, required: true } },
+  props: {
+    crumbs: { type: Array, required: true },
+    /** Show «…N…» for a gap (phone) instead of a bare «…». */
+    showCount: { type: Boolean, default: false },
+  },
   setup(props) {
     return () => props.crumbs.flatMap((c, i) => {
       const last = i === props.crumbs.length - 1
       const nodes = []
       if (i > 0) nodes.push(h('span', { class: 'sep', 'aria-hidden': 'true' }, '›'))
-      if (c.id === 'collapsed') nodes.push(h('span', { class: 'crumb crumb-collapsed' }, c.name))
-      else if (last) nodes.push(h('span', { class: 'crumb crumb-current', 'aria-current': 'page' }, c.name))
-      else nodes.push(h(RouterLink, { to: `/tree/${c.id}`, class: 'crumb' }, () => c.name))
+      if (c.gap) nodes.push(h('span', { class: 'crumb crumb-collapsed' }, props.showCount ? `…${c.hidden}…` : '…'))
+      else if (last) nodes.push(h('span', { class: 'crumb crumb-current', 'aria-current': 'page' }, c.label))
+      else nodes.push(h(RouterLink, { to: `/tree/${c.id}`, class: 'crumb' }, () => c.label))
       return nodes
     })
   },
@@ -114,8 +140,8 @@ const BreadcrumbItems = defineComponent({
 }
 .header-left, .header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .header-right { margin-left: auto; }
-.brand { font-size: 18px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
-.brand:hover { color: var(--accent); }
+.brand { font-size: 20px; font-weight: 700; color: var(--accent); letter-spacing: -0.01em; }
+.brand:hover { color: var(--accent-hover); }
 
 .icon-btn {
   width: 40px; height: 40px;
@@ -125,12 +151,14 @@ const BreadcrumbItems = defineComponent({
 }
 .icon-btn:hover { background: var(--bg-2); color: var(--text); }
 
-.lang-select {
-  height: 36px; padding: 0 8px;
-  background: var(--bg-2); color: var(--text-2);
-  border: 1px solid var(--line); border-radius: var(--radius-field);
-  font: 600 12px var(--font); cursor: pointer;
+.lang { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.lang-btn, .lang-cycle {
+  padding: 6px 2px; background: transparent; border: none; cursor: pointer;
+  font: 500 13px var(--font); letter-spacing: 0.04em; color: var(--text-2);
 }
+.lang-btn:hover, .lang-cycle:hover { color: var(--accent); }
+.lang-btn--active { font-weight: 700; color: var(--text); }
+.lang-cycle { display: none; font-weight: 700; color: var(--text); }
 .avatar {
   width: 36px; height: 36px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
@@ -142,22 +170,30 @@ const BreadcrumbItems = defineComponent({
 
 .crumbs {
   display: flex; align-items: center; gap: 6px;
-  min-width: 0; font-size: 14px; color: var(--text-2);
+  min-width: 0; font-size: 13px; color: var(--text-2);
 }
 .crumbs-inline { flex: 1; overflow: hidden; white-space: nowrap; }
 .crumbs-strip { display: none; }
-.crumbs :deep(.crumb) { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.strip-gen { flex-shrink: 0; font-size: 12px; color: var(--text-2); }
+.crumbs :deep(.crumb) { color: var(--text-2); flex-shrink: 0; }
 .crumbs :deep(a.crumb:hover) { color: var(--accent); }
-.crumbs :deep(.crumb-current) { color: var(--text); font-weight: 600; }
+.crumbs :deep(.crumb-current) { color: var(--accent); font-weight: 600; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumbs :deep(.sep) { color: var(--text-2); }
 
 @media (max-width: 640px) {
   .header-row { padding: 0 8px; gap: 8px; }
   .crumbs-inline { display: none; }
   .crumbs-strip {
-    display: flex; height: 36px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    height: 36px; padding: 0 16px;
     border-top: 1px solid var(--line); background: var(--bg-2);
-    overflow-x: auto; white-space: nowrap;
+    white-space: nowrap;
   }
+  .crumbs-strip .crumbs { flex: 1; overflow-x: auto; }
+}
+
+@media (max-width: 599px) {
+  .lang { display: none; }
+  .lang-cycle { display: inline-block; }
 }
 </style>

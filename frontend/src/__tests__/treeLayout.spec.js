@@ -5,6 +5,8 @@ import {
   LAYOUT,
   PILL,
   chooseCollapseDepth,
+  collapsedColumnW,
+  estimateMotherWidth,
   estimatePillWidth,
   fitToBox,
   focusBox,
@@ -27,7 +29,7 @@ const ZERO = { top: 0, right: 0, bottom: 0, left: 0 }
 
 describe('estimatePillWidth', () => {
   it('clamps short labels to the minimum', () => {
-    expect(estimatePillWidth('Әли', null, false)).toBe(72)
+    expect(estimatePillWidth('Әли', null, false)).toBe(LAYOUT.minPillW)
   })
 
   it('clamps long labels to the maximum', () => {
@@ -35,28 +37,51 @@ describe('estimatePillWidth', () => {
   })
 
   it('is wider when a child count badge is shown', () => {
-    expect(estimatePillWidth('Сақаба', 18, true)).toBeGreaterThan(estimatePillWidth('Сақаба', null, false))
+    // a name long enough to be above minPillW
+    const name = 'Бабырқожа Төлеген'
+    expect(estimatePillWidth(name, 18, true)).toBeGreaterThan(estimatePillWidth(name, null, false))
   })
 
   it('adds room for the chevron when children are not loaded', () => {
+    const measureText = (text) => text.length * 25
     const chrome = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack
-    expect(estimatePillWidth('Сақаба', null, true)).toBe(
-      Math.ceil(6 * PILL.fallbackCharW.label + chrome + PILL.gap + PILL.chevronW),
+    expect(estimatePillWidth('Сақаба', null, true, { measureText })).toBe(
+      Math.ceil(6 * 25 + chrome + PILL.gap + PILL.chevronW),
+    )
+  })
+
+  it('a closed branch has room for the count and the chevron; an open one for the count only', () => {
+    const measureText = (text, role) => (role === 'label' ? 120 : 10 * text.length)
+    const chrome = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack
+    expect(estimatePillWidth('Сақаба', 14, true, { measureText })).toBe(
+      Math.ceil(120 + chrome + PILL.gap + 20 + PILL.endGap + PILL.chevronW),
+    )
+    expect(estimatePillWidth('Сақаба', 14, true, { measureText, open: true })).toBe(
+      Math.ceil(120 + chrome + PILL.gap + 20),
+    )
+  })
+
+  it('a zero count takes no room (the pill shows nothing)', () => {
+    const measureText = (text, role) => (role === 'label' ? 120 : 10 * text.length)
+    expect(estimatePillWidth('Сақаба', 0, false, { measureText })).toBe(
+      estimatePillWidth('Сақаба', null, false, { measureText }),
     )
   })
 
   it('fallback leaves a typical 16-letter Kazakh name in full (not narrower than rendered)', () => {
-    // Golos Text 600 13px renders Cyrillic at about 8px per letter on average.
+    // Golos Text 600 14px renders Cyrillic at about 8.6px per letter on average.
+    expect(PILL.fontSize).toBe(14)
     const w = estimatePillWidth('Бабырқожа Төлеген', 14, true)
-    const labelRoom = w - (PILL.padLeft + PILL.padRight + 2 * PILL.border) - PILL.gap - 2 * PILL.fallbackCharW.count
-    expect(labelRoom).toBeGreaterThanOrEqual(17 * 8)
+    const end = PILL.gap + 2 * PILL.fallbackCharW.count + PILL.endGap + PILL.chevronW
+    const labelRoom = w - (PILL.padLeft + PILL.padRight + 2 * PILL.border) - end
+    expect(labelRoom).toBeGreaterThanOrEqual(17 * 8.6)
     expect(w).toBeLessThanOrEqual(LAYOUT.maxPillW)
   })
 
   it('uses measureText for the label, the count and the badge when given', () => {
     const measureText = vi.fn((text, role) => ({ label: 100, count: 15, badge: 40 })[role])
     const badgeText = vi.fn(() => 'на проверке')
-    const w = estimatePillWidth('Алаш', 3, true, { measureText, badge: 'pending', badgeText })
+    const w = estimatePillWidth('Алаш', 3, true, { measureText, badge: 'pending', badgeText, open: true })
     expect(measureText).toHaveBeenCalledWith('Алаш', 'label')
     expect(measureText).toHaveBeenCalledWith('3', 'count')
     expect(measureText).toHaveBeenCalledWith('на проверке', 'badge')
@@ -74,18 +99,39 @@ describe('estimatePillWidth', () => {
 
 describe('layoutAccordion with measureText', () => {
   it('sizes pills (and columns) with the measure function, badges included', () => {
-    const measureText = vi.fn((text, role) => (role === 'label' ? text.length * 10 : 8))
+    // wide enough that the badge shows above the minPillW clamp
+    const measureText = vi.fn((text, role) => (role === 'label' ? text.length * 25 : 8))
     const nodes = visible({ selectedId: 4 }).nodes.map((n) =>
       n.id === 5 ? { ...n, person: { ...n.person, status: 'pending' } } : n,
     )
     const layout = layoutAccordion(nodes, { measureText, badgeText: (b) => `badge-${b}` })
     expect(measureText).toHaveBeenCalledWith('Керей', 'label')
     expect(measureText).toHaveBeenCalledWith('badge-pending', 'badge')
-    const keri = layout.nodes.find((n) => n.id === 4)
-    expect(keri.w).toBe(estimatePillWidth('Керей', keri.childCount, keri.hasChildren, { measureText }))
     const col = layout.columns.find((c) => c.depth === 2)
-    expect(col.w).toBe(Math.max(...layout.nodes.filter((n) => n.depth === 2).map((n) => n.w)))
-    expect(find(layout, 5).w).toBeGreaterThan(estimatePillWidth('Арғын', null, true, { measureText }))
+    const inCol = layout.nodes.filter((n) => n.depth === 2)
+    inCol.forEach((n) => expect(n.w).toBe(col.w))
+    const keri = find(layout, 4)
+    expect(col.w).toBeGreaterThanOrEqual(
+      estimatePillWidth('Керей', keri.childCount, keri.hasChildren, { measureText, open: true }),
+    )
+    // Арғын (5) is pending: its badge widens the whole column
+    const argyn = find(layout, 5)
+    const withBadge = estimatePillWidth('Арғын', argyn.childCount, argyn.hasChildren, {
+      measureText,
+      badge: 'pending',
+      badgeText: (b) => `badge-${b}`,
+    })
+    expect(withBadge).toBeGreaterThan(estimatePillWidth('Арғын', argyn.childCount, argyn.hasChildren, { measureText }))
+    expect(col.w).toBe(
+      Math.max(
+        withBadge,
+        ...inCol
+          .filter((n) => n.id !== 5)
+          .map((n) =>
+            estimatePillWidth(n.label, n.childCount, n.hasChildren, { measureText, open: n.kind === 'path' || n.kind === 'selected' }),
+          ),
+      ),
+    )
   })
 })
 
@@ -296,14 +342,27 @@ describe('layoutAccordion — branch-mother labels', () => {
   const top = (n) => n.y - n.h / 2
 
   it('a label takes motherH vertically, its sons stand right under it', () => {
-    expect(LAYOUT.motherH).toBe(22)
     const label = find(layout, 103)
     expect(label.h).toBe(LAYOUT.motherH)
     expect(top(find(layout, 201)) - top(label)).toBe(LAYOUT.motherH)
     expect(find(layout, 202).y - find(layout, 201).y).toBe(LAYOUT.rowStep)
-    // the next group's label follows the previous group's last son by one row step
-    expect(top(find(layout, 107)) - top(find(layout, 203))).toBe(LAYOUT.rowStep)
     expect(top(find(layout, 204)) - top(find(layout, 107))).toBe(LAYOUT.motherH)
+  })
+
+  it('separates mother groups by groupGap', () => {
+    expect(LAYOUT.groupGap).toBe(19)
+    const bottom = (n) => n.y + n.h / 2
+    const { rowStep, pillH, groupGap, motherH } = LAYOUT
+    // last son of Күнбөпе → Жүзбике's label → her first son
+    expect(top(find(layout, 107)) - bottom(find(layout, 203))).toBe(rowStep - pillH + groupGap)
+    expect(top(find(layout, 204)) - bottom(find(layout, 203))).toBe(rowStep - pillH + groupGap + motherH)
+    // and the same before the 3rd and 4th groups
+    expect(top(find(layout, 207)) - bottom(find(layout, 206))).toBe(rowStep - pillH + groupGap + motherH)
+    expect(top(find(layout, 210)) - bottom(find(layout, 209))).toBe(rowStep - pillH + groupGap + motherH)
+    // no gap before the first group: it starts the column, centred on the husband
+    const group = layout.nodes.filter((n) => n.parentId === 96)
+    expect(Math.min(...group.map(top))).toBe(top(find(layout, 103)))
+    expect((top(find(layout, 103)) + bottom(find(layout, 212))) / 2).toBeCloseTo(find(layout, 96).y, 6)
   })
 
   it('labels and sons share the column after the husband; no column for wives', () => {
@@ -325,12 +384,15 @@ describe('layoutAccordion — branch-mother labels', () => {
     for (const id of wives.SON_IDS) expect(layout.edges.some((e) => e.from === 96 && e.to === id)).toBe(true)
   })
 
-  it('sizes a label by its text', () => {
+  it('sizes the column by the widest label; a label takes the column width', () => {
     const measureText = (text) => text.length * 10
     const l = layoutAccordion(nodesW(201), { measureText, motherText: (name) => `${name} — мать ветки` })
+    const col = l.columns.find((c) => c.depth === 2)
     const kunbope = find(l, 103)
-    expect(kunbope.w).toBeGreaterThanOrEqual('Күнбөпе — мать ветки'.length * 10)
-    expect(find(l, 110).w).toBeLessThan(kunbope.w) // Бейбіт is shorter
+    expect(kunbope.w).toBe(col.w)
+    expect(find(l, 110).w).toBe(col.w)
+    expect(col.w).toBeGreaterThanOrEqual('Күнбөпе — мать ветки'.length * 10)
+    expect(col.w).toBe(estimateMotherWidth(find(l, 103), { measureText, motherText: (name) => `${name} — мать ветки` }))
   })
 
   it('a label without sons takes two rows («no sons yet»)', () => {
@@ -345,6 +407,15 @@ describe('layoutAccordion — branch-mother labels', () => {
     expect(top(find(l, 3)) - top(find(l, 2))).toBe(2 * LAYOUT.motherH)
   })
 
+  it('focusBox covers the selected son\'s whole column group (siblings and labels), so the fit shows it', () => {
+    const box = focusBox(layout, 201)
+    for (const id of [103, 113, 212, 96]) {
+      const n = find(layout, id)
+      expect(box.y).toBeLessThanOrEqual(n.y - n.h / 2)
+      expect(box.y + box.h).toBeGreaterThanOrEqual(n.y + n.h / 2)
+    }
+  })
+
   it('arrow keys skip the labels', () => {
     const placed = layout.nodes
     expect(nextFocusId('ArrowDown', 203, placed)).toBe(204)
@@ -352,5 +423,119 @@ describe('layoutAccordion — branch-mother labels', () => {
     expect(nextFocusId('ArrowUp', 201, placed)).toBeNull()
     expect(nextFocusId('ArrowRight', 96, placed)).toBe(201)
     expect(nextFocusId('ArrowLeft', 204, placed)).toBe(96)
+  })
+})
+
+describe('Tree A: one width per column, bands and brackets', () => {
+  const mk = (id, label, parentId, depth, over = {}) => ({
+    id,
+    label,
+    depth,
+    parentId,
+    kind: 'leaf',
+    childCount: null,
+    hasChildren: false,
+    person: null,
+    ...over,
+  })
+  const measureText = (text) => [...text].length * 9
+
+  it('gives every pill in a column the column width', () => {
+    const nodes = [
+      mk(1, 'Машан', null, 0, { kind: 'selected', childCount: 2, hasChildren: true }),
+      mk(2, 'Ай', 1, 1),
+      mk(3, 'Жанжігіт', 1, 1, { kind: 'branch', childCount: 12, hasChildren: true }),
+    ]
+    const l = layoutAccordion(nodes, { measureText })
+    const col = l.columns[1]
+    expect(find(l, 2).w).toBe(col.w)
+    expect(find(l, 3).w).toBe(col.w)
+    expect(col.w).toBe(estimatePillWidth('Жанжігіт', 12, true, { measureText }))
+    expect(col.w).toBeGreaterThan(estimatePillWidth('Ай', null, false, { measureText }) - 1)
+  })
+
+  it('caps the column at maxPillW and keeps the count', () => {
+    const nodes = [
+      mk(1, 'Машан', null, 0, { kind: 'selected', childCount: 1, hasChildren: true }),
+      mk(2, 'а'.repeat(80), 1, 1, { kind: 'branch', childCount: 5, hasChildren: true }),
+    ]
+    const l = layoutAccordion(nodes, { measureText })
+    expect(l.columns[1].w).toBe(LAYOUT.maxPillW)
+    expect(find(l, 2).w).toBe(LAYOUT.maxPillW)
+    expect(find(l, 2).childCount).toBe(5)
+  })
+
+  it('draws orthogonal edges', () => {
+    const shapes = [layoutFor(6), layoutAccordion(visible({ selectedId: 6, collapseBeforeDepth: 2 }).nodes)]
+    shapes.forEach((l) => {
+      expect(l.edges.length).toBeGreaterThan(0)
+      l.edges.forEach((e) => expect(e.d).toMatch(/^M[\d.]+,[\d.]+ H[\d.]+ V[\d.]+ H[\d.]+$/))
+    })
+    const l = layoutFor(6)
+    const p = find(l, 6)
+    const c = find(l, 117)
+    const sx = p.x + p.w
+    expect(l.edges.find((e) => e.from === 6 && e.to === 117).d).toBe(
+      `M${sx},${p.y} H${sx + LAYOUT.colGap / 2} V${c.y} H${c.x}`,
+    )
+  })
+
+  it('bands every other column', () => {
+    const cols = layoutFor(6).columns
+    expect(cols.map((c) => c.band)).toEqual([true, false, true, false, true])
+  })
+
+  it('keeps a constant column step: column width + colGap', () => {
+    const cols = layoutFor(6).columns
+    cols.slice(1).forEach((c, i) => expect(c.x - cols[i].x).toBe(cols[i].w + LAYOUT.colGap))
+  })
+
+  it('steps rows by 38', () => {
+    expect(LAYOUT.rowStep).toBe(38)
+    expect(LAYOUT.pillH).toBe(32)
+    const l = layoutFor(6)
+    expect(find(l, 101).y - find(l, 100).y).toBe(38)
+  })
+})
+
+describe('Fix round 1: board column widths, phone minimum, fit below the label strip', () => {
+  it('a desktop column is at least 170 wide, as on the board', () => {
+    expect(LAYOUT.minPillW).toBe(170)
+    layoutFor(6).columns.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(170))
+    expect(estimatePillWidth('Машан', 7, true, { open: true })).toBe(170)
+  })
+
+  it('a phone passes a smaller minimum column width', () => {
+    const phone = layoutAccordion(visible({ selectedId: 6 }).nodes, { minPillW: 120 })
+    expect(phone.columns.some((c) => c.w < 170)).toBe(true)
+    phone.columns.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(120))
+    phone.nodes.forEach((n) => expect(n.w).toBe(phone.columns.find((c) => c.depth === n.depth).w))
+    expect(estimatePillWidth('Әли', null, false, { minPillW: 120 })).toBe(120)
+  })
+
+  it('chooseCollapseDepth reserves at least the minimum column width for the collapsed column', () => {
+    const cols = [0, 1, 2, 3].map((depth, i) => ({ depth, x: i * 296, w: 240, band: i % 2 === 0 }))
+    const { colGap, pad } = LAYOUT
+    // k = 1 fits exactly when the collapsed column is collapsedColumnW() wide
+    const exact = 3 * 240 + 2 * colGap + collapsedColumnW() + colGap + 2 * pad
+    expect(collapsedColumnW()).toBeGreaterThanOrEqual(LAYOUT.minPillW)
+    expect(chooseCollapseDepth(cols, 4, exact, 1)).toBe(1)
+    expect(chooseCollapseDepth(cols, 4, exact - 1, 1)).toBe(2)
+    // a wider minimum makes the collapsed column wider too
+    expect(collapsedColumnW({ minPillW: 230 })).toBe(230)
+    expect(chooseCollapseDepth(cols, 4, exact, 1, { minPillW: 230 })).toBe(2)
+  })
+
+  it('measures labels at the selected pill weight (700) so names are not cut', () => {
+    expect(PILL.fontWeight).toBe(700)
+  })
+
+  it('fitToBox centres an axis that fits even when the other one needs the anchor', () => {
+    // too wide for the viewport at any allowed scale, but short enough to fit vertically
+    const box = { x: 0, y: 0, w: 4000, h: 300 }
+    const r = fitToBox(box, { width: 800, height: 600 }, { top: 48, right: 0, bottom: 0, left: 0 }, undefined, { x: 100, y: 280 })
+    expect(r.scale).toBe(0.75)
+    expect(r.panX).toBe(400 - 100 * 0.75) // x: the anchor
+    expect(r.panY).toBe(48 + (552 - 300 * 0.75) / 2) // y: the box, centred below the inset
   })
 })

@@ -26,21 +26,39 @@
   --accent-hover: #14403d;
   --accent-contrast: #ffffff;
   --fab: #d98a2b;
+  --fab-label-bg: #12201e;
+  --fab-label-text: #ffffff;
+  --fab-item-bg: #2f7d74;
+  --fab-item-text: #ffffff;
 
   --node-branch-bg: #d6e9e3;
   --node-branch-text: #12332f;
   --node-leaf-bg: #ffffff;
-  --node-leaf-border: #d4dedb;
+  --node-leaf-border: #cfdcd8;
   --node-leaf-text: #4b5d59;
   --node-path-border: var(--accent);
   --edge: #b9c7c3;
 
+  /* tree board «Дерево A»: canvas, column bands, bracket links, mother chip */
+  --tree-bg: var(--bg-2);
+  --tree-band: rgba(29, 92, 87, 0.045);
+  --tree-link: #b9c9c4;
+  --tree-label: var(--text-2);
+  --mother-border: #9aaca8;
+
   --danger: #c0392b;
   --danger-contrast: #ffffff;
   --warn: #8f5d0e;
+  /* search board TumSearch: duplicate flag, field border, modal scrim */
+  --warn-text: #a15c12;
+  --warn-bg: #fffaf2;
+  --field-border: #d4dedb;
+  --scrim: rgba(18, 32, 30, 0.4);
+  --shadow-modal: 0 20px 48px rgba(18, 32, 30, 0.2);
 
   --shadow-1: 0 1px 2px rgba(18, 32, 30, 0.06), 0 1px 3px rgba(18, 32, 30, 0.08);
   --shadow-2: 0 8px 24px rgba(18, 32, 30, 0.12);
+  --shadow-card: 0 8px 24px rgba(18, 32, 30, 0.08);
 }
 
 [data-theme="dark"] {
@@ -58,6 +76,10 @@
   --accent-hover: #7ccfc5;
   --accent-contrast: #072321;
   --fab: #e59a3c;
+  --fab-label-bg: #263634;
+  --fab-label-text: #eef4f2;
+  --fab-item-bg: #2f7d74;
+  --fab-item-text: #ffffff;
 
   --node-branch-bg: #1f3a37;
   --node-branch-text: #d6ebe6;
@@ -67,10 +89,22 @@
   --node-path-border: var(--accent);
   --edge: #3b4f4c;
 
+  --tree-bg: var(--bg-2);
+  --tree-band: rgba(91, 189, 178, 0.06);
+  --tree-link: #445c58;
+  --tree-label: var(--text-2);
+  --mother-border: #6f8783;
+
   --danger: #ef7a6c;
   --danger-contrast: #072321;
   --warn: #e0a84a;
+  --warn-text: #e0a84a;
+  --warn-bg: #241d12;
+  --field-border: #344744;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.55);
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.5);
 }

@@ -3,6 +3,7 @@ import { mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { messages } from '../i18n/index.js'
+import appI18n from '../i18n/index.js'
 import SelectedCard from '../components/tree/SelectedCard.vue'
 
 const i18n = () => createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
@@ -30,21 +31,26 @@ describe('SelectedCard content', () => {
   it('shows the name, generation and children count', () => {
     const w = mountCard()
     expect(w.find('h2').text()).toBe('Сақаба')
-    expect(w.find('.selected-card__meta').text()).toBe('Generation 4 · Children: 18')
+    expect(w.find('.selected-card__meta').text()).toBe('Generation 4')
+    expect(w.find('.selected-card__counts').text()).toBe('18 children')
   })
 
   it('omits the children count when unknown', () => {
     const w = mountCard({ childCount: null })
     expect(w.find('.selected-card__meta').text()).toBe('Generation 4')
+    expect(w.find('.selected-card__counts').exists()).toBe(false)
   })
 
-  it('always links to the profile; «Add child» goes to /person/new?parent=<id> only when allowed', () => {
+  it('always links to the profile; «Add child» (in «⋯») goes to /person/new?parent=<id> only when allowed', async () => {
     expect(links(mountCard())).toEqual([{ to: '/person/6', text: 'Profile' }])
     wrapper.unmount()
-    expect(links(mountCard({ canAdd: true }))).toEqual([
+    const w = mountCard({ canAdd: true })
+    expect(links(w)).toEqual([
       { to: '/person/6', text: 'Profile' },
-      { to: '/person/new?parent=6', text: 'Add child' },
+      { to: '/person/6#children', text: 'Edit descendants' },
     ])
+    await moreBtn(w).trigger('click')
+    expect(links(w).map((l) => l.to)).toContain('/person/new?parent=6')
   })
 
   it('shows the progress bar while loading', () => {
@@ -65,8 +71,8 @@ describe('SelectedCard error state', () => {
 })
 
 describe('SelectedCard «⋯» menu', () => {
-  it('is absent without edit or delete rights', () => {
-    expect(moreBtn(mountCard({ canAdd: true })).exists()).toBe(false)
+  it('is absent without edit, delete or add rights', () => {
+    expect(moreBtn(mountCard()).exists()).toBe(false)
   })
 
   it('canEdit only: «Edit» → /person/:id/edit, no «Delete»', async () => {
@@ -139,5 +145,80 @@ describe('SelectedCard load error', () => {
 
   it('no load error → no retry button', () => {
     expect(mountCard().find('.selected-card__load-error').exists()).toBe(false)
+  })
+})
+
+
+describe('SelectedCard as in the mockup', () => {
+  const ru = (props = {}) => {
+    wrapper = mount(SelectedCard, {
+      props: { person: { ...PERSON, alt_name: 'Шаңия' }, generation: 12, childCount: 14, descendantCount: 53, altName: 'Шаңия', canAdd: true, ...props },
+      global: { plugins: [appI18n], stubs: { RouterLink: RouterLinkStub } },
+      attachTo: document.body,
+    })
+    return wrapper
+  }
+  const origWidth = window.innerWidth
+  afterEach(() => {
+    appI18n.global.locale.value = 'ru'
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
+  })
+
+  it('shows alt name and generation on one line', () => {
+    appI18n.global.locale.value = 'ru'
+    expect(ru().find('.selected-card__meta').text()).toContain('также Шаңия · 12 колено')
+  })
+
+  it('pluralises children and descendants in ru', () => {
+    appI18n.global.locale.value = 'ru'
+    expect(ru().find('.selected-card__counts').text()).toBe('14 детей · 53 потомка')
+    wrapper.unmount()
+    expect(ru({ childCount: 1, descendantCount: 21 }).find('.selected-card__counts').text()).toBe('1 ребёнок · 21 потомок')
+    wrapper.unmount()
+    expect(ru({ childCount: 3 }).find('.selected-card__counts').text()).toContain('3 ребёнка')
+  })
+
+  it('hides the descendants half while unknown', () => {
+    appI18n.global.locale.value = 'ru'
+    const text = ru({ descendantCount: null }).find('.selected-card__counts').text()
+    expect(text).toBe('14 детей')
+    expect(text).not.toContain('·')
+  })
+
+  it('a wife has the branch-mother badge instead of a generation', () => {
+    appI18n.global.locale.value = 'ru'
+    const w = ru({ person: { ...PERSON, kind: 'wife', alt_name: null }, altName: null, generation: 0 })
+    expect(w.find('.selected-card__badge').exists()).toBe(true)
+    expect(w.find('.selected-card__meta').text()).not.toContain('колено')
+  })
+
+  it('stacks Profile (primary) above Edit descendants', () => {
+    appI18n.global.locale.value = 'ru'
+    const w = ru()
+    const btns = w.findAll('.selected-card__actions a')
+    expect(btns.map((b) => b.text())).toEqual(['Профиль', 'Изменить потомков'])
+    expect(btns[0].classes()).toContain('btn-primary')
+    expect(btns[1].classes()).not.toContain('btn-primary')
+  })
+
+  it('hides Edit descendants without canAdd', () => {
+    appI18n.global.locale.value = 'ru'
+    const w = ru({ canAdd: false })
+    expect(w.findAll('.selected-card__actions a').map((b) => b.text())).toEqual(['Профиль'])
+  })
+
+  it('phone sheet has Profile, Descendants and share', async () => {
+    appI18n.global.locale.value = 'ru'
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const w = ru({ canAdd: false })
+    expect(w.find('.selected-card__sub').text()).toBe('Шаңия · 14 детей')
+    expect(w.find('.selected-card__head .selected-card__sub').exists()).toBe(true)
+    const row = w.findAll('.selected-card__actions > *')
+    expect(row.map((b) => b.text())).toEqual(['Профиль', 'Потомки', '↗'])
+    const share = w.find('button[aria-label="Поделиться линией"]')
+    expect(share.exists()).toBe(true)
+    await share.trigger('click')
+    expect(w.emitted('share')).toHaveLength(1)
+    expect(links(w)[1].to).toBe('/person/6#children')
   })
 })

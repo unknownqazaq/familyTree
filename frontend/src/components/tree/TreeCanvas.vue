@@ -7,6 +7,19 @@
     :aria-label="t('tree.familyGraph')"
     @scroll="resetNativeScroll"
   >
+    <!-- Column bands (under the pills) and «N колено» labels (a strip above
+         them): screen space, they follow the horizontal pan and zoom but stay
+         pinned to the top. -->
+    <div class="tree-canvas__bands" :class="{ 'tree-canvas__strips--animate': animating }" aria-hidden="true">
+      <div
+        v-for="c in columnStrips"
+        :key="`band-${c.depth}`"
+        class="tree-canvas__band"
+        :class="{ 'tree-canvas__band--fill': c.band }"
+        :style="c.style"
+      ></div>
+    </div>
+
     <div
       class="tree-canvas__scene"
       :class="{ 'tree-canvas__scene--animate': animating }"
@@ -23,16 +36,6 @@
       >
         <path v-for="e in edges" :key="`${e.from}-${e.to}`" :d="e.d" />
       </svg>
-
-      <div
-        v-for="c in generationLabels"
-        :key="`gen-${c.depth}`"
-        class="tree-canvas__generation"
-        :style="{ left: `${c.x}px`, top: `${c.top}px` }"
-        aria-hidden="true"
-      >
-        {{ t('tree.generation', { n: c.depth + 1 }) }}
-      </div>
 
       <TreePill
         v-for="n in pills"
@@ -55,6 +58,18 @@
         @focus="ensureVisible"
       />
     </div>
+
+    <div class="tree-canvas__labels" :class="{ 'tree-canvas__strips--animate': animating }" aria-hidden="true">
+      <div
+        v-for="c in columnStrips"
+        :key="`gen-${c.depth}`"
+        class="tree-canvas__generation"
+        :class="{ 'tree-canvas__generation--fill': c.band }"
+        :style="{ ...c.style, height: `${LAYOUT.labelStripH}px`, '--strip-bg': c.band ? BAND_STRIP_BG : PLAIN_STRIP_BG }"
+      >
+        {{ c.collapsed ? '' : t('tree.generation', { n: c.depth + 1 }) }}
+      </div>
+    </div>
   </div>
 </template>
 
@@ -68,13 +83,14 @@ import { useI18n } from 'vue-i18n'
 import TreePill from './TreePill.vue'
 import MotherLabel from './MotherLabel.vue'
 import { useViewportGestures } from '../../composables/useViewportGestures.js'
-import { fitToBox, focusBox, nextFocusId } from '../../utils/treeLayout.js'
+import { LAYOUT, fitToBox, focusBox, nextFocusId } from '../../utils/treeLayout.js'
 
 const EMPTY_LAYOUT = { nodes: [], edges: [], columns: [], bounds: { x: 0, y: 0, w: 0, h: 0 } }
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
 const FIT_ANIMATION_MS = 250
-/** Distance from a column's topmost pill top to its generation label top. */
-const GENERATION_LABEL_OFFSET = 20
+/** Label strip cells are opaque (pills slide under them); a banded column keeps its tint. */
+const PLAIN_STRIP_BG = 'var(--tree-bg)'
+const BAND_STRIP_BG = 'linear-gradient(var(--tree-band), var(--tree-band)), var(--tree-bg)'
 const ARROW_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
 const props = defineProps({
@@ -127,15 +143,21 @@ const sceneStyle = computed(() => ({
   transform: `translate(${panX.value}px, ${panY.value}px) scale(${zoomScale.value})`,
 }))
 
-const generationLabels = computed(() => {
-  const topByDepth = new Map()
-  nodes.value.forEach((n) => {
-    const top = n.y - n.h / 2
-    if (!topByDepth.has(n.depth) || top < topByDepth.get(n.depth)) topByDepth.set(n.depth, top)
-  })
-  return (props.layout?.columns ?? [])
-    .filter((c) => topByDepth.has(c.depth))
-    .map((c) => ({ depth: c.depth, x: c.x, top: topByDepth.get(c.depth) - GENERATION_LABEL_OFFSET }))
+/**
+ * One strip per column: the column plus half the gap on each side (strips
+ * touch), mapped to screen x with the scene's scale and pan. Only x: the
+ * band spans the viewport height and the label sits at its top.
+ */
+const columnStrips = computed(() => {
+  const s = zoomScale.value
+  const nodes = props.layout?.nodes ?? []
+  return (props.layout?.columns ?? []).map((c) => ({
+    depth: c.depth,
+    // «Алаш › … › X» stands for generations 1–k: it gets no «N колено» label.
+    collapsed: nodes.some((n) => n.kind === 'collapsed' && n.depth === c.depth),
+    band: c.band,
+    style: { left: `${(c.x - LAYOUT.colGap / 2) * s + panX.value}px`, width: `${(c.w + LAYOUT.colGap) * s}px` },
+  }))
 })
 
 // ─── Programmatic transform (fit / keep focus visible), animated ─────────────
@@ -382,6 +404,7 @@ defineExpose({ fit })
   width: 100%;
   height: 100%;
   overflow: hidden;
+  background: var(--tree-bg);
   touch-action: none;
   user-select: none;
   cursor: grab;
@@ -419,18 +442,68 @@ defineExpose({ fit })
 
 .tree-canvas__edges path {
   fill: none;
-  stroke: var(--edge);
-  stroke-width: 1.5px;
+  stroke: var(--tree-link);
+  stroke-width: 2px;
+  stroke-linejoin: miter;
+  stroke-linecap: square;
 }
+
+.tree-canvas__bands {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Above the scene: pills panned up slide under the label strip. */
+.tree-canvas__labels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+/* Same duration and easing as the scene, so strips move with the pills. */
+.tree-canvas__strips--animate .tree-canvas__band,
+.tree-canvas__strips--animate .tree-canvas__generation {
+  transition: left 250ms cubic-bezier(0.2, 0, 0, 1), width 250ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-canvas__strips--animate .tree-canvas__band,
+  .tree-canvas__strips--animate .tree-canvas__generation {
+    transition: none;
+  }
+}
+
+.tree-canvas__band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.tree-canvas__band--fill {
+  background: var(--tree-band);
+}
+
+
 
 .tree-canvas__generation {
   position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  padding-top: 14px; /* label at top 14, as on the board; height = LAYOUT.labelStripH */
+  overflow: hidden;
+  /* --strip-bg inline (PLAIN_STRIP_BG / BAND_STRIP_BG): opaque, so pills under
+     the strip do not show through; one rule, so no cascade order can drop the tint */
+  background: var(--strip-bg, var(--tree-bg));
   font-family: var(--font);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 16px;
-  color: var(--text-3);
+  color: var(--tree-label);
+  text-align: center;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  pointer-events: none;
 }
 </style>

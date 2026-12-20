@@ -18,7 +18,9 @@ type Person struct {
 	CreatedAt   time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at" db:"updated_at"`
 	// Computed field — not stored in DB; set by specific repo queries.
-	HasChildren bool `json:"has_children" db:"-"`
+	HasChildren      bool `json:"has_children" db:"-"`
+	ChildrenCount    *int `json:"children_count,omitempty" db:"-"`
+	DescendantsCount *int `json:"descendants_count,omitempty" db:"-"`
 }
 
 // CreatePersonParams holds the data needed to create a person (transport-agnostic).
@@ -50,6 +52,23 @@ type TreeNode struct {
 	Name     string      `json:"name"`
 	ParentID *int        `json:"parent_id"`
 	Children []*TreeNode `json:"children"`
+}
+
+// PersonRef is a minimal reference to a (visible) person.
+type PersonRef struct {
+	ID      int     `json:"id"`
+	Name    string  `json:"name"`
+	AltName *string `json:"alt_name"`
+}
+
+// SearchResult is a search hit with its father, generation (колено) and the
+// visible ancestor path. Generation is nil when the chain to the root is
+// broken by a record the caller cannot see.
+type SearchResult struct {
+	Person
+	Father     *PersonRef  `json:"father"`
+	Generation *int        `json:"generation"`
+	Path       []PersonRef `json:"path"`
 }
 
 type PathNode struct {

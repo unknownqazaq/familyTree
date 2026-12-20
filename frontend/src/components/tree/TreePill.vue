@@ -16,20 +16,24 @@
     <span v-if="badge" class="pill__badge" :class="`pill__badge--${badge}`" aria-hidden="true">
       {{ t(`tree.badge.${badge}`) }}
     </span>
-    <span v-if="node.childCount != null" class="pill__count" aria-hidden="true">{{ node.childCount }}</span>
-    <span v-else-if="node.hasChildren" class="pill__chevron" aria-hidden="true">›</span>
+    <span v-if="end.count != null || end.chevron" class="pill__end" aria-hidden="true">
+      <span v-if="end.count != null" class="pill__count">{{ end.count }}</span>
+      <span v-if="end.chevron" class="pill__chevron">›</span>
+    </span>
   </button>
 </template>
 
 <script setup>
 /**
- * One person in the accordion tree: a rounded "pill" button.
+ * One person in the accordion tree: a rounded "pill" button as wide as its
+ * column, the name on the left (ellipsis; full name in `title`), the child
+ * count and '›' (closed branch) on the right.
  * Positioning (left/top) comes from the parent via attribute fallthrough.
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { visibilityBadge } from '../../utils/permissions.js'
-import { PILL } from '../../utils/treeLayout.js'
+import { PILL, isOpenKind, pillEnd } from '../../utils/treeLayout.js'
 
 const props = defineProps({
   /** PlacedNode from layoutAccordion (VisibleNode + x, y, w, h). */
@@ -42,6 +46,7 @@ const emit = defineEmits(['select', 'focus'])
 const { t } = useI18n()
 
 const badge = computed(() => visibilityBadge(props.node.person))
+const end = computed(() => pillEnd(props.node.childCount, props.node.hasChildren, isOpenKind(props.node.kind)))
 
 // Padding, gap and label size come from PILL so layout widths match the render.
 const boxStyle = computed(() => ({
@@ -59,7 +64,7 @@ const ariaLabel = computed(() => {
   const parts = [n.label]
   if (badge.value) parts.push(t(`tree.badge.${badge.value}`))
   parts.push(t('tree.generation', { n: n.depth + 1 }))
-  if (n.childCount != null) parts.push(t('tree.childrenCount', { n: n.childCount }))
+  if (n.childCount != null && !(n.childCount === 0 && n.hasChildren)) parts.push(t('tree.childrenCount', { n: n.childCount }))
   return parts.join(', ')
 })
 </script>
@@ -70,6 +75,7 @@ const ariaLabel = computed(() => {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   /* padding, gap, font-size: inline from PILL (utils/treeLayout.js) */
   margin: 0;
   border: 1px solid transparent;
@@ -94,23 +100,28 @@ const ariaLabel = computed(() => {
 }
 
 .pill__label {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.pill__count {
-  /* sizes below must match PILL (count, chevron, badge) in utils/treeLayout.js */
+/* sizes below must match PILL (endGap, count, chevron, badge) in utils/treeLayout.js */
+.pill__end {
   flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 12px;
-  font-weight: 600;
+  opacity: 0.75;
+}
+
+.pill__count {
   font-variant-numeric: tabular-nums;
 }
 
 .pill__chevron {
-  flex: none;
-  font-size: 16px;
   line-height: 1;
 }
 
@@ -138,7 +149,7 @@ const ariaLabel = computed(() => {
 .pill--leaf {
   background: var(--node-leaf-bg);
   border-color: var(--node-leaf-border);
-  color: var(--node-leaf-text);
+  color: var(--text);
 }
 .pill--leaf:hover { border-color: var(--node-path-border); }
 
@@ -153,8 +164,7 @@ const ariaLabel = computed(() => {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-contrast);
-  font-weight: 600;
-  box-shadow: var(--shadow-2);
+  font-weight: 700; /* PILL.fontWeight measures at this weight */
 }
 .pill--selected:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 

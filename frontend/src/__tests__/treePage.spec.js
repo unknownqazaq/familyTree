@@ -13,6 +13,7 @@ import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import TreePage from '../views/TreePage.vue'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
+import { LAYOUT } from '../utils/treeLayout.js'
 import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
 import * as wives from './fixtures/wivesTree.js'
 
@@ -76,6 +77,7 @@ beforeEach(() => {
     treeStore.loadedParentIds = new Set(fixtureLoaded)
   })
   treeStore.loadFocus = deferredLoadFocus()
+  treeStore.loadDescendantCount = vi.fn(async () => {})
   treeStore.fetchNodeChildren = vi.fn(async () => {})
 })
 
@@ -535,5 +537,69 @@ describe('TreePage with branch mothers', () => {
       'Generation 2',
       'Generation 3',
     ])
+  })
+})
+
+describe('TreePage — Tree A label strip and column widths', () => {
+  const originalWidth = window.innerWidth
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+  })
+
+  it('reserves the generation label strip at the top of the fit', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    expect(wrapper.findComponent(TreeCanvas).props('insets').top).toBeGreaterThanOrEqual(LAYOUT.labelStripH)
+  })
+
+  it('desktop columns are at least minPillW wide; a narrow viewport passes a smaller minimum', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    const desktop = wrapper.findComponent(TreeCanvas).props('layout').columns
+    desktop.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(LAYOUT.minPillW))
+    wrapper.unmount()
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    const phone = wrapper.findComponent(TreeCanvas).props('layout').columns
+    expect(phone.some((c) => c.w < LAYOUT.minPillW)).toBe(true)
+    phone.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(LAYOUT.phoneMinPillW))
+  })
+})
+
+describe('TreePage — selected card', () => {
+  const originalWidth = window.innerWidth
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+  })
+
+  it('asks the store for the descendants count of the selection and shows it', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    expect(treeStore.loadDescendantCount).toHaveBeenCalledWith(6)
+    expect(wrapper.find('.selected-card__counts').text()).not.toContain('descendant')
+    treeStore.persons = treeStore.persons.map((p) => (p.id === 6 ? { ...p, descendants_count: 53 } : p))
+    await flushPromises()
+    expect(wrapper.find('.selected-card__counts').text()).toContain('53 descendants')
+  })
+
+  it('reserves the card width (210 + margins) at the right of the fit', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    expect(wrapper.findComponent(TreeCanvas).props('insets').right).toBe(250)
+  })
+
+  it('the phone sheet ↗ shares like the FAB', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const share = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: share } })
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    await wrapper.find('.selected-card button[aria-label="Share lineage"]').trigger('click')
+    await flushPromises()
+    expect(share).toHaveBeenCalledWith(expect.stringContaining('/tree/6'))
   })
 })

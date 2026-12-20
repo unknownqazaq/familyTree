@@ -3,9 +3,12 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"family-tree/internal/middleware"
 	"family-tree/internal/models"
+	"family-tree/internal/repository"
 	"family-tree/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -137,20 +140,58 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "person deleted"})
 }
 
+// searchLimit is how many results a search returns; the body stays a bare
+// array, and X-Search-Truncated: true says more matches existed.
+const searchLimit = 20
+
 func (h *PersonHandler) SearchPersons(c *gin.Context) {
-	query := c.Query("q")
-	if query == "" {
+	params := repository.SearchParams{
+		Q:      strings.TrimSpace(c.Query("q")),
+		Father: strings.TrimSpace(c.Query("father")),
+		Limit:  searchLimit + 1, // one extra row tells whether more matched
+	}
+	if params.Q == "" && params.Father == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "search query required"})
 		return
 	}
+	for _, term := range []string{params.Q, params.Father} {
+		if term != "" && utf8.RuneCountInString(term) < 2 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "query too short"})
+			return
+		}
+	}
+	for key, dst := range map[string]**int{"zhuz_id": &params.ZhuzID, "ru_id": &params.RuID} {
+		raw := c.Query(key)
+		if raw == "" {
+			continue
+		}
+		n64, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || n64 < 1 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid filter"})
+			return
+		}
+		n := int(n64)
+		*dst = &n
+	}
 
-	persons, err := h.personService.Search(query, middleware.GetUserID(c), 10)
+	results, capped, err := h.personService.Search(params, middleware.GetUserID(c), middleware.GetRole(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "search failed"})
 		return
 	}
+	if results == nil {
+		results = []models.SearchResult{}
+	}
 
-	c.JSON(http.StatusOK, persons)
+	if len(results) > searchLimit {
+		results = results[:searchLimit]
+		capped = true
+	}
+	if capped {
+		c.Header("X-Search-Truncated", "true")
+	}
+
+	c.JSON(http.StatusOK, results)
 }
 
 func (h *PersonHandler) GetChildren(c *gin.Context) {

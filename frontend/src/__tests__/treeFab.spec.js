@@ -21,6 +21,16 @@ afterEach(() => {
 })
 
 describe('TreeFab', () => {
+  it('closed shows a menu icon (three bars), open shows ×, never a plus', async () => {
+    const w = mountFab()
+    expect(toggle(w).text()).not.toContain('+')
+    expect(toggle(w).findAll('line')).toHaveLength(3)
+    await toggle(w).trigger('click')
+    expect(toggle(w).findAll('line')).toHaveLength(2)
+    expect(toggle(w).attributes('aria-label')).toBe('Actions')
+    expect(toggle(w).classes()).not.toContain('tree-fab__toggle--open')
+  })
+
   it('starts closed with aria-expanded=false', () => {
     const w = mountFab()
     expect(toggle(w).attributes('aria-label')).toBe('Actions')

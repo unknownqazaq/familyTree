@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { messages } from '../i18n/index.js'
 import TreePill from '../components/tree/TreePill.vue'
+import { LAYOUT } from '../utils/treeLayout.js'
 
 const i18n = () => createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages })
 
@@ -38,10 +39,17 @@ describe('TreePill', () => {
     expect(btn.attributes('style')).toContain('width: 120px')
   })
 
-  it('shows the child count when it is known', () => {
+  it('shows the child count when it is known (and › while the branch is closed)', () => {
     const w = mountPill()
     expect(w.find('.pill__count').text()).toBe('18')
-    expect(w.find('.pill__chevron').exists()).toBe(false)
+    expect(w.find('.pill__chevron').exists()).toBe(true)
+  })
+
+  it('omits a zero child count from the aria-label when the node is expandable', () => {
+    const w = mountPill(node({ childCount: 0, hasChildren: true }))
+    expect(w.find('button').attributes('aria-label')).not.toMatch(/Children/)
+    const leaf = mountPill(node({ childCount: 0, hasChildren: false }))
+    expect(leaf.find('button').attributes('aria-label')).toMatch(/Children: 0/)
   })
 
   it('shows a chevron when children exist but are not loaded', () => {
@@ -56,9 +64,10 @@ describe('TreePill', () => {
     expect(w.find('.pill__chevron').exists()).toBe(false)
   })
 
-  it('shows a zero count for a loaded parent without children', () => {
+  it('shows no count for a parent without children (children_count 0)', () => {
     const w = mountPill(node({ kind: 'leaf', childCount: 0, hasChildren: false }))
-    expect(w.find('.pill__count').text()).toBe('0')
+    expect(w.find('.pill__count').exists()).toBe(false)
+    expect(w.find('.pill__end').exists()).toBe(false)
   })
 
   it.each([
@@ -110,5 +119,48 @@ describe('TreePill', () => {
     await w.find('button').trigger('focus')
     expect(w.emitted('select')).toEqual([[6]])
     expect(w.emitted('focus')).toEqual([[6]])
+  })
+})
+
+describe('TreePill — Tree A look', () => {
+  it('renders the label at 14px with the count and chevron at the end', () => {
+    const w = mountPill()
+    expect(w.find('button').attributes('style')).toContain('font-size: 14px')
+    const end = w.find('.pill__end')
+    expect(end.find('.pill__count').text()).toBe('18')
+    expect(end.find('.pill__chevron').text()).toBe('›')
+    // the label comes first, the end group last
+    const kids = w.find('button').element.children
+    expect(kids[0].classList.contains('pill__label')).toBe(true)
+    expect(kids[kids.length - 1].classList.contains('pill__end')).toBe(true)
+  })
+
+  it.each(['path', 'selected'])('an open %s node shows the count without the chevron', (kind) => {
+    const w = mountPill(node({ kind }))
+    expect(w.find('.pill__count').text()).toBe('18')
+    expect(w.find('.pill__chevron').exists()).toBe(false)
+  })
+
+  it('caps the column at maxPillW and keeps the count', () => {
+    const label = 'а'.repeat(80)
+    const w = mountPill(node({ label, childCount: 5, w: LAYOUT.maxPillW }))
+    expect(w.find('button').attributes('style')).toContain(`width: ${LAYOUT.maxPillW}px`)
+    expect(w.find('.pill__label').text()).toBe(label)
+    expect(w.find('button').attributes('title')).toBe(label)
+    expect(w.find('.pill__count').text()).toBe('5')
+  })
+
+  it('falls back to › without children_count', () => {
+    const w = mountPill(node({ kind: 'branch', childCount: null, hasChildren: true }))
+    expect(w.find('.pill__count').exists()).toBe(false)
+    expect(w.find('.pill__chevron').text()).toBe('›')
+  })
+
+  it('the collapsed ancestors pill has no chevron', () => {
+    const w = mountPill(
+      node({ id: 'collapsed', kind: 'collapsed', label: 'Алаш › … › Орта жүз', person: null, childCount: null, hasChildren: true }),
+    )
+    expect(w.find('.pill__chevron').exists()).toBe(false)
+    expect(w.find('.pill__count').exists()).toBe(false)
   })
 })

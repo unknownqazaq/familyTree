@@ -412,8 +412,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .relation {
-  max-width: 880px;
+  max-width: 960px;
   margin: 0 auto;
+  padding: 24px 16px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -505,6 +506,10 @@ onBeforeUnmount(() => {
 .relation__table-wrap {
   margin-top: 4px;
   min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--bg);
 }
 
 .relation__status {
@@ -582,7 +587,7 @@ onBeforeUnmount(() => {
 
 /* ── phone: fields stacked, swap between them ─────────────────────────── */
 @media (max-width: 768px) {
-  .relation { gap: 14px; }
+  .relation { gap: 14px; padding: 14px 16px; }
   .relation__title { font-size: 24px; }
   .relation__picker {
     grid-template-columns: minmax(0, 1fr);
