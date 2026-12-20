@@ -27,28 +27,16 @@ export const messages = {
       breadcrumb: 'Breadcrumb',
     },
     home: {
-      kicker: 'Welcome to your digital ancestry space',
-      featuresHeading: 'Platform features',
-      title: 'Family Tree',
-      subtitle:
-        'Explore and manage your family history. Add family members, build your tree, and discover connections.',
-      viewTree: 'View Tree',
-      getStarted: 'Get Started',
-      addPerson: 'Add Person',
-      features: {
-        visual: {
-          title: 'Visual Tree',
-          body: 'Interactive family tree visualization with clickable nodes and hierarchical layout.',
-        },
-        connections: {
-          title: 'Find Connections',
-          body: 'Discover the path between any two family members through their common ancestors.',
-        },
-        collab: {
-          title: 'Collaborative',
-          body: 'Multiple users can contribute to the family tree with moderation and access control.',
-        },
-      },
+      title: 'Shejire',
+      lead: 'Find yourself or an ancestor',
+      searchHint: 'Name, father, clan…',
+      branches: 'Zhuz',
+      links: 'Sections',
+      people: '{n} person | {n} people',
+      generations: '{n} generation | {n} generations',
+      descendants: '{n} descendant | {n} descendants',
+      viewTree: 'Open the tree',
+      addKin: 'Add relatives',
     },
     auth: {
       loginTitle: 'Login',
@@ -554,28 +542,16 @@ export const messages = {
       breadcrumb: 'Навигационная цепочка',
     },
     home: {
-      kicker: 'Добро пожаловать в ваше цифровое родословное пространство',
-      featuresHeading: 'Возможности платформы',
-      title: 'Семейное древо',
-      subtitle:
-        'Исследуйте и управляйте историей семьи. Добавляйте родственников, строьте дерево и находите связи.',
-      viewTree: 'Смотреть дерево',
-      getStarted: 'Начать',
-      addPerson: 'Добавить человека',
-      features: {
-        visual: {
-          title: 'Визуальное дерево',
-          body: 'Интерактивная визуализация семейного дерева с кликабельными узлами и иерархическим расположением.',
-        },
-        connections: {
-          title: 'Найти связи',
-          body: 'Находите путь между любыми двумя членами семьи через общих предков.',
-        },
-        collab: {
-          title: 'Совместная работа',
-          body: 'Несколько пользователей могут пополнять дерево с модерацией и контролем доступа.',
-        },
-      },
+      title: 'Шежіре',
+      lead: 'Найдите себя или предка',
+      searchHint: 'Имя, отец, род…',
+      branches: 'Жүзы',
+      links: 'Разделы',
+      people: '{n} человек | {n} человека | {n} человек',
+      generations: '{n} колено | {n} колена | {n} колен',
+      descendants: '{n} потомок | {n} потомка | {n} потомков',
+      viewTree: 'Открыть дерево',
+      addKin: 'Добавить родных',
     },
     auth: {
       loginTitle: 'Вход',
@@ -1081,28 +1057,16 @@ export const messages = {
       breadcrumb: 'Навигация тізбегі',
     },
     home: {
-      kicker: 'Цифрлық шежіре кеңістігіне қош келдіңіз',
-      featuresHeading: 'Платформа мүмкіндіктері',
-      title: 'Отбасы шежіресі',
-      subtitle:
-        'Отбасы тарихын зерттеп, басқарыңыз. Туыстарды қосыңыз, шежіре құрыңыз және туыстарды табыңыз.',
-      viewTree: 'Шежіре көру',
-      getStarted: 'Бастау',
-      addPerson: 'Адам қосу',
-      features: {
-        visual: {
-          title: 'Көрнекі шежіре',
-          body: 'Басылымды түйіндері және иерархиялық орналасуы бар интерактивті шежіре визуализациясы.',
-        },
-        connections: {
-          title: 'Байланыстарды табу',
-          body: 'Кез келген екі отбасы мүшесінің ортақ ата-бабаларын табыңыз.',
-        },
-        collab: {
-          title: 'Бірлесіп жұмыс істеу',
-          body: 'Бірнеше пайдаланушы модерация және қолжетімділік бақылауымен шежірені толықтыра алады.',
-        },
-      },
+      title: 'Шежіре',
+      lead: 'Өзіңізді немесе ата-бабаңызды табыңыз',
+      searchHint: 'Аты, әкесі, руы…',
+      branches: 'Жүздер',
+      links: 'Бөлімдер',
+      people: '{n} адам',
+      generations: '{n} буын',
+      descendants: '{n} ұрпақ',
+      viewTree: 'Ағашты ашу',
+      addKin: 'Туыстарды қосу',
     },
     auth: {
       loginTitle: 'Кіру',
