@@ -85,11 +85,15 @@ func trackEdit(tx *sqlx.Tx, old, person *models.Person, by Editor) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	before := models.SnapshotOf(old)
+	// The open review is decoded into a snapshot of its own: SnapshotOf shares
+	// its pointers with old, and decoding would write through them.
+	var before models.PersonSnapshot
 	if open {
 		if err := json.Unmarshal(raw, &before); err != nil {
 			return err
 		}
+	} else {
+		before = models.SnapshotOf(old)
 	}
 	switch {
 	case by.Staff && !open:
