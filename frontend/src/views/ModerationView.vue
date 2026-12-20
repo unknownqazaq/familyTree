@@ -1,138 +1,197 @@
 <template>
   <div class="moderation-page">
-    <h2>{{ t('moderation.title') }}</h2>
+    <h1 ref="title" tabindex="-1">{{ t('moderation.title') }}</h1>
 
-    <div v-if="loading" class="loading">{{ t('moderation.loading') }}</div>
+    <nav class="tabs" :aria-label="t('moderation.title')">
+      <router-link
+        v-for="x in tabs"
+        :key="x.key"
+        :to="{ path: '/moderation', query: x.key === 'edits' ? { tab: 'edits' } : {} }"
+        replace
+        :class="['tab', { 'is-active': tab === x.key }]"
+        :aria-current="tab === x.key ? 'page' : undefined"
+      >{{ x.label }}<span v-if="x.count" class="tab__count">{{ x.count }}</span></router-link>
+    </nav>
 
-    <div v-if="error" class="error-msg">{{ error }}</div>
+    <p class="notice" role="status" aria-live="polite">{{ notice }}</p>
 
-    <div v-if="persons.length > 0" class="pending-list">
-      <div v-for="person in persons" :key="person.id" class="card pending-item">
-        <div class="pending-header">
-          <h3>{{ person.name }}</h3>
-          <span class="badge badge-private">{{ t('moderation.privateBadge') }}</span>
-        </div>
-
-        <div v-if="person.designation" class="field">
-          <strong>{{ t('labels.designation') }}:</strong> {{ person.designation }}
-        </div>
-        <div v-if="person.reference" class="field">
-          <strong>{{ t('labels.reference') }}:</strong> {{ person.reference }}
-        </div>
-        <div v-if="person.history" class="field">
-          <strong>{{ t('labels.history') }}:</strong> {{ person.history }}
-        </div>
-
-        <div class="pending-actions">
-          <button class="btn-success" @click="publish(person.id)">{{ t('moderation.publish') }}</button>
-          <button class="btn-danger" @click="reject(person.id)">{{ t('moderation.reject') }}</button>
-          <router-link :to="`/person/${person.id}/edit`" class="btn-primary action-link">
-            {{ t('common.edit') }}
-          </router-link>
-        </div>
-      </div>
+    <div v-if="failed" class="card state">
+      <p role="alert">{{ t('moderation.loadFailed') }}</p>
+      <button type="button" class="btn btn-primary" @click="load">{{ t('tree.retry') }}</button>
     </div>
-
-    <div v-else-if="!loading" class="card empty-wrapper">
-      <EmptyState type="moderation" />
+    <p v-else-if="loading && !items.length" class="state">{{ t('moderation.loading') }}</p>
+    <template v-else-if="items.length">
+      <p v-if="count > items.length" class="part">{{ t('moderation.firstN', { n: items.length, total: count }) }}</p>
+      <ul ref="list" class="cards">
+        <li v-for="item in items" :key="item.id">
+          <component
+            :is="tab === 'edits' ? EditCard : PendingCard"
+            :item="item"
+            :busy="busyId != null"
+            :error="errors[item.id] || ''"
+            @approve="decide(item, true)"
+            @refuse="(note) => decide(item, false, note)"
+          />
+        </li>
+      </ul>
+    </template>
+    <div v-else class="card">
+      <EmptyState
+        type="moderation"
+        :message="tab === 'edits' ? t('moderation.emptyEdits') : t('moderation.empty')"
+        :description="t('moderation.emptyHint')"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+/**
+ * The moderation queue: new records and edits of published ones («было →
+ * стало»). Every decision names the version the moderator saw; when the record
+ * has moved on, nothing is done and the list is read again.
+ */
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
+import { useModerationStore } from '../stores/moderation'
+import { displayName } from '../utils/lineage'
 import EmptyState from '../components/ui/EmptyState.vue'
+import PendingCard from '../components/moderation/PendingCard.vue'
+import EditCard from '../components/moderation/EditCard.vue'
 
-const persons = ref([])
-const loading = ref(false)
-const error = ref('')
 const { t } = useI18n()
+const route = useRoute()
+const store = useModerationStore()
 
-onMounted(async () => {
-  await fetchPending()
-})
+const tab = computed(() => (route.query.tab === 'edits' ? 'edits' : 'pending'))
+const tabs = computed(() => [
+  { key: 'pending', label: t('moderation.tabNew'), count: store.pending },
+  { key: 'edits', label: t('moderation.tabEdits'), count: store.edits },
+])
+const count = computed(() => store[tab.value])
 
-async function fetchPending() {
+const items = ref([])
+const loading = ref(false)
+const failed = ref(false)
+const busyId = ref(null)
+const errors = ref({})
+const notice = ref('')
+const title = ref(null)
+const list = ref(null)
+let seq = 0
+
+/** Resolves to true when this load's answer is the one on the page. */
+async function load() {
+  const mine = ++seq
   loading.value = true
-  error.value = ''
+  failed.value = false
   try {
-    const { data } = await api.get('/admin/pending')
-    persons.value = data || []
-  } catch (e) {
-    error.value = e.response?.data?.error || t('moderation.loadFailed')
+    const [{ data }] = await Promise.all([api.get(tab.value === 'edits' ? '/admin/edits' : '/admin/pending'), store.loadCounts()])
+    if (mine !== seq) return false
+    items.value = Array.isArray(data) ? data : []
+    return true
+  } catch {
+    if (mine === seq) {
+      items.value = []
+      failed.value = true
+    }
+    return false
   } finally {
-    loading.value = false
+    if (mine === seq) loading.value = false
   }
 }
 
-async function publish(id) {
-  try {
-    await api.put(`/admin/publish/${id}`)
-    persons.value = persons.value.filter((p) => p.id !== id)
-  } catch (e) {
-    error.value = e.response?.data?.error || t('moderation.publishFailed')
-  }
+watch(tab, () => {
+  items.value = []
+  errors.value = {}
+  notice.value = ''
+  load()
+}, { immediate: true })
+onBeforeUnmount(() => { seq++ })
+
+const ACTIONS = {
+  pending: {
+    approve: (id) => `/admin/publish/${id}`,
+    refuse: (id) => `/admin/reject/${id}`,
+    done: (ok, name) => (ok ? t('moderation.published', { name }) : t('moderation.rejected', { name })),
+    failure: (ok) => (ok ? t('moderation.publishFailed') : t('moderation.rejectFailed')),
+  },
+  edits: {
+    approve: (id) => `/admin/edits/${id}/accept`,
+    refuse: (id) => `/admin/edits/${id}/revert`,
+    done: (ok, name) => (ok ? t('moderation.accepted', { name }) : t('moderation.reverted', { name })),
+    failure: (ok) => (ok ? t('moderation.acceptFailed') : t('moderation.revertFailed')),
+  },
 }
 
-async function reject(id) {
+async function decide(item, ok, note = '') {
+  if (busyId.value != null) return
+  const from = tab.value
+  const act = ACTIONS[from]
+  const name = displayName(item)
+  busyId.value = item.id
+  errors.value = {}
+  notice.value = ''
   try {
-    await api.put(`/admin/reject/${id}`)
-    persons.value = persons.value.filter((p) => p.id !== id)
+    await api.put((ok ? act.approve : act.refuse)(item.id), { version: item.updated_at, ...(note ? { note } : {}) })
   } catch (e) {
-    error.value = e.response?.data?.error || t('moderation.rejectFailed')
+    busyId.value = null
+    if (tab.value !== from) return
+    if (e.response?.status === 409) {
+      if (!await load()) return // an error or another tab is on the page now
+      const still = items.value.some((p) => p.id === item.id)
+      // Blocked from restoring: the refreshed card itself says why.
+      if (still) errors.value = { [item.id]: e.response.data?.reason ? act.failure(ok) : t('moderation.changed') }
+      else notice.value = t('moderation.gone', { name })
+    } else {
+      errors.value = { [item.id]: act.failure(ok) }
+    }
+    return
   }
+  busyId.value = null
+  if (tab.value !== from) {
+    store.loadCounts()
+    return
+  }
+  const at = items.value.findIndex((p) => p.id === item.id)
+  notice.value = act.done(ok, name)
+  items.value = items.value.filter((p) => p.id !== item.id)
+  // A decision can change other cards (a father was published), and a full
+  // page may hide more. An older load still on its way is dropped.
+  if (!await load()) return
+  await nextTick()
+  // The decided card is gone and took the focus with it; a moderator who is
+  // already typing elsewhere is left alone.
+  if (document.activeElement !== document.body) return
+  const cards = list.value?.querySelectorAll('.mod-card__name') || []
+  ;(cards[Math.min(Math.max(at, 0), cards.length - 1)] || title.value)?.focus()
 }
 </script>
 
 <style scoped>
-.moderation-page {
-  max-width: 800px;
-  margin: 0 auto;
+.moderation-page { max-width: 800px; margin: 0 auto; }
+.moderation-page h1 { margin: 0 0 16px; font-size: 28px; outline: none; }
+.tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.tab {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 14px; margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2); font-size: 15px; font-weight: 600;
 }
-
-.moderation-page h2 {
-  margin-bottom: 24px;
+.tab:hover { color: var(--text); }
+.tab.is-active { border-color: var(--accent); color: var(--accent); }
+.tab__count {
+  min-width: 22px; padding: 1px 7px;
+  border-radius: 999px; background: var(--node-branch-bg); color: var(--node-branch-text);
+  font-size: 12px; text-align: center;
 }
-
-.pending-item {
-  margin-bottom: 12px;
-}
-
-.pending-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.pending-header h3 {
-  margin: 0;
-}
-
-.field {
-  font-size: 14px;
-  margin-bottom: 4px;
-}
-
-.pending-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.action-link {
-  text-decoration: none;
-}
-
-.loading {
-  text-align: center;
-  padding: 40px;
-  color: var(--text-3);
-}
-
-.empty-wrapper {
-  padding: 0;
-}
+.notice { margin: 0 0 16px; font-size: 14px; color: var(--accent); }
+/* kept on the page while empty, or screen readers miss the first message */
+.notice:empty { margin: 0; }
+.part { margin: 0 0 12px; font-size: 13px; color: var(--text-3); }
+.cards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px; }
+.state { padding: 40px 20px; text-align: center; color: var(--text-2); }
+.state p { margin: 0 0 16px; }
 </style>

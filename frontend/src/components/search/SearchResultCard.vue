@@ -12,8 +12,8 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { displayName, isWife } from '../../utils/lineage'
-import { genderOf } from '../../utils/kinship'
+import { displayName } from '../../utils/lineage'
+import { ancestorPath, personMeta } from '../../utils/personMeta'
 
 /**
  * One search result (board TumSearch): name, «сын/жена X · N колено · N детей»,
@@ -35,28 +35,9 @@ const props = defineProps({
 
 const { t } = useI18n()
 
-const meta = computed(() => {
-  const p = props.person
-  const parts = []
-  if (p.father?.name) {
-    const key = isWife(p) ? 'search.wifeOf' : genderOf(p) === 'f' ? 'search.daughterOf' : 'search.sonOf'
-    parts.push(t(key, { name: p.father.name }))
-  }
-  if (!isWife(p) && p.generation) parts.push(t('tree.generation', { n: p.generation }))
-  if (typeof p.children_count === 'number') {
-    parts.push(p.children_count === 0 ? t('search.noChildren') : t('tree.childrenN', p.children_count))
-  }
-  return parts.join(' · ')
-})
-
-const pathText = computed(() => {
-  const path = props.person.path
-  if (!Array.isArray(path) || !path.length) return ''
-  // Compact (picker): keep the nearest ancestors, they tell namesakes apart.
-  const cut = props.compact && path.length > COMPACT_TAIL
-  const shown = cut ? path.slice(-COMPACT_TAIL) : path
-  return (cut ? '… › ' : '') + shown.map(displayName).join(' › ')
-})
+const meta = computed(() => personMeta(t, props.person))
+// Compact (picker): keep the nearest ancestors, they tell namesakes apart.
+const pathText = computed(() => ancestorPath(props.person.path, props.compact ? COMPACT_TAIL : undefined))
 </script>
 
 <style scoped>

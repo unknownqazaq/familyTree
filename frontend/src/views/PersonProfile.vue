@@ -37,6 +37,7 @@
         />
 
         <div class="profile__main">
+          <ModerationNote class="profile__note" :person="person" />
           <header class="card profile__head">
             <div class="profile__title-row">
               <h1 class="profile__name">{{ person.name }}</h1>
@@ -241,6 +242,7 @@ import { buildPersonById, compareSiblings } from '../utils/treeUtils'
 import { buildLineage, collapseLineage, displayName, generationNumbers, isWife } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { genderOf } from '../utils/kinship'
+import ModerationNote from '../components/moderation/ModerationNote.vue'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'
@@ -693,6 +695,7 @@ onBeforeUnmount(() => {
   font-size: 15px;
   color: var(--text-2);
 }
+.profile__main .profile__note { margin-bottom: 0; }
 .profile__badge { align-self: center; }
 .profile__badge--pending { color: var(--warn); }
 .profile__badge--rejected { color: var(--danger); }
@@ -974,7 +977,7 @@ onBeforeUnmount(() => {
   }
   /* the right column's cards join the page column; the name card goes first */
   .profile__main { display: contents; }
-  .profile__head { order: -1; }
+  .profile__head, .profile__note { order: -1; }
   .profile__line { align-self: stretch; }
 }
 

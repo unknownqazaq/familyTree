@@ -1,5 +1,7 @@
 package handlers
 
+import "time"
+
 // Request/response DTOs for the HTTP transport layer.
 // These carry Gin binding tags and should NOT live in the domain models package.
 
@@ -50,4 +52,11 @@ type UpdateProfileRequest struct {
 
 type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token" binding:"required"`
+}
+
+// DecisionRequest is a moderator's decision. Version is the updated_at of the
+// record they were looking at; Note is the reason shown to the author.
+type DecisionRequest struct {
+	Version *time.Time `json:"version"`
+	Note    *string    `json:"note"`
 }
