@@ -380,3 +380,43 @@ func TestAncestries(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+func TestUpdate_NoLoops(t *testing.T) {
+	f := newModFx(t)
+	a := f.live("A", 0)
+	b := f.live("B", a)
+	c := f.live("C", b)
+	for _, parent := range []int{a, b, c} {
+		p := f.get(a)
+		p.ParentID = &parent
+		if err := f.r.Update(p, staffer); !errors.Is(err, ErrParentCycle) {
+			t.Fatalf("A under %d: %v", parent, err)
+		}
+		p = f.get(a)
+		p.ParentID = &parent
+		f.r.db.MustExec("INSERT INTO person_edit_reviews (person_id, before) VALUES ($1, '{}') ON CONFLICT DO NOTHING", a)
+		if err := f.r.RevertEdit(p, p.UpdatedAt, nil); !errors.Is(err, ErrParentCycle) {
+			t.Fatalf("revert A under %d: %v", parent, err)
+		}
+	}
+	if f.get(a).ParentID != nil {
+		t.Fatal("a loop was saved")
+	}
+	f.edit(c, staffer, func(p *models.Person) { p.ParentID = &a })
+}
+
+func TestUpdate_TwoMovesAtOnceCannotCloseALoop(t *testing.T) {
+	f := newModFx(t)
+	for i := 0; i < 20; i++ {
+		a, b := f.live("A", 0), f.live("B", 0)
+		pa, pb := f.get(a), f.get(b)
+		pa.ParentID, pb.ParentID = &b, &a
+		errs := make(chan error, 2)
+		go func() { errs <- f.r.Update(pa, staffer) }()
+		go func() { errs <- f.r.Update(pb, staffer) }()
+		e1, e2 := <-errs, <-errs
+		if f.get(a).ParentID != nil && f.get(b).ParentID != nil {
+			t.Fatalf("loop saved: %v %v", e1, e2)
+		}
+	}
+}

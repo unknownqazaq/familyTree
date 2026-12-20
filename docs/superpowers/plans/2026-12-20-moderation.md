@@ -16,7 +16,7 @@
 - Tracked fields: name, alt_name, parent_id, kind, gender, reference, designation, history. `nil` and `""` are equal.
 - Only edits by non-staff of a record that is public+published before and after the edit are tracked.
 - Reason: optional, at most 500 characters, trimmed; visible to the creator, editors, staff and admin.
-- i18n keys in en, ru and kz. Migration 006 is never edited once applied.
+- i18n keys in en, ru and kk. Migration 006 is never edited once applied.
 
 ## Review Focus
 
@@ -34,8 +34,8 @@
 
 **Produces:**
 - `person_edit_reviews(person_id PK → persons CASCADE, before JSONB, edited_by → users SET NULL, created_at, updated_at)`; `person_moderation_notes(person_id PK → persons CASCADE, action 'rejected'|'reverted', note TEXT NULL, created_at)`.
-- `models.PersonSnapshot` with `SnapshotOf(*Person)`, `Changed(*Person) []string`, `ApplyTo(*Person)`; `ModerationNote`, `PendingItem`, `EditItem`, `EditReview`, `ModerationCounts`.
-- `Editor{UserID int; Staff bool}`; `Update(p, Editor) error`; `GetPending(limit)`, `GetEditReviews(limit)`, `GetEditReview(id)`, `ModerationCounts()`, `GetModerationNote(id)`; `Publish(id, *time.Time)`, `Reject(id, *time.Time, *string)`, `AcceptEdit(id, time.Time)`, `RevertEdit(*Person, time.Time, *string)`; `ErrPersonChanged`.
+- `models.PersonSnapshot` with `SnapshotOf(*Person)`, `Changed(*Person) []string`, `ApplyTo(*Person)`; `ModerationNote`, `PendingItem`, `EditItem`, `ModerationCounts`.
+- `Editor{UserID int; Staff bool}`; `Update(p, Editor) error`; `GetPending(limit)`, `GetEdits(limit)`, `GetEditSnapshot(id)`, `ModerationCounts()`, `GetModerationNote(id)`; `Publish(id, time.Time)`, `Reject(id, time.Time, *string)`, `AcceptEdit(id, time.Time)`, `RevertEdit(*Person, time.Time, *string)`; `ErrPersonChanged`.
 
 - [ ] Tests: snapshot kept from the first edit; edit undone removes it; staff edit makes none; private/pending edit makes none; going private removes it; stale version → `ErrPersonChanged` and no change; pending item has father through a wife, path, generation, nearest hidden ancestor, namesakes, creator; deleting the editor's account keeps the review.
 - [ ] Implement, run with `TEST_DATABASE_URL`, commit.
@@ -44,7 +44,7 @@
 
 **Files:** `services/person.go`, `services/moderation.go` + test, `handlers/admin.go`, `handlers/dto.go`, `cmd/server/main.go`, mocks.
 
-**Produces:** `GET /api/admin/moderation/counts` → `{pending, edits}`; `GET /admin/pending` (superset of the old person array); `GET /admin/edits`; `PUT /admin/publish/:id {version?}`; `PUT /admin/reject/:id {version?, note?}`; `PUT /admin/edits/:id/accept {version}`; `PUT /admin/edits/:id/revert {version, note?}`. 409 `person changed`; 409 `cannot revert` + `reason` `parent_deleted|cycle|invalid`; 400 `note too long`. `Get` adds `moderation_note` for those who may edit.
+**Produces:** `GET /api/admin/moderation/counts` → `{pending, edits}`; `GET /admin/pending` (superset of the old person array); `GET /admin/edits`; `PUT /admin/publish/:id {version}`; `PUT /admin/reject/:id {version, note?}`; `PUT /admin/edits/:id/accept {version}`; `PUT /admin/edits/:id/revert {version, note?}`. 409 `person changed`; 409 `cannot revert` + `reason` `parent_deleted|cycle|invalid`; 400 `note too long`. `Get` adds `moderation_note` for those who may edit.
 
 - [ ] Tests: rejected + author's save → pending, staff's save → stays rejected; note hidden from others; revert blockers; note length in characters.
 - [ ] Implement, run, commit.

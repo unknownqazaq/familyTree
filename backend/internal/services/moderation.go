@@ -131,7 +131,11 @@ func (s *PersonService) RevertEdit(id int, version time.Time, note *string) erro
 	if reason := s.revertBlocker(person, &old, lines); reason != "" {
 		return &CannotRevertError{Reason: reason}
 	}
-	return s.repo.RevertEdit(&old, version, n)
+	err = s.repo.RevertEdit(&old, version, n)
+	if errors.Is(err, repository.ErrParentCycle) {
+		return &CannotRevertError{Reason: RevertCycle}
+	}
+	return err
 }
 
 // revertBlocker says why old cannot replace now, or "". lines holds the line

@@ -1,5 +1,5 @@
 <template>
-  <form class="decision" @submit.prevent="emit('confirm', note.trim())" @keydown.esc.stop="emit('cancel')">
+  <form class="decision" @submit.prevent="emit('confirm', note.trim())" @keydown.esc.stop="!busy && emit('cancel')">
     <label :for="id" class="decision__label">{{ t('moderation.reason') }}</label>
     <textarea :id="id" ref="field" v-model="note" rows="2" maxlength="500" :placeholder="t('moderation.reasonHint')" />
     <div class="decision__actions">

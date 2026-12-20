@@ -260,7 +260,7 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 	}
 
 	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {
-		if errors.Is(err, ErrPersonChanged) {
+		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) {
 			return nil, err
 		}
 		return nil, errors.New("failed to update person")

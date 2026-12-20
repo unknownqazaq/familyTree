@@ -103,6 +103,7 @@ export const messages = {
         husbandMustBeMale: "He has wives, so he can't be marked as a daughter",
         altNameTooLong: 'The other name is too long (up to 255 characters)',
         parentNotFound: 'Parent not found',
+        parentIsDescendant: 'This person is a descendant: choose another parent',
       },
     },
     search: {
@@ -433,7 +434,7 @@ export const messages = {
       },
       blocked: {
         parent_deleted: 'The old version cannot be restored: the previous father or mother has been deleted.',
-        cycle: 'The old version cannot be restored: the previous father now descends from this person.',
+        cycle: 'The old version cannot be restored: the previous father or mother now descends from this person.',
         invalid: 'The old version cannot be restored: it no longer fits the related records.',
       },
       note: {
@@ -618,6 +619,7 @@ export const messages = {
         husbandMustBeMale: 'У него есть жёны — его нельзя отметить как дочь',
         altNameTooLong: 'Другое имя слишком длинное (до 255 символов)',
         parentNotFound: 'Родитель не найден',
+        parentIsDescendant: 'Это потомок этого человека: выберите другого родителя',
       },
     },
     search: {
@@ -948,7 +950,7 @@ export const messages = {
       },
       blocked: {
         parent_deleted: 'Вернуть нельзя: запись прежнего отца или матери удалена.',
-        cycle: 'Вернуть нельзя: прежний отец теперь сам стоит ниже этого человека.',
+        cycle: 'Вернуть нельзя: прежний отец или мать теперь ниже этого человека в дереве.',
         invalid: 'Вернуть нельзя: прежний вариант больше не подходит к связанным записям.',
       },
       note: {
@@ -1133,6 +1135,7 @@ export const messages = {
         husbandMustBeMale: 'Оның әйелдері бар — оны қыз деп белгілеуге болмайды',
         altNameTooLong: 'Басқа аты тым ұзын (255 таңбаға дейін)',
         parentNotFound: 'Ата-ана табылмады',
+        parentIsDescendant: 'Бұл — осы адамның ұрпағы: басқа ата-ананы таңдаңыз',
       },
     },
     search: {
@@ -1463,7 +1466,7 @@ export const messages = {
       },
       blocked: {
         parent_deleted: 'Қайтару мүмкін емес: бұрынғы әкесінің немесе анасының жазбасы жойылған.',
-        cycle: 'Қайтару мүмкін емес: бұрынғы әкесі енді осы адамнан төмен тұр.',
+        cycle: 'Қайтару мүмкін емес: бұрынғы әкесі немесе анасы енді осы адамнан төмен тұр.',
         invalid: 'Қайтару мүмкін емес: бұрынғы нұсқа байланысты жазбаларға сәйкес келмейді.',
       },
       note: {

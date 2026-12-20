@@ -82,7 +82,6 @@ let opener = null
 watch(() => ui.drawerOpen, async (open) => {
   if (open) {
     opener = document.activeElement
-    moderation.loadCounts()
     await nextTick()
     panel.value?.focus()
   } else {
@@ -93,6 +92,9 @@ watch(() => ui.drawerOpen, async (open) => {
 })
 
 watch(() => route.fullPath, close)
+
+// Also when the role becomes known while the menu is already open.
+watch(() => ui.drawerOpen && authStore.isStaff, (show) => { if (show) moderation.loadCounts() })
 </script>
 
 <style scoped>

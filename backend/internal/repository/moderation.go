@@ -16,6 +16,9 @@ import (
 // ErrPersonChanged means the record is no longer the one the moderator saw.
 var ErrPersonChanged = errors.New("person changed")
 
+// ErrParentCycle means the new parent is the person or one of their descendants.
+var ErrParentCycle = errors.New("parent is a descendant")
+
 // Editor is who saves a person. Edits by staff are not reviewed.
 type Editor struct {
 	UserID int
@@ -60,7 +63,7 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		if err := trackEdit(tx, &old, person, by); err != nil {
 			return err
 		}
-		return updatePerson(tx, person)
+		return updatePerson(tx, old.ParentID, person)
 	})
 }
 
@@ -128,7 +131,27 @@ func personName(tx *sqlx.Tx, id *int) (*string, error) {
 	return &name, err
 }
 
-func updatePerson(tx *sqlx.Tx, person *models.Person) error {
+// moveLock serialises moves in the tree, so two of them at once cannot close a
+// loop that neither sees.
+const moveLock = 20261220
+
+func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
+	if person.ParentID != nil && (oldParent == nil || *oldParent != *person.ParentID) {
+		if _, err := tx.Exec("SELECT pg_advisory_xact_lock($1)", moveLock); err != nil {
+			return err
+		}
+		var loop bool
+		if err := tx.Get(&loop, `WITH RECURSIVE up AS (
+				SELECT id, parent_id FROM persons WHERE id = $1
+				UNION
+				SELECT p.id, p.parent_id FROM persons p JOIN up ON p.id = up.parent_id
+			) SELECT EXISTS (SELECT 1 FROM up WHERE id = $2)`, *person.ParentID, person.ID); err != nil {
+			return err
+		}
+		if loop {
+			return ErrParentCycle
+		}
+	}
 	return tx.QueryRow(`
 		UPDATE persons SET
 			name = $1, parent_id = $2, reference = $3,
@@ -214,14 +237,14 @@ func saveNote(tx *sqlx.Tx, id int, action string, note *string) error {
 	return err
 }
 
-// lockVersion locks the record if it is still the version the moderator saw.
-func lockVersion(tx *sqlx.Tx, id int, version time.Time) error {
-	var found int
-	err := tx.Get(&found, "SELECT id FROM persons WHERE id = $1 AND updated_at = $2 FOR NO KEY UPDATE", id, version)
+// lockVersion locks the record if it is still the version the moderator saw,
+// and returns its current parent.
+func lockVersion(tx *sqlx.Tx, id int, version time.Time) (parent *int, err error) {
+	err = tx.Get(&parent, "SELECT parent_id FROM persons WHERE id = $1 AND updated_at = $2 FOR NO KEY UPDATE", id, version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrPersonChanged
+		return nil, ErrPersonChanged
 	}
-	return err
+	return parent, err
 }
 
 func settleReview(tx *sqlx.Tx, id int) error {
@@ -235,7 +258,7 @@ func settleReview(tx *sqlx.Tx, id int) error {
 // AcceptEdit keeps the edited record as it is.
 func (r *PersonRepository) AcceptEdit(id int, version time.Time) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := lockVersion(tx, id, version); err != nil {
+		if _, err := lockVersion(tx, id, version); err != nil {
 			return err
 		}
 		return settleReview(tx, id)
@@ -245,13 +268,14 @@ func (r *PersonRepository) AcceptEdit(id int, version time.Time) error {
 // RevertEdit saves person (the old version, already put together) over the edit.
 func (r *PersonRepository) RevertEdit(person *models.Person, version time.Time, note *string) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := lockVersion(tx, person.ID, version); err != nil {
+		parent, err := lockVersion(tx, person.ID, version)
+		if err != nil {
 			return err
 		}
 		if err := settleReview(tx, person.ID); err != nil {
 			return err
 		}
-		if err := updatePerson(tx, person); err != nil {
+		if err := updatePerson(tx, parent, person); err != nil {
 			return err
 		}
 		return saveNote(tx, person.ID, "reverted", note)

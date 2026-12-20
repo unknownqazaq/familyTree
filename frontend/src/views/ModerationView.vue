@@ -142,7 +142,8 @@ async function decide(item, ok, note = '') {
     if (e.response?.status === 409) {
       if (!await load()) return // an error or another tab is on the page now
       const still = items.value.some((p) => p.id === item.id)
-      if (still) errors.value = { [item.id]: t('moderation.changed') }
+      // Blocked from restoring: the refreshed card itself says why.
+      if (still) errors.value = { [item.id]: e.response.data?.reason ? act.failure(ok) : t('moderation.changed') }
       else notice.value = t('moderation.gone', { name })
     } else {
       errors.value = { [item.id]: act.failure(ok) }
