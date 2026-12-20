@@ -420,3 +420,62 @@ func TestUpdate_TwoMovesAtOnceCannotCloseALoop(t *testing.T) {
 		}
 	}
 }
+
+func (f *modFx) wantNoLoop() {
+	f.t.Helper()
+	var n int
+	if err := f.db.Get(&n, `WITH RECURSIVE up AS (
+			SELECT id, parent_id FROM persons
+			UNION
+			SELECT up.id, p.parent_id FROM up JOIN persons p ON p.id = up.parent_id
+		) SELECT COUNT(*) FROM up WHERE id = parent_id`); err != nil || n != 0 {
+		f.t.Fatalf("%d people are their own ancestors (%v)", n, err)
+	}
+}
+
+// The former father is in the open review, and below by now: to go back to him
+// is a loop all the same.
+func TestUpdate_NoWayBackUnderADescendant(t *testing.T) {
+	for name, by := range map[string]Editor{"author": author, "staff": staffer} {
+		t.Run(name, func(t *testing.T) {
+			f := newModFx(t)
+			old, other := f.live("Old", 0), f.live("Other", 0)
+			a := f.live("A", old)
+			f.edit(a, author, func(p *models.Person) { p.ParentID = &other })
+			f.edit(old, author, func(p *models.Person) { p.ParentID = &a })
+			p := f.get(a)
+			p.ParentID = &old
+			if err := f.r.Update(p, by); !errors.Is(err, ErrParentCycle) {
+				t.Errorf("err = %v", err)
+			}
+			f.wantNoLoop()
+		})
+	}
+}
+
+// What staff did not touch is still the author's edit, unseen by anyone.
+func TestEdit_StaffSaveLeavesTheRestUnderReview(t *testing.T) {
+	f := newModFx(t)
+	root, other := f.live("Root", 0), f.live("Other", 0)
+	id := f.live("A", root)
+	text := func(s string) *string { return &s }
+	f.edit(id, staffer, func(p *models.Person) {
+		p.AltName, p.Reference, p.Designation, p.History = text("alt 1"), text("ref 1"), text("des 1"), text("his 1")
+	})
+	f.edit(id, author, func(p *models.Person) {
+		p.ParentID = &other
+		p.AltName, p.Reference, p.Designation, p.History = text("alt 2"), text("ref 2"), text("des 2"), text("his 2")
+	})
+	f.edit(id, staffer, rename("Right"))
+	if p := f.get(id); p.Name != "Right" || *p.ParentID != other || *p.History != "his 2" || *p.Reference != "ref 2" {
+		t.Errorf("live: %+v", p)
+	}
+	e := f.edits()
+	if len(e) != 1 {
+		t.Fatalf("%d edits under review", len(e))
+	}
+	b := e[0].Before
+	if b.Name != "Right" || *b.ParentID != root || *b.ParentName != "Root" || *b.AltName != "alt 1" || *b.Reference != "ref 1" || *b.Designation != "des 1" || *b.History != "his 1" {
+		t.Errorf("before: %+v", b)
+	}
+}
