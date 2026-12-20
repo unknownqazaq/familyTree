@@ -1109,6 +1109,68 @@ describe('TreePage with the family panel', () => {
       expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)
     })
 
+    const closed = async () => {
+      await vi.waitFor(() => expect(panel().exists()).toBe(false))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(path()).toBe('/tree/6')
+      expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.sent)
+      expect(useUiStore().toast).toBe('')
+    }
+
+    it('«Back», then «Forward»: the author has stayed, a save closes the panel as usual', async () => {
+      await mountAt('/tree/4')
+      await go('/tree/6')
+      await go('/tree/6/family')
+      await start()
+      router.back()
+      await flushPromises()
+      router.forward()
+      await flushPromises()
+      expect(path()).toBe('/tree/6/family')
+      answer(saved)
+      await closed()
+    })
+
+    it('«Back», «Forward» and an error: the edits are guarded as before', async () => {
+      await mountAt('/tree/6')
+      await go('/tree/6/family')
+      await start()
+      router.back()
+      await flushPromises()
+      router.forward()
+      await flushPromises()
+      refuse({ response: { status: 500 } })
+      await flushPromises()
+      expect(path()).toBe('/tree/6/family')
+      router.back()
+      await vi.waitFor(() => expect(question().exists()).toBe(true))
+      expect(panel().exists()).toBe(true)
+    })
+
+    it.each(['/tree/6/family?add=1', '/tree/6/family'])('a link out, then %s of the same draft: the link is forgotten', async (same) => {
+      await mountAt('/tree/6')
+      await go('/tree/6/family')
+      await start()
+      router.push('/person/100')
+      await flushPromises()
+      await go(same)
+      answer(saved)
+      await closed()
+    })
+
+    it('a held way out that fails in the end still leaves no panel open', async () => {
+      await mountAt('/tree/6')
+      await go('/tree/6/family')
+      const stop = router.beforeEach((to) => to.name !== 'person-profile')
+      await start()
+      router.push('/person/100')
+      await flushPromises()
+      answer(saved)
+      await vi.waitFor(() => expect(panel().exists()).toBe(false))
+      expect(path()).toBe('/tree/6')
+      stop()
+    })
+
     it('an error keeps the author at the edits', async () => {
       await mountAt('/tree/6')
       await go('/tree/6/family')

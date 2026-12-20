@@ -644,6 +644,30 @@ export function duplicates(draft) {
 }
 
 /**
+ * New people whose father or mother is neither the head nor a wife: once they
+ * are saved this family does not show them, and its version stays as it was.
+ * @returns {{ name: string, parent: { id: number, name: string } }[]}
+ */
+export function addedElsewhere(draft) {
+  const people = peopleOf(draft)
+  const found = []
+  for (const person of people.values()) {
+    if (!person.added) continue
+    let top = person // of the new people above
+    while (people.get(top.parent)?.added) top = people.get(top.parent)
+    if (inFamily(draft, top.parent)) continue
+    found.push({ name: person.name, parent: { id: refOf(top.parent).id, name: nameOf(draft, top.parent) || clean(top.parentName) } })
+  }
+  return found
+}
+
+/** Names of the new wives that a saved wife has too: `duplicates` is only about children. */
+export function knownWives(draft) {
+  const wives = draft.rows.filter((r) => isWife(r) && !r.deleted && clean(r.name))
+  return wives.filter((r) => !r.id && wives.some((w) => w.id && fold(w.name) === fold(r.name))).map((r) => clean(r.name))
+}
+
+/**
  * Everyone the save knows of, by key, as it will leave them: the family and the
  * people outside it. Empty new rows are not there unless somebody is put under.
  */

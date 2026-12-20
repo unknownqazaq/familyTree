@@ -10,6 +10,8 @@ import {
   dropOutsider,
   duplicates,
   isDirty,
+  addedElsewhere,
+  knownWives,
   kidsToMove,
   mayDelete,
   moveKids,
@@ -639,6 +641,40 @@ describe('rowState', () => {
     expect(rowState(d, row(d, key))).toBe('new')
     row(d, key).isPrivate = true
     expect(rowState(d, row(d, key))).toBe('private')
+  })
+})
+
+describe('what is not seen in this family after a save', () => {
+  it('addedElsewhere: new people under somebody who is neither the head nor a wife', () => {
+    const d = buildDraft(family())
+    named(d, 'Осында')
+    const away = named(d, ' Ерболат ')
+    setParent(d, away, { id: 70, name: 'Құмар' })
+    const bride = named(d, 'Гүл', { kind: 'wife', parentKey: 'p1' })
+    named(d, 'Гүлдің баласы', { parentKey: bride })
+    setParent(d, bride, { id: 71, name: 'Білал' })
+    const grandson = named(d, 'Немере')
+    setParent(d, grandson, 'p11')
+    setParent(d, 'p14', { id: 70, name: 'Құмар' }) // saved already: the family shows it
+    expect(addedElsewhere(d)).toEqual([
+      { name: 'Гүл', parent: { id: 71, name: 'Білал' } },
+      { name: 'Ерболат', parent: { id: 70, name: 'Құмар' } },
+      { name: 'Гүлдің баласы', parent: { id: 71, name: 'Білал' } },
+      { name: 'Немере', parent: { id: 11, name: 'Берік' } },
+    ])
+    row(d, away).deleted = true
+    expect(addedElsewhere(d).map((p) => p.name)).not.toContain('Ерболат')
+  })
+
+  it('knownWives: new wives with the name of one who is there; children are not asked about', () => {
+    const d = buildDraft(family())
+    const key = named(d, ' айша ', { kind: 'wife', parentKey: 'p1' })
+    named(d, 'Гүл', { kind: 'wife', parentKey: 'p1' })
+    named(d, 'Бану')
+    expect(knownWives(d)).toEqual(['айша'])
+    expect(duplicates(d).has(key)).toBe(false)
+    row(d, key).deleted = true
+    expect(knownWives(d)).toEqual([])
   })
 })
 

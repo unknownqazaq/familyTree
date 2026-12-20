@@ -30,6 +30,18 @@
             <button v-if="failure !== 'missing'" type="button" class="btn btn-primary" @click="load">{{ t('tree.retry') }}</button>
           </div>
 
+          <div v-if="unsure && (unsure.elsewhere.length || twinWives.length)" class="family__note family__note--warn family__unsure" role="note">
+            <template v-if="unsure.elsewhere.length">
+              <p>{{ t('family.unsureElsewhere') }}</p>
+              <ul class="family__skipped">
+                <li v-for="{ parent, names } in unsure.elsewhere" :key="parent.id">
+                  {{ names.join(', ') }} · <router-link :to="{ name: 'tree-family', params: { id: parent.id } }" replace>{{ t('family.openFamily', { name: parent.name }) }}</router-link>
+                </li>
+              </ul>
+            </template>
+            <p v-if="twinWives.length">{{ t('family.unsureWives', { names: twinWives.join(', ') }) }}</p>
+          </div>
+
           <template v-if="draft && view === 'edit'">
             <div v-if="topError" class="family__note family__note--error" role="alert">
               <p>{{ topError.text }}</p>
@@ -169,7 +181,7 @@ import api from '../../api'
 import { useAuthStore } from '../../stores/auth'
 import { useModalKeys } from '../../composables/useModalKeys'
 import {
-  addRow, affectedParents, buildDraft, canStep, deleteBlock, deleteRow, dropOutsider, duplicates, isDirty, kidsToMove,
+  addedElsewhere, addRow, affectedParents, buildDraft, canStep, deleteBlock, deleteRow, dropOutsider, duplicates, isDirty, kidsToMove, knownWives,
   mayDelete, moveKids, moveRow, mustBePrivate, nameOf, orderState, rebase, refKey, restoreRow, rowState, setParent,
   setPrivate, summary, toChanges, validate,
 } from '../../utils/family'
@@ -606,6 +618,25 @@ const topError = ref(null)
 const sendError = ref(null)
 /** What has happened to the family meanwhile. */
 const notice = ref('')
+/**
+ * After a send without an answer, until one goes through: what may have been
+ * saved although this family does not show it.
+ * { elsewhere: { parent: { id, name }, names: string[] }[], isReread: boolean }
+ */
+const unsure = ref(null)
+/** Only once the family was read again: before that she is no news. */
+const twinWives = computed(() => (unsure.value?.isReread ? knownWives(draft.value) : []))
+
+function rememberUnsure(d) {
+  const elsewhere = unsure.value?.elsewhere ?? []
+  for (const { name, parent } of addedElsewhere(d)) {
+    const known = elsewhere.find((e) => e.parent.id === parent.id)
+    if (!known) elsewhere.push({ parent, names: [name] })
+    else if (!known.names.includes(name)) known.names.push(name)
+  }
+  unsure.value = { elsewhere, isReread: unsure.value?.isReread ?? false }
+  editScroll = 0 // the way back to the list begins at the notice
+}
 
 async function send() {
   if (sending.value) return
@@ -625,6 +656,7 @@ async function send() {
     const { data } = await inTime((signal) => api.put(`/families/${d.head.id}`, body, { signal }), SEND_MS)
     if (!alive) return
     hasLeft = true
+    unsure.value = null
     emit('saved', {
       requestId: data?.request_id ?? null,
       waits: goesToModerator.value, // an open request is there also when nothing new goes into it
@@ -668,7 +700,10 @@ async function onRefused(error) {
   const { status, data } = response ?? {}
   if (status === 409) return readAnew()
   // The proxy has given up, the server may have saved all the same.
-  if (error === NO_ANSWER || status === 502 || status === 504) return readAnew({ isUnknown: true })
+  if (error === NO_ANSWER || status === 502 || status === 504) {
+    rememberUnsure(draft.value)
+    return readAnew({ isUnknown: true })
+  }
   if (status === 400) {
     const key = refKey(data?.ref)
     const text = codeText(data?.code ?? data?.error)
@@ -677,8 +712,10 @@ async function onRefused(error) {
     return
   }
   if (status === 413) sendError.value = { text: codeText('too_many') }
-  else if (!response) sendError.value = { text: t('family.error.offline') }
-  else sendError.value = { text: t(`family.error.${SEND_ERRORS[status] ?? 'failed'}`), signIn: status === 401 }
+  else if (!response) {
+    rememberUnsure(draft.value) // it may have been lost on the way back
+    sendError.value = { text: t('family.error.offline') }
+  } else sendError.value = { text: t(`family.error.${SEND_ERRORS[status] ?? 'failed'}`), signIn: status === 401 }
 }
 
 /** The server refuses everything because of one person: show where. */
@@ -710,22 +747,26 @@ function dropChange(key) {
  */
 async function readAnew({ isUnknown = false } = {}) {
   const old = draft.value
+  const elsewhere = isUnknown ? unsure.value.elsewhere : []
   let fresh
   try {
     ;({ data: fresh } = await inTime((signal) => api.get(`/families/${old.head.id}`, { signal }), READ_MS))
   } catch (e) {
-    const reason = e?.response?.status === 403 ? 'denied' : isUnknown ? 'unknownReload' : 'reload'
+    const reason = e?.response?.status === 403 ? 'denied' : !isUnknown ? 'reload' : elsewhere.length ? 'unknownElsewhere' : 'unknownReload'
     if (alive) sendError.value = { text: t(`family.error.${reason}`) }
     return
   }
   if (!alive) return
   if (isUnknown) {
     if (fresh.version === old.version) {
-      sendError.value = { text: t('family.error.unknown') }
+      // The version is not about those who are put under somebody else.
+      sendError.value = { text: t(elsewhere.length ? 'family.error.unknownElsewhere' : 'family.error.unknown') }
+      if (elsewhere.length) emit('changed', { parentIds: elsewhere.map((e) => e.parent.id) })
       return
     }
     emit('changed', { parentIds: affectedParents(old, { staff: staff.value }) })
   }
+  if (unsure.value) unsure.value.isReread = true
   const { draft: next, conflicts: marked } = rebase(old, fresh)
   loadedKids.clear()
   draft.value = next
@@ -808,7 +849,13 @@ onBeforeUnmount(() => {
   if (opener?.isConnected && opener !== document.body) opener.focus()
 })
 
-defineExpose({ confirmLeave, hasEdits, isSending: () => sending.value })
+defineExpose({
+  confirmLeave,
+  hasEdits,
+  isSending: () => sending.value,
+  /** The author has gone elsewhere or stayed: those who were held need no answer any more. */
+  dropHeld: () => release(true),
+})
 </script>
 
 <style scoped>

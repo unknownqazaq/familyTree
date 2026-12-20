@@ -566,7 +566,7 @@ const familyPanel = ref(null)
 const familyId = computed(() => (route.name === 'tree-family' ? parseId(route.params.id) : null))
 /** Each family and each `?from` have a draft, and a panel, of their own. */
 const draftOf = (to) => `${parseId(to.params.id)}-${to.query.from ?? ''}`
-/** The page the panel was opened from, where the history does not say it. */
+/** The page before this one, where the history does not say it (it does in browsers). */
 let openedFrom = null
 /** Pages that closing the panel does not lead back to. */
 const NOT_BACK = new Set(['tree-family', 'login', 'register'])
@@ -598,7 +598,8 @@ async function refreshFamilies(parentIds) {
 async function onFamilySaved({ requestId, parentIds, waits = true }) {
   const text = t(requestId != null && waits ? 'family.sent' : 'family.saved')
   // Somebody on the way out goes on to where they were going.
-  if (!heldFor) closeFamily(true)
+  if (heldFor) savedDraft = draftOf(route)
+  else closeFamily(true)
   if (heldFor && !TREE_ROUTES.has(heldFor.name)) ui.showToast(text, LONG_TOAST_MS)
   else showToast(text, LONG_TOAST_MS)
   await refreshFamilies(parentIds)
@@ -616,11 +617,23 @@ async function onFamilySaved({ requestId, parentIds, waits = true }) {
 
 /** Where the author wants to go while the edits are being sent. */
 let heldFor = null
+/** Saved, and the panel goes with the navigation that was held: unless that one fails. */
+let savedDraft = null
+
+/** The author has stayed after all. The router has dropped what was held: true, or it would step back for it. */
+function dropHeld() {
+  heldFor = null
+  familyPanel.value?.dropHeld()
+}
 
 /** Any way out of the panel, the browser's «Back» too, asks about unsent edits. */
 const stopBeforeEach = router.beforeEach((to, from) => {
   const panel = familyPanel.value
-  if (!panel || (to.name === 'tree-family' && draftOf(to) === draftOf(from))) return true
+  if (!panel) return true
+  if (to.name === 'tree-family' && draftOf(to) === draftOf(from)) {
+    dropHeld()
+    return true
+  }
   // The session has ended under the author's hands: the panel says so and keeps the edits.
   if (to.name === 'login' && !authStore.isAuthenticated) return !panel.hasEdits()
   if (!panel.isSending()) return panel.confirmLeave()
@@ -630,7 +643,14 @@ const stopBeforeEach = router.beforeEach((to, from) => {
   })
 })
 const stopFamilyOrigin = router.afterEach((to, from, failure) => {
-  if (!failure && to.name === 'tree-family' && from.name !== 'tree-family') openedFrom = from.name ? from.fullPath : null
+  if (!failure && to.name === 'tree-family') openedFrom = from.name ? from.fullPath : null
+  // The same address again asks no guard.
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated) && heldFor) dropHeld()
+  // Cancelled: another one is on its way and ends here too.
+  if (savedDraft == null || isNavigationFailure(failure, NavigationFailureType.cancelled)) return
+  const isOpen = familyId.value != null && draftOf(route) === savedDraft
+  savedDraft = null
+  if (isOpen) closeFamily(true)
 })
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
