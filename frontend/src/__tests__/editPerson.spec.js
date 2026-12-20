@@ -115,6 +115,22 @@ describe('EditPerson parent and server errors', () => {
   })
 })
 
+describe('EditPerson delete', () => {
+  it('a 409 «person has wives» is shown in words and stays on the page', async () => {
+    treeStore.deletePerson = vi.fn(async () => {
+      throw Object.assign(new Error('409'), { response: { status: 409, data: { error: 'person has wives' } } })
+    })
+    vi.stubGlobal('confirm', () => true)
+    locale = 'ru'
+    await mountAt('/person/6/edit')
+    await wrapper.find('.btn-danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(PersonFormStub).props('error')).toBe('Сначала удалите или перенесите его жён и детей')
+    expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('EditPerson with the real form', () => {
   it('erasing «Другое имя» sends a non-null empty string to updatePerson', async () => {
     treeStore.fetchPerson = vi.fn(async (id) => ({ id, name: 'Сақаба', parent_id: 204, alt_name: 'Шаңия' }))

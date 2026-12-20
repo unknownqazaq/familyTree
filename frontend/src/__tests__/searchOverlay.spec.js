@@ -146,7 +146,7 @@ describe('SearchOverlay window', () => {
     const cards = wrapper.findAll('.result-card')
     expect(cards).toHaveLength(3)
     expect(cards.map((c) => c.classes().includes('is-dup'))).toEqual([true, true, false])
-    expect(cards[0].find('.meta').text()).toBe('сын Сақаба · 13 колено · 11 детей')
+    expect(cards[0].find('.meta').text()).toBe('отец — Сақаба · 13 колено · 11 детей')
     expect(cards[0].find('.path').text()).toBe('Орта жүз › Сақаба (Шаңия)')
   })
 

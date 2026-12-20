@@ -290,6 +290,18 @@ describe('TreePage delete', () => {
     expect(document.activeElement).toBe(wrapper.find('.selected-card button[aria-label="More"]').element)
   })
 
+  it('a 409 «person has wives» explains it, keeps the dialog and does not remove the person', async () => {
+    treeStore.deletePerson = vi.fn().mockRejectedValue({ response: { status: 409, data: { error: 'person has wives' } } })
+    const removeSpy = vi.spyOn(treeStore, 'removePersonFromStore')
+    await openDeleteDialog()
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"] [role="alert"]').text()).toBe('Delete or move his wives and children first')
+    expect(removeSpy).not.toHaveBeenCalled()
+    expect(treeStore.persons.some((p) => p.id === 6)).toBe(true)
+    expect(router.currentRoute.value.fullPath).toBe('/tree/6')
+  })
+
   it('another failure shows «Could not delete»', async () => {
     treeStore.deletePerson = vi.fn().mockRejectedValue(new Error('network'))
     await openDeleteDialog()

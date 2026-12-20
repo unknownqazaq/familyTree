@@ -42,7 +42,7 @@ describe('PersonPicker', () => {
     await type(w, 'Құсайын')
     const opts = w.findAll('[role="option"]')
     expect(opts).toHaveLength(2)
-    expect(opts[0].text()).toContain('сын Сақаба · 13 колено')
+    expect(opts[0].text()).toContain('отец — Сақаба · 13 колено')
     expect(opts[0].text()).toContain('Алаш › Сақаба')
     expect(api.get).toHaveBeenCalledWith('/persons/search', { params: { q: 'Құсайын' } })
   })
