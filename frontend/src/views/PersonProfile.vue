@@ -446,18 +446,23 @@ const childCount = computed(() => kids.items.length + kids.groups.reduce((n, g) 
  * generation, the father (or husband) and, once the list is loaded, the count
  * of what the children section shows. Parts that are unknown are left out.
  */
+const NAME_MARK = '\u0001'
 const phoneMeta = computed(() => {
   const parts = []
+  let leadsWithName = false
   if (generation.value) parts.push(t('tree.generation', { n: generation.value }))
   if (kinPerson.value) {
     const name = displayName(kinPerson.value)
-    parts.push(isMother.value ? t('profile.wifeOfInline', { name }) : t('profile.sonOfInline', { name }))
+    const key = isMother.value ? 'profile.wifeOfInline' : 'profile.sonOfInline'
+    parts.push(t(key, { name }))
+    // kk puts the name first («{name} әйелі»): never capitalise a name
+    if (parts.length === 1) leadsWithName = t(key, { name: NAME_MARK }).startsWith(NAME_MARK)
   }
   if (kids.state === 'ready' && childCount.value > 0) {
     parts.push(t(isMother.value ? 'plural.sons' : 'plural.children', childCount.value))
   }
   const line = parts.join(' · ')
-  return line.charAt(0).toUpperCase() + line.slice(1)
+  return leadsWithName ? line : line.charAt(0).toUpperCase() + line.slice(1)
 })
 const childrenTitle = computed(() => {
   const ready = kids.state === 'ready'

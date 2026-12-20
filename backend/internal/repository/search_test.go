@@ -327,7 +327,9 @@ func TestSearchCandidatesSQL_FatherOnlyShortcut(t *testing.T) {
 // zhuz must not crowd out the few inside it.
 func TestSearch_FilterBeforeCap(t *testing.T) {
 	f := newSearchFx(t)
-	// "Аааа" sorts before the target names; hang them under Алаш, outside Орта жүз.
+	// Same-name decoys under Алаш, outside Орта жүз. They have lower ids, so the
+	// ORDER BY m.name, m.id tie-break puts them first and would cut the 200-candidate
+	// window before the targets if filters ran after the cap.
 	for i := 0; i < maxSearchCandidates+20; i++ {
 		p := &models.Person{Name: "Бекзат", ParentID: &f.alash, Access: "public", Status: "published", Kind: "person"}
 		if err := f.r.Create(p); err != nil {
@@ -346,6 +348,11 @@ func TestSearch_FilterBeforeCap(t *testing.T) {
 	res, capped, err := f.r.SearchV2(SearchParams{Q: "бекзат", ZhuzID: &zhuz, Limit: 20}, PublicViewer())
 	if err != nil || capped || len(res) != 3 {
 		t.Fatalf("zhuz filter: n=%d capped=%v err=%v", len(res), capped, err)
+	}
+	for i, p := range res {
+		if p.ID != inside[i] {
+			t.Fatalf("zhuz filter: result %d is %d, want %d", i, p.ID, inside[i])
+		}
 	}
 	// ru filter likewise, for an authenticated viewer (placeholder numbering)
 	ru := f.nayman

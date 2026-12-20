@@ -296,7 +296,7 @@ describe('TreePage delete', () => {
     await openDeleteDialog()
     await confirm().trigger('click')
     await flushPromises()
-    expect(wrapper.find('[role="dialog"] [role="alert"]').text()).toBe('Delete or move his wives and children first')
+    expect(wrapper.find('[role="dialog"] [role="alert"]').text()).toBe('Delete or move his wives first')
     expect(removeSpy).not.toHaveBeenCalled()
     expect(treeStore.persons.some((p) => p.id === 6)).toBe(true)
     expect(router.currentRoute.value.fullPath).toBe('/tree/6')

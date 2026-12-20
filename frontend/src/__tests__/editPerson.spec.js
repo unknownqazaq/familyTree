@@ -60,6 +60,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   locale = 'en'
   wrapper?.unmount()
   wrapper = null
@@ -125,9 +126,8 @@ describe('EditPerson delete', () => {
     await mountAt('/person/6/edit')
     await wrapper.find('.btn-danger').trigger('click')
     await flushPromises()
-    expect(wrapper.findComponent(PersonFormStub).props('error')).toBe('Сначала удалите или перенесите его жён и детей')
+    expect(wrapper.findComponent(PersonFormStub).props('error')).toBe('Сначала удалите или перенесите его жён')
     expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
-    vi.unstubAllGlobals()
   })
 })
 

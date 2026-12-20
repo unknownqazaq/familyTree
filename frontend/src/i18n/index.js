@@ -403,7 +403,7 @@ export const messages = {
       history: 'History',
     },
     errors: {
-      hasWives: 'Delete or move his wives and children first',
+      hasWives: 'Delete or move his wives first',
     },
     footer: {
       privacy: 'Privacy Policy',
@@ -809,7 +809,7 @@ export const messages = {
       history: 'История',
     },
     errors: {
-      hasWives: 'Сначала удалите или перенесите его жён и детей',
+      hasWives: 'Сначала удалите или перенесите его жён',
     },
     footer: {
       privacy: 'Политика конфиденциальности',
@@ -1215,7 +1215,7 @@ export const messages = {
       history: 'Тарих',
     },
     errors: {
-      hasWives: 'Алдымен оның әйелдері мен балаларын жойыңыз немесе көшіріңіз',
+      hasWives: 'Алдымен оның әйелдерін жойыңыз немесе көшіріңіз',
     },
     footer: {
       privacy: 'Құпиялылық саясаты',

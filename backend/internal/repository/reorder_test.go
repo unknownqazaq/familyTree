@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"slices"
 	"sync"
 	"testing"
 
@@ -43,6 +44,13 @@ func TestSetChildOrder_ConcurrentNoDeadlock(t *testing.T) {
 			if err != nil {
 				t.Fatalf("round %d: %v", round, err)
 			}
+		}
+		var got []int
+		if err := db.Select(&got, "SELECT id FROM persons WHERE parent_id=$1 ORDER BY sort_order NULLS LAST, id", root.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, ids) && !slices.Equal(got, rev) {
+			t.Fatalf("round %d: order %v is neither ids nor rev", round, got)
 		}
 	}
 }

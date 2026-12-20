@@ -322,6 +322,13 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
     expect(wrapper.find('.profile__meta').text()).toBe('6 колено · отец — ЕСЕНТАЙ')
   })
 
+  it('phone (kk): a name leading the line is left as is, not capitalised', async () => {
+    i18n.global.locale.value = 'kk'
+    await mountAsPhone('/person/130')
+    expect(wrapper.find('.profile__meta').text()).toMatch(/^ЕСЕНТАЙ әйелі/)
+    i18n.global.locale.value = 'ru'
+  })
+
   it('desktop has no meta line', async () => {
     await mountAt('/person/1012')
     expect(wrapper.find('.profile__meta').exists()).toBe(false)
