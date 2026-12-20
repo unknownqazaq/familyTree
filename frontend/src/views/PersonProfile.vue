@@ -41,17 +41,19 @@
             <div class="profile__title-row">
               <h1 class="profile__name">{{ person.name }}</h1>
               <span v-if="isMother" class="badge profile__mother">{{ t('tree.branchMother') }}</span>
-              <span v-else-if="generation" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
+              <span v-else-if="generation && !isPhone" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
               <span v-if="badge" class="badge profile__badge" :class="`profile__badge--${badge}`">
                 {{ t(`tree.badge.${badge}`) }}
               </span>
             </div>
 
-            <div v-if="altName || kinText || clan || person.designation" class="profile__lines">
+            <div v-if="altName || kinText || clan || phoneMeta || person.designation" class="profile__lines">
+              <!-- Phone (ProfilePhone): one grey line «13 колено · сын Сеңге · 14 детей», no path. -->
+              <p v-if="isPhone && phoneMeta" class="profile__meta">{{ phoneMeta }}</p>
               <!-- «также: Шаңия · Орта жүз › Керей › Абақ» (P3Profile): with an alt name the path goes here. -->
               <i18n-t
                 v-if="altName"
-                :keypath="clan ? 'profile.alsoAndPath' : 'profile.alsoKnownAs'"
+                :keypath="clan && !isPhone ? 'profile.alsoAndPath' : 'profile.alsoKnownAs'"
                 tag="p"
                 scope="global"
                 class="profile__alt"
@@ -60,7 +62,7 @@
                 <template #path><span class="profile__clan">{{ clan }}</span></template>
               </i18n-t>
               <!-- «Сын Сеңге · Орта жүз › Керей › Абақ» (ProfileB); the root has neither. -->
-              <p v-if="kinText || (clan && !altName)" class="profile__kin">
+              <p v-if="!isPhone && (kinText || (clan && !altName))" class="profile__kin">
                 <span v-if="kinText" class="profile__kin-of">{{ kinText }}</span>
                 <template v-if="clan && !altName">
                   <span v-if="kinText" class="profile__sep"> · </span>
@@ -165,7 +167,21 @@
           </section>
 
           <section v-if="showSiblings" class="card profile__section profile__siblings">
-            <h2 class="profile__section-title">{{ sibs.state === 'ready' ? t('profile.siblings', { n: sibs.items.length }) : t('profile.siblingsTitle') }}</h2>
+            <div class="profile__section-head">
+              <h2 class="profile__section-title">{{ sibs.state === 'ready' ? t('profile.siblings', { n: sibs.items.length }) : t('profile.siblingsTitle') }}</h2>
+              <!-- Phone (ProfilePhone): «Братья · 4   Показать ›», the chips on tap. -->
+              <button
+                v-if="sibsCollapsible"
+                type="button"
+                class="profile__sibs-toggle"
+                :aria-expanded="sibsOpen ? 'true' : 'false'"
+                :aria-controls="sibsListId"
+                @click="sibsOpen = !sibsOpen"
+              >
+                {{ sibsOpen ? t('profile.hideList') : t('profile.showList') }}
+                <span class="profile__sibs-chevron" aria-hidden="true">›</span>
+              </button>
+            </div>
             <div v-if="sibs.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
               <span v-for="n in 3" :key="n"></span>
             </div>
@@ -173,7 +189,7 @@
               <span>{{ t('profile.listFailed') }}</span>
               <button type="button" class="profile__retry" @click="loadSiblings(person)">{{ t('tree.retry') }}</button>
             </div>
-            <PersonChips v-else :people="sibs.items" />
+            <PersonChips v-else-if="!sibsCollapsible || sibsOpen" :id="sibsListId" :people="sibs.items" />
           </section>
 
           <section class="card profile__section profile__info">
@@ -278,6 +294,7 @@ async function load(id) {
   kids.groups = []
   sibs.state = 'none'
   sibs.items = []
+  sibsOpen.value = false
   if (id == null || Number.isNaN(id)) {
     pageState.value = 'notFound'
     return
@@ -395,13 +412,18 @@ const altName = computed(() => (typeof person.value?.alt_name === 'string' ? per
  * page already loads. The father of a wife's son is her husband, the record
  * above her. None for the root, or while the record above is hidden.
  */
-const kinText = computed(() => {
+const kinPerson = computed(() => {
   const l = line.value
-  if (l.length < 2) return ''
+  if (l.length < 2) return null
   const parent = l.at(-2)
-  if (isMother.value) return t('profile.wifeOf', { name: displayName(parent) })
+  if (isMother.value) return parent
   const father = isWife(parent) ? l.at(-3) : parent
-  return father && !isWife(father) ? t('profile.sonOf', { name: displayName(father) }) : ''
+  return father && !isWife(father) ? father : null
+})
+const kinText = computed(() => {
+  if (!kinPerson.value) return ''
+  const name = displayName(kinPerson.value)
+  return isMother.value ? t('profile.wifeOf', { name }) : t('profile.sonOf', { name })
 })
 /** The parent is hidden when the line is cut right above the person. */
 const parentHidden = computed(() => lineStatus.value === 'hidden' && line.value.length === 1)
@@ -419,6 +441,23 @@ const showSiblings = computed(
 )
 
 const childCount = computed(() => kids.items.length + kids.groups.reduce((n, g) => n + g.items.length, 0))
+/**
+ * Phone name card (ProfilePhone): «13 колено · сын Сеңге · 14 детей» — the
+ * generation, the father (or husband) and, once the list is loaded, the count
+ * of what the children section shows. Parts that are unknown are left out.
+ */
+const phoneMeta = computed(() => {
+  const parts = []
+  if (generation.value) parts.push(t('tree.generation', { n: generation.value }))
+  if (kinPerson.value) {
+    const name = displayName(kinPerson.value)
+    parts.push(isMother.value ? t('profile.wifeOf', { name }) : t('profile.sonOfInline', { name }))
+  }
+  if (kids.state === 'ready' && childCount.value > 0) {
+    parts.push(t(isMother.value ? 'plural.sons' : 'plural.children', childCount.value))
+  }
+  return parts.join(' · ')
+})
 const childrenTitle = computed(() => {
   const ready = kids.state === 'ready'
   if (isMother.value) return ready ? t('profile.sons', { n: childCount.value }) : t('profile.sonsTitle')
@@ -426,6 +465,11 @@ const childrenTitle = computed(() => {
 })
 
 const badge = computed(() => visibilityBadge(person.value))
+
+/** Phone: siblings collapse to a «Показать ›» row (ProfilePhone); reset per :id. */
+const sibsOpen = ref(false)
+const sibsListId = `profile-sibs-${useId()}`
+const sibsCollapsible = computed(() => isPhone.value && sibs.state === 'ready')
 const canEdit = computed(() => canEditPerson(person.value, authStore.user))
 const canAdd = computed(() => canAddChild(authStore.isAuthenticated))
 
@@ -736,6 +780,35 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 20px 28px;
 }
+.profile__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.profile__sibs-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: -12px 0;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: 600 14px var(--font);
+  cursor: pointer;
+}
+.profile__sibs-toggle:hover { color: var(--accent-hover); }
+.profile__sibs-chevron { transition: transform 0.15s ease; }
+.profile__sibs-toggle[aria-expanded='true'] .profile__sibs-chevron { transform: rotate(90deg); }
+.profile__meta {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
 .profile__section-title {
   margin: 0;
   font-size: 15px;
@@ -907,14 +980,14 @@ onBeforeUnmount(() => {
   .profile__alt,
   .profile__kin,
   .profile__designation { font-size: 14px; }
-  .profile__actions {
-    flex-wrap: nowrap;
-    gap: 8px;
-  }
+  /* equal widths, but never narrower than the label: at 320px the row wraps
+     instead of clipping «Как связаны?» */
+  .profile__actions { gap: 8px; }
   .profile__act {
     flex: 1 1 0;
-    min-width: 0;
-    padding: 12px 6px;
+    min-width: max-content;
+    padding: 12px 8px;
+    white-space: nowrap;
   }
   .profile__share--icon,
   .profile__more,
@@ -928,5 +1001,12 @@ onBeforeUnmount(() => {
     padding: 14px 18px;
   }
   .profile__section-title { font-size: 14px; }
+  /* ProfilePhone chips: 13px, 30px tall, gap 6 — only on this page */
+  .profile :deep(.chips) { gap: 6px; }
+  .profile :deep(.chip) {
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 13px;
+  }
 }
 </style>

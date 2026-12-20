@@ -78,6 +78,8 @@ export const messages = {
     },
     plural: {
       generations: '{n} generation | {n} generations',
+      children: '{n} child | {n} children',
+      sons: '{n} son | {n} sons',
     },
     personForm: {
       name: { label: 'Name', hint: 'Enter the full name of the person.' },
@@ -201,6 +203,9 @@ export const messages = {
       wifeOf: 'wife of {name}',
       openInTreeShort: 'In the tree',
       relationShort: 'How related?',
+      sonOfInline: 'son of {name}',
+      showList: 'Show',
+      hideList: 'Hide',
       noChildren: 'No children in the shejire',
       listFailed: 'Could not load the list',
       loadFailed: 'Could not load',
@@ -471,6 +476,8 @@ export const messages = {
     },
     plural: {
       generations: '{n} колено | {n} колена | {n} колен',
+      children: '{n} ребёнок | {n} ребёнка | {n} детей',
+      sons: '{n} сын | {n} сына | {n} сыновей',
     },
     personForm: {
       name: { label: 'Имя', hint: 'Введите полное имя человека.' },
@@ -594,6 +601,9 @@ export const messages = {
       wifeOf: 'жена {name}',
       openInTreeShort: 'В дереве',
       relationShort: 'Как связаны?',
+      sonOfInline: 'сын {name}',
+      showList: 'Показать',
+      hideList: 'Скрыть',
       noChildren: 'Детей в шежіре нет',
       listFailed: 'Не удалось загрузить список',
       loadFailed: 'Не удалось загрузить',
@@ -864,6 +874,8 @@ export const messages = {
     },
     plural: {
       generations: '{n} буын',
+      children: '{n} бала',
+      sons: '{n} ұл',
     },
     personForm: {
       name: { label: 'Есім', hint: 'Адамның толық атын енгізіңіз.' },
@@ -987,6 +999,9 @@ export const messages = {
       wifeOf: '{name} әйелі',
       openInTreeShort: 'Шежіреде',
       relationShort: 'Қалай туыс?',
+      sonOfInline: '{name} ұлы',
+      showList: 'Көрсету',
+      hideList: 'Жасыру',
       noChildren: 'Шежіреде балалары жоқ',
       listFailed: 'Тізімді жүктеу мүмкін болмады',
       loadFailed: 'Жүктеу мүмкін болмады',

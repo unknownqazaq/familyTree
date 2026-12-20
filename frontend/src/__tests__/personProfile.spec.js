@@ -278,7 +278,8 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
     expect(wrapper.find('.profile .profile__toast-region').exists()).toBe(false)
   })
 
-  it('phone: short action labels and an icon share button (ProfilePhone)', async () => {
+  /** Mount with the phone media query (≤ 640px) matching. */
+  async function mountAsPhone(path) {
     const original = window.matchMedia
     window.matchMedia = (q) => ({
       matches: q === '(max-width: 640px)',
@@ -287,15 +288,67 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
       removeEventListener() {},
     })
     try {
-      await mountAt('/person/1012')
-      expect(wrapper.find('.profile__actions a[href="/tree/1012"]').text()).toBe('В дереве')
-      expect(wrapper.find('.profile__actions a[href="/relation?a=1012"]').text()).toBe('Как связаны?')
-      const share = wrapper.find('.profile__actions button.profile__share')
-      expect(share.attributes('aria-label')).toBe('Поделиться')
-      expect(share.text()).toBe('')
+      return await mountAt(path)
     } finally {
       window.matchMedia = original
     }
+  }
+
+  it('phone: short action labels and an icon share button (ProfilePhone)', async () => {
+    await mountAsPhone('/person/1012')
+    expect(wrapper.find('.profile__actions a[href="/tree/1012"]').text()).toBe('В дереве')
+    expect(wrapper.find('.profile__actions a[href="/relation?a=1012"]').text()).toBe('Как связаны?')
+    const share = wrapper.find('.profile__actions button.profile__share')
+    expect(share.attributes('aria-label')).toBe('Поделиться')
+    expect(share.text()).toBe('')
+  })
+
+  it('phone: one meta line «N колено · сын X · N детей», no path; «также» without path', async () => {
+    children.set(1012, [P(2001, 'Абдрахман', 1012), P(2002, 'Бабышан', 1012)])
+    await mountAsPhone('/person/1012')
+    expect(wrapper.find('.profile__meta').text()).toBe('7 колено · сын Сеңге · 2 ребёнка')
+    expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия')
+    expect(wrapper.find('.profile__gen').exists()).toBe(false)
+    expect(wrapper.find('.profile__kin').exists()).toBe(false)
+    expect(wrapper.find('.profile__clan').exists()).toBe(false)
+  })
+
+  it('phone: a wife gets «жена X · N сын»; no count without children', async () => {
+    children.set(130, [P(131, 'Байғазы', 130)])
+    await mountAsPhone('/person/130')
+    expect(wrapper.find('.profile__meta').text()).toBe('жена ЕСЕНТАЙ · 1 сын')
+    wrapper.unmount()
+    await mountAsPhone('/person/131')
+    expect(wrapper.find('.profile__meta').text()).toBe('6 колено · сын ЕСЕНТАЙ')
+  })
+
+  it('desktop has no meta line', async () => {
+    await mountAt('/person/1012')
+    expect(wrapper.find('.profile__meta').exists()).toBe(false)
+  })
+
+  it('phone: siblings collapsed to «Братья · N  Показать ›», expanding on tap', async () => {
+    children.set(952, [P(1013, 'Біләл', 952), { ...db.get(1012) }, P(1014, 'Қасен', 952)])
+    await mountAsPhone('/person/1012')
+    const sibs = section('siblings')
+    expect(sibs.find('h2').text()).toBe('Братья · 2')
+    const toggle = sibs.find('button.profile__sibs-toggle')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.text()).toContain('Показать')
+    expect(chipNames('siblings')).toEqual([])
+    expect(sibs.find(`#${toggle.attributes('aria-controls')}`).exists()).toBe(false)
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.text()).toContain('Скрыть')
+    expect(chipNames('siblings')).toEqual(['Біләл', 'Қасен'])
+    expect(sibs.find(`#${toggle.attributes('aria-controls')}`).exists()).toBe(true)
+  })
+
+  it('desktop: siblings are shown without a toggle', async () => {
+    children.set(952, [P(1013, 'Біләл', 952), { ...db.get(1012) }])
+    await mountAt('/person/1012')
+    expect(section('siblings').find('.profile__sibs-toggle').exists()).toBe(false)
+    expect(chipNames('siblings')).toEqual(['Біләл'])
   })
 })
 
