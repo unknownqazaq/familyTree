@@ -27,7 +27,8 @@ func main() {
 	}
 	defer db.Close()
 
-	if err := migrate.Run(db, "migrations"); err != nil {
+	const migrations = "migrations"
+	if err := migrate.Run(db, migrations); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
@@ -39,7 +40,7 @@ func main() {
 	authService := services.NewAuthService(userRepo, cfg)
 	personService := services.NewPersonService(personRepo)
 	treeService := services.NewTreeService(personRepo)
-	backupService := services.NewBackupService(cfg)
+	backupService := services.NewBackupService(cfg, migrations)
 
 	// Handlers
 	authHandler := handlers.NewAuthHandler(authService)
@@ -51,6 +52,7 @@ func main() {
 	r.Use(middleware.CORSMiddleware())
 
 	api := r.Group("/api")
+	api.Use(adminHandler.HoldDuringRestore)
 	{
 		// Auth routes (public)
 		auth := api.Group("/auth")
@@ -115,7 +117,8 @@ func main() {
 			admin.GET("/recent-persons", adminHandler.GetRecentPersons)
 			admin.POST("/backup", adminHandler.CreateBackup)
 			admin.GET("/backups", adminHandler.ListBackups)
-			admin.POST("/restore/:name", adminHandler.Restore)
+			// Replaces the whole database: not for staff.
+			admin.POST("/restore/:name", middleware.RoleMiddleware("admin"), adminHandler.Restore)
 		}
 	}
 
