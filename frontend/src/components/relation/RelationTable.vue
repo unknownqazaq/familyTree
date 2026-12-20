@@ -1,5 +1,5 @@
 <template>
-  <table class="relation-table" :class="{ 'relation-table--single': single }">
+  <table class="relation-table" :class="{ 'relation-table--single': single, 'relation-table--compact': compact }">
     <caption class="sr-only">{{ t('relation.caption') }}</caption>
     <colgroup>
       <col class="relation-table__gen-col" />
@@ -19,7 +19,7 @@
       </tr>
     </thead>
     <tbody>
-      <tr v-if="relation.kind === 'common'" class="relation-table__row--ancestor">
+      <tr v-if="relation.kind === 'common' && !compact" class="relation-table__row--ancestor">
         <th scope="row" class="relation-table__gen">{{ genLabel(relation.lcaGen) }}</th>
         <td colspan="2" class="relation-table__cell">
           <i18n-t keypath="relation.commonAncestor" tag="strong" scope="global" class="relation-table__ancestor-text">
@@ -39,6 +39,7 @@
             <router-link
               :to="'/person/' + (row.a ?? row.b).id"
               class="relation-table__link"
+              :class="{ 'relation-table__link--chip': compact }"
               :title="(row.a ?? row.b).name"
             >
               {{ (row.a ?? row.b).name }}
@@ -63,6 +64,7 @@
               v-if="row[side]"
               :to="'/person/' + row[side].id"
               class="relation-table__link"
+              :class="{ 'relation-table__link--chip': compact }"
               :title="row[side].name"
             >
               {{ row[side].name }}
@@ -98,6 +100,8 @@ const props = defineProps({
   showGen: { type: Boolean, default: false },
   aId: { type: Number, required: true },
   bId: { type: Number, required: true },
+  /** Phone layout (board RelationPhone): chips; the common ancestor is a pill drawn by the page, not a row. */
+  compact: { type: Boolean, default: false },
 })
 
 const { t } = useI18n()
@@ -253,5 +257,19 @@ tbody .relation-table__gen {
   tbody .relation-table__gen { font-size: 11px; text-align: right; }
   .relation-table__link { display: block; padding: 6px 8px; font-size: 12px; border-radius: 12px; }
   .relation-table__ancestor-text { text-align: center; }
+  .relation-table__link--chip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--node-branch-bg);
+    color: var(--node-branch-text);
+    font-weight: 500;
+  }
+  .relation-table__cell--hit .relation-table__link--chip,
+  .relation-table__cell--hit .relation-table__link--chip:hover {
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-weight: 700;
+  }
 }
 </style>

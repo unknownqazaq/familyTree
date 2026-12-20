@@ -41,35 +41,6 @@ describe('removePersonFromStore (backend ON DELETE SET NULL)', () => {
   })
 })
 
-describe('searchPersons ordering', () => {
-  it('an older response arriving after a newer one does not overwrite it', async () => {
-    const resolvers = {}
-    api.get.mockImplementation(
-      (url) =>
-        new Promise((resolve) => {
-          resolvers[decodeURIComponent(url.split('q=')[1])] = resolve
-        }),
-    )
-    const first = store.searchPersons('ab')
-    const second = store.searchPersons('abc')
-    resolvers.abc({ data: [{ id: 2, name: 'abc' }] })
-    await second
-    resolvers.ab({ data: [{ id: 1, name: 'ab' }] })
-    await first
-    expect(store.searchResults).toEqual([{ id: 2, name: 'abc' }])
-  })
-
-  it('a short query clears results and drops a pending older response', async () => {
-    let resolveOld
-    api.get.mockImplementation(() => new Promise((resolve) => (resolveOld = resolve)))
-    const old = store.searchPersons('ab')
-    await store.searchPersons('a')
-    resolveOld({ data: [{ id: 1, name: 'ab' }] })
-    await old
-    expect(store.searchResults).toEqual([])
-  })
-})
-
 describe('loadAncestorChain status', () => {
   const byId = (map) => (url) => {
     const id = Number(url.split('/').pop())

@@ -127,6 +127,8 @@ describe('TreeCanvas columns (Tree A)', () => {
     const ds = w.findAll('svg path').map((p) => p.attributes('d'))
     expect(ds.length).toBeGreaterThan(0)
     ds.forEach((d) => expect(d).not.toContain('C'))
+    // a bracket: M x y H x V y H x (horizontal, vertical, horizontal)
+    ds.forEach((d) => expect(d).toMatch(/^M\s*-?[\d.]+[ ,]-?[\d.]+\s*H\s*-?[\d.]+\s*V\s*-?[\d.]+\s*H\s*-?[\d.]+$/))
   })
 })
 

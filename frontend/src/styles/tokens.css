@@ -42,7 +42,7 @@
   /* tree board «Дерево A»: canvas, column bands, bracket links, mother chip */
   --tree-bg: var(--bg-2);
   --tree-band: rgba(29, 92, 87, 0.045);
-  --tree-link: #b9c9c4;
+  --tree-link: #6f8d86;
   --tree-label: var(--text-2);
   --mother-border: #9aaca8;
 
@@ -91,7 +91,7 @@
 
   --tree-bg: var(--bg-2);
   --tree-band: rgba(91, 189, 178, 0.06);
-  --tree-link: #445c58;
+  --tree-link: #5d7a75;
   --tree-label: var(--text-2);
   --mother-border: #6f8783;
 

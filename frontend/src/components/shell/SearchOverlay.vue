@@ -48,7 +48,7 @@
                 role="combobox"
                 aria-autocomplete="list"
                 :aria-expanded="String(hasList)"
-                aria-controls="search-results"
+                :aria-controls="hasList ? 'search-results' : undefined"
                 :aria-activedescendant="activeId"
                 @input="schedule"
                 @keydown="onKeys"
@@ -63,7 +63,10 @@
                 enterkeyhint="search"
                 autocomplete="off"
                 :placeholder="t('search.fatherHint')"
-                aria-controls="search-results"
+                role="combobox"
+                aria-autocomplete="list"
+                :aria-expanded="String(hasList)"
+                :aria-controls="hasList ? 'search-results' : undefined"
                 :aria-activedescendant="activeId"
                 @input="schedule"
                 @keydown="onKeys"
@@ -90,7 +93,8 @@
           <ul
             v-if="hasList"
             id="search-results"
-            class="results"
+            :class="['results', { 'is-stale': stale }]"
+            :aria-busy="stale ? 'true' : undefined"
             role="listbox"
             :aria-label="t('search.results')"
           >
@@ -101,7 +105,7 @@
               class="result"
               role="option"
               :aria-selected="String(i === active)"
-              @click="select(p)"
+              @click="!stale && select(p)"
               @mousemove="active = i"
             >
               <SearchResultCard :person="p" :duplicate="duplicates.has(p.id)" :active="navigated && i === active" />
@@ -151,11 +155,14 @@ let inflight = null
 /** Results are shown while they exist and there is something to search. */
 const shown = computed(() => !!store.resultsFor && !!store.params)
 const results = computed(() => (shown.value ? store.results : []))
+/** The list answers earlier text: dimmed and inert until the current answer arrives. */
+const stale = computed(() => shown.value && store.resultsFor !== store.paramsKey)
 const hasList = computed(() => results.value.length > 0)
 const tally = computed(() => fatherTally(results.value))
 const duplicates = computed(() => duplicateIds(results.value))
 const optionId = (p) => 'search-opt-' + p.id
 const activeId = computed(() => {
+  if (stale.value) return undefined
   const p = results.value[active.value]
   return p ? optionId(p) : undefined
 })
@@ -341,6 +348,8 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px; 
   display: flex; flex-direction: column; gap: 8px;
   min-height: 0; overflow-y: auto;
 }
+.results.is-stale { opacity: 0.5; }
+.results.is-stale .result { cursor: default; pointer-events: none; }
 .empty { margin: 0; color: var(--text-2); font-size: 14px; }
 .hint { margin: 0; font-size: 13px; color: var(--text-2); }
 

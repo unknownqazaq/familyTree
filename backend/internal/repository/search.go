@@ -35,6 +35,29 @@ type searchRow struct {
 	PathJSON   json.RawMessage `db:"path"`
 }
 
+// fatherMatchSQL matches the father term ($2) against a person alias's names.
+func fatherMatchSQL(a string) string {
+	return fmt.Sprintf(`(LOWER(%[1]s.name) LIKE LOWER($2::text) ESCAPE '\' OR LOWER(COALESCE(%[1]s.alt_name, '')) LIKE LOWER($2::text) ESCAPE '\')`, a)
+}
+
+// searchCandidatesSQL selects the name/father matches in a stable order; n is
+// the placeholder index of the viewer's user id. The name shortcut compares $1
+// with likeContains("") = '%%' (a father-only search) so the name LIKE is
+// skipped; this text goes through one Sprintf, hence the doubled-doubled
+// percent signs.
+func searchCandidatesSQL(v Viewer, n, limit int) string {
+	vm, _ := v.VisibleCond("m", n)
+	vp, _ := v.VisibleCond("p", n)
+	vg, _ := v.VisibleCond("g", n)
+	return fmt.Sprintf(`SELECT m.* FROM persons m
+		WHERE %[1]s
+		AND ($1::text = '%%%%' OR LOWER(m.name) LIKE LOWER($1::text) ESCAPE '\' OR LOWER(COALESCE(m.alt_name, '')) LIKE LOWER($1::text) ESCAPE '\')
+		AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM persons p WHERE p.id = m.parent_id AND %[2]s AND (
+			(p.kind = 'person' AND %[4]s)
+			OR (p.kind = 'wife' AND EXISTS (SELECT 1 FROM persons g WHERE g.id = p.parent_id AND %[3]s AND g.kind = 'person' AND %[5]s)))))
+		ORDER BY m.name, m.id LIMIT %[6]d`, vm, vp, vg, fatherMatchSQL("p"), fatherMatchSQL("g"), limit)
+}
+
 // SearchV2 finds persons visible to v. All ancestor information (father,
 // generation, path) comes from one recursive query that walks upward only
 // through records visible to v, so a hidden ancestor's name never appears and
@@ -54,23 +77,7 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 	if p.Father != "" {
 		father = likeContains(p.Father)
 	}
-	fm := func(a string) string {
-		return fmt.Sprintf(`(LOWER(%[1]s.name) LIKE LOWER($2::text) ESCAPE '\' OR LOWER(COALESCE(%[1]s.alt_name, '')) LIKE LOWER($2::text) ESCAPE '\')`, a)
-	}
-	// cand selects the name/father matches in a stable order; n is the
-	// placeholder index of the viewer's user id.
-	cand := func(n, limit int) string {
-		vm, _ := v.VisibleCond("m", n)
-		vp, _ := v.VisibleCond("p", n)
-		vg, _ := v.VisibleCond("g", n)
-		return fmt.Sprintf(`SELECT m.* FROM persons m
-			WHERE %[1]s
-			AND ($1::text = '%%' OR LOWER(m.name) LIKE LOWER($1::text) ESCAPE '\' OR LOWER(COALESCE(m.alt_name, '')) LIKE LOWER($1::text) ESCAPE '\')
-			AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM persons p WHERE p.id = m.parent_id AND %[2]s AND (
-				(p.kind = 'person' AND %[4]s)
-				OR (p.kind = 'wife' AND EXISTS (SELECT 1 FROM persons g WHERE g.id = p.parent_id AND %[3]s AND g.kind = 'person' AND %[5]s)))))
-			ORDER BY m.name, m.id LIMIT %[6]d`, vm, vp, vg, fm("p"), fm("g"), limit)
-	}
+	cand := func(n, limit int) string { return searchCandidatesSQL(v, n, limit) }
 	q := fmt.Sprintf(`WITH RECURSIVE chain AS (
 		SELECT m.id AS rid, m.id AS id, m.parent_id, m.name, m.alt_name, m.kind, 0 AS depth
 		FROM (%[2]s) m
@@ -98,7 +105,7 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 		AND ($3::int IS NULL OR i.in_zhuz)
 		AND ($4::int IS NULL OR i.in_ru)
 	ORDER BY generation NULLS LAST, m.name, m.id
-	LIMIT $5`, va, cand(6, maxSearchCandidates), fm("f"))
+	LIMIT $5`, va, cand(6, maxSearchCandidates), fatherMatchSQL("f"))
 	args := []any{likeContains(p.Q), father, p.ZhuzID, p.RuID, limit}
 	if uses {
 		args = append(args, v.UserID)

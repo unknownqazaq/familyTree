@@ -1,5 +1,5 @@
 <template>
-  <div :class="['result-card', { 'is-dup': duplicate, 'is-active': active }]">
+  <div :class="['result-card', { 'is-dup': duplicate, 'is-active': active, 'is-compact': compact }]">
     <span class="name-row">
       <span class="person-name">{{ displayName(person) }}</span>
       <span v-if="meta" class="meta">{{ meta }}</span>
@@ -19,12 +19,17 @@ import { displayName, isWife } from '../../utils/lineage'
  * the line of ancestors under it, and the duplicate flag. Every part but the
  * name is optional: an older backend sends no father, generation or path.
  */
+/** Ancestors kept in the compact one-line path. */
+const COMPACT_TAIL = 3
+
 const props = defineProps({
   person: { type: Object, required: true },
   /** Shares name and father with another result. */
   duplicate: { type: Boolean, default: false },
   /** Keyboard-selected in the list. */
   active: { type: Boolean, default: false },
+  /** Picker option: smaller, the path on one line with an ellipsis. */
+  compact: { type: Boolean, default: false },
 })
 
 const { t } = useI18n()
@@ -44,7 +49,11 @@ const meta = computed(() => {
 
 const pathText = computed(() => {
   const path = props.person.path
-  return Array.isArray(path) && path.length ? path.map(displayName).join(' › ') : ''
+  if (!Array.isArray(path) || !path.length) return ''
+  // Compact (picker): keep the nearest ancestors, they tell namesakes apart.
+  const cut = props.compact && path.length > COMPACT_TAIL
+  const shown = cut ? path.slice(-COMPACT_TAIL) : path
+  return (cut ? '… › ' : '') + shown.map(displayName).join(' › ')
 })
 </script>
 
@@ -83,6 +92,12 @@ const pathText = computed(() => {
   color: var(--warn-text);
 }
 .path { min-width: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+
+.result-card.is-compact { gap: 2px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; }
+.result-card.is-compact:hover, .result-card.is-compact.is-active { background: var(--bg-2); box-shadow: none; }
+.result-card.is-compact .person-name { font-size: 14px; }
+.result-card.is-compact .meta { font-size: 12px; }
+.result-card.is-compact .path { overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .result-card { transition: none; }

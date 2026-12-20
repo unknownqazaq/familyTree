@@ -24,7 +24,12 @@ describe('TreeFab', () => {
   it('closed shows a menu icon (three bars), open shows ×, never a plus', async () => {
     const w = mountFab()
     expect(toggle(w).text()).not.toContain('+')
-    expect(toggle(w).findAll('line')).toHaveLength(3)
+    const bars = toggle(w).findAll('line')
+    expect(bars).toHaveLength(3)
+    // geometry: three horizontal bars (same y at both ends), one under another
+    bars.forEach((l) => expect(l.attributes('y1')).toBe(l.attributes('y2')))
+    bars.forEach((l) => expect(l.attributes('x1')).not.toBe(l.attributes('x2')))
+    expect(new Set(bars.map((l) => l.attributes('y1'))).size).toBe(3)
     await toggle(w).trigger('click')
     expect(toggle(w).findAll('line')).toHaveLength(2)
     expect(toggle(w).attributes('aria-label')).toBe('Actions')

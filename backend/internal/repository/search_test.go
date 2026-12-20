@@ -306,3 +306,19 @@ func TestSearch_ReportsCandidateCap(t *testing.T) {
 		t.Fatalf("at-cap search: capped=%v err=%v", capped, err)
 	}
 }
+
+// A father-only search sends likeContains("") as $1; the candidate SQL must
+// recognise exactly that value to skip the name LIKE (regressed once when the
+// literal lost its second % in a Sprintf).
+func TestSearchCandidatesSQL_FatherOnlyShortcut(t *testing.T) {
+	empty := likeContains("")
+	sql := searchCandidatesSQL(PublicViewer(), 3, 10)
+	want := "$1::text = '" + empty + "'"
+	if !strings.Contains(sql, want) {
+		t.Fatalf("candidate SQL does not compare $1 with %q:\n%s", empty, sql)
+	}
+	// a one-character term is a different pattern, so it never takes the shortcut
+	if likeContains("a") == empty {
+		t.Fatal("a real term must not equal the empty pattern")
+	}
+}

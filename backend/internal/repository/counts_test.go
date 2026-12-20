@@ -172,11 +172,11 @@ func TestHasChildren_ChildlessWife(t *testing.T) {
 	if h.HasChildren || *h.ChildrenCount != 0 {
 		t.Fatalf("hidden wife must not make husband expandable: %+v", h)
 	}
-	if ok, _ := f.repo.HasVisibleChildren(husband, PublicViewer()); ok {
-		t.Fatal("hidden wife leaked via HasVisibleChildren")
+	if ok, err := f.repo.HasVisibleChildren(husband, PublicViewer()); err != nil || ok {
+		t.Fatalf("hidden wife leaked via HasVisibleChildren: %v, %v", ok, err)
 	}
-	if ok, _ := f.repo.HasVisibleChildren(husband, UserViewer(9)); !ok {
-		t.Fatal("wife's creator should see her")
+	if ok, err := f.repo.HasVisibleChildren(husband, UserViewer(9)); err != nil || !ok {
+		t.Fatalf("wife's creator should see her: %v, %v", ok, err)
 	}
 }
 

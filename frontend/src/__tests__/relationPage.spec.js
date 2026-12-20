@@ -14,7 +14,7 @@ import api from '../api'
 import i18n from '../i18n'
 import { routes } from '../router'
 import RelationPage from '../views/RelationPage.vue'
-import SearchBar from '../components/SearchBar.vue'
+import PersonPicker from '../components/search/PersonPicker.vue'
 import { useAuthStore } from '../stores/auth'
 import { safeRemoveItem } from '../utils/storage'
 
@@ -323,7 +323,7 @@ describe('RelationPage actions', () => {
   it('selecting a person writes the query', async () => {
     await mountAt('/relation?a=1012')
     const before = api.get.mock.calls.length
-    wrapper.findAllComponents(SearchBar)[1].vm.$emit('select', { ...db.get(610) })
+    wrapper.findAllComponents(PersonPicker)[1].vm.$emit('select', { ...db.get(610) })
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ a: '1012', b: '610' })
     expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
@@ -528,5 +528,67 @@ describe('RelationPage wives', () => {
   it('the same person twice keeps «один и тот же человек»', async () => {
     await mountAt('/relation?a=110&b=110')
     expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
+  })
+})
+
+describe('RelationPage on phone (RelationPhone)', () => {
+  async function mountAsPhone(path) {
+    const original = window.matchMedia
+    window.matchMedia = (q) => ({
+      matches: q === '(max-width: 640px)',
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })
+    try {
+      return await mountAt(path)
+    } finally {
+      window.matchMedia = original
+    }
+  }
+
+  it('short summary with bold ancestor, pill above the grid, chips, no headline', async () => {
+    await mountAsPhone('/relation?a=1012&b=610')
+    const summary = wrapper.find('.relation__summary')
+    expect(summary.text()).toBe('Общий предок — Байғазы, 7 колено. Ниже на 5 и 6 колен.')
+    expect(summary.find('strong').text()).toBe('Байғазы')
+    expect(headline().exists()).toBe(false)
+    const pill = wrapper.find('.relation__lca-pill')
+    expect(pill.text()).toBe('Байғазы')
+    expect(pill.attributes('href')).toBe('/person/110') // Байғазы, the common ancestor
+    expect(pill.attributes('title')).toBe('Байғазы')
+    expect(wrapper.find('tr.relation-table__row--ancestor').exists()).toBe(false)
+    const links = wrapper.findAll('tbody tr.relation-table__row a')
+    expect(links.length).toBeGreaterThan(0)
+    for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
+    expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
+  })
+
+  it('grid numbering starts at the first line generation (the ancestor row is gone)', async () => {
+    await mountAsPhone('/relation?a=1012&b=610')
+    const nums = wrapper.findAll('tbody tr.relation-table__row').map((r) => r.find('th').text())
+    expect(nums).toEqual(['8', '9', '10', '11', '12', '13'])
+  })
+
+  it('ancestor as one side: keeps the headline (no summary), single line of chips, no pill', async () => {
+    await mountAsPhone('/relation?a=110&b=1012')
+    expect(wrapper.find('.relation__summary').exists()).toBe(false)
+    expect(headline().exists()).toBe(true)
+    expect(wrapper.find('.relation__lca-pill').exists()).toBe(false)
+    expect(wrapper.find('table').exists()).toBe(true)
+    expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
+    const links = wrapper.findAll('tbody tr.relation-table__row a')
+    expect(links.length).toBeGreaterThan(0)
+    for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
+  })
+
+  it('desktop keeps the full summary and plain cells', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    expect(wrapper.find('.relation__summary').text()).toContain('ниже него на')
+    expect(wrapper.find('tr.relation-table__row--ancestor').text()).toContain('общий предок')
+    expect(wrapper.find('.relation-table__link--chip').exists()).toBe(false)
+    expect(wrapper.find('.relation__lca-pill').exists()).toBe(false)
+    expect(headline().exists()).toBe(true)
+    expect(wrapper.find('.relation__actions').text()).toContain('Открыть в дереве')
   })
 })

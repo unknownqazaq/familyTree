@@ -8,7 +8,6 @@ import { isWife } from '../utils/lineage'
 
 export const useTreeStore = defineStore('tree', () => {
   const persons = ref([])
-  const searchResults = ref([])
   const loading = ref(false)
   const error = ref(null)
 
@@ -325,6 +324,9 @@ export const useTreeStore = defineStore('tree', () => {
     return persons.value.find((p) => p.id === personId) ?? null
   }
 
+  /** Per person: the latest loadDescendantCount call, whose answer alone is applied. */
+  const descendantSeq = new Map()
+
   /**
    * Re-read GET /persons/:id for the selected person to get descendants_count
    * (the lists the tree is built from don't carry it) and merge just that
@@ -334,38 +336,21 @@ export const useTreeStore = defineStore('tree', () => {
    */
   async function loadDescendantCount(personId) {
     const mine = epoch.value
+    const seq = (descendantSeq.get(personId) || 0) + 1
+    descendantSeq.set(personId, seq)
     let data
     try {
       ;({ data } = await api.get(`/persons/${personId}`))
     } catch {
       return
     }
-    if (stale(mine) || typeof data?.descendants_count !== 'number') return
+    if (stale(mine) || descendantSeq.get(personId) !== seq) return // reset, or a newer call for this id
+    if (typeof data?.descendants_count !== 'number') return
     const i = persons.value.findIndex((p) => p.id === personId)
     if (i < 0) return
     const next = persons.value.slice()
     next[i] = { ...next[i], descendants_count: data.descendants_count }
     persons.value = next
-  }
-
-  /** Only the latest call's response is applied (searchSeq). */
-  let searchSeq = 0
-  async function searchPersons(query) {
-    const mine = ++searchSeq
-    if (!query || query.length < 2) {
-      searchResults.value = []
-      return []
-    }
-    let results = []
-    try {
-      const { data } = await api.get(`/persons/search?q=${encodeURIComponent(query)}`)
-      results = Array.isArray(data) ? data : []
-    } catch {
-      results = []
-    }
-    if (mine !== searchSeq) return null
-    searchResults.value = results
-    return results
   }
 
   async function getChildren(personId) {
@@ -417,19 +402,17 @@ export const useTreeStore = defineStore('tree', () => {
   /**
    * Forget everything loaded so far. What a user may see depends on who is
    * signed in, so this runs on every login/logout (below): records, the
-   * hidden/error markers of cut chains, search results, the loaded and
-   * loading children sets. Loads in flight are dropped (epoch), as is a
-   * pending search (searchSeq).
+   * hidden/error markers of cut chains, the loaded and
+   * loading children sets. Loads in flight are dropped (epoch).
    */
   function reset() {
     epoch.value++
-    searchSeq++
     persons.value = []
-    searchResults.value = []
     loadedParentIds.value = new Set()
     loadingNodeIds.value = new Set()
     inflightChildren.clear()
     chainEndStatus.clear()
+    descendantSeq.clear()
     loading.value = false
     error.value = null
   }
@@ -443,7 +426,6 @@ export const useTreeStore = defineStore('tree', () => {
 
   return {
     persons,
-    searchResults,
     loading,
     error,
     loadingNodeIds,
@@ -465,7 +447,6 @@ export const useTreeStore = defineStore('tree', () => {
     loadAncestorChain,
     loadFocus,
     loadDescendantCount,
-    searchPersons,
     getChildren,
     saveChildOrder,
   }

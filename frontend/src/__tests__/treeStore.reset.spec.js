@@ -67,16 +67,13 @@ afterEach(() => {
 const calls = (url) => api.get.mock.calls.filter(([u]) => u === url).length
 
 describe('tree store reset()', () => {
-  it('clears persons, search results and the loaded/loading sets', async () => {
+  it('clears persons and the loaded/loading sets', async () => {
     await store.loadFocus(3)
-    await store.searchPersons('N1')
     expect(store.persons.length).toBeGreaterThan(0)
-    expect(store.searchResults.length).toBe(1)
     expect(store.loadedParentIds.size).toBeGreaterThan(0)
     const epoch = store.epoch
     store.reset()
     expect(store.persons).toEqual([])
-    expect(store.searchResults).toEqual([])
     expect(store.loadedParentIds.size).toBe(0)
     expect(store.loadingNodeIds.size).toBe(0)
     expect(store.epoch).toBe(epoch + 1)
@@ -132,16 +129,6 @@ describe('tree store reset()', () => {
     expect(store.loadedParentIds.size).toBe(0)
     expect(store.loadingNodeIds.size).toBe(0)
     expect(store.loading).toBe(false)
-  })
-
-  it('a search in flight during the reset is dropped', async () => {
-    const slow = deferred()
-    overrides.set('/persons/search?q=N1', () => slow.promise)
-    const s = store.searchPersons('N1')
-    store.reset()
-    slow.resolve({ data: [{ ...db.get(1) }] })
-    expect(await s).toBeNull()
-    expect(store.searchResults).toEqual([])
   })
 })
 

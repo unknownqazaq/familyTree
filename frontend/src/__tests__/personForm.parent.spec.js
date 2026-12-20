@@ -4,7 +4,7 @@ import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { messages } from '../i18n/index.js'
 import PersonForm from '../components/PersonForm.vue'
-import SearchBar from '../components/SearchBar.vue'
+import PersonPicker from '../components/search/PersonPicker.vue'
 
 const mountForm = (props) =>
   mount(PersonForm, {
@@ -84,13 +84,13 @@ describe('PersonForm alt name and «Жена — мать ветки»', () => {
     expect(w.find('.selected-parent').text()).toContain('18.Жанжігіт')
     expect(w.find('.btn-remove').exists()).toBe(false)
     // Another man as the new parent: still a wife.
-    w.findComponent(SearchBar).vm.$emit('select', { id: 97, name: 'Басқа', kind: 'person' })
+    w.findComponent(PersonPicker).vm.$emit('select', { id: 97, name: 'Басқа', kind: 'person' })
     await w.vm.$nextTick()
     expect(wifeBox(w).element.checked).toBe(true)
     await w.find('form').trigger('submit')
     expect(submitted(w)).toMatchObject({ parent_id: 97, kind: 'wife', alt_name: 'Жүзке' })
     // A wife as the new parent: the box is disabled and unticked.
-    w.findComponent(SearchBar).vm.$emit('select', { id: 104, name: 'Жүзбике', kind: 'wife' })
+    w.findComponent(PersonPicker).vm.$emit('select', { id: 104, name: 'Жүзбике', kind: 'wife' })
     await w.vm.$nextTick()
     expect(wifeBox(w).attributes('disabled')).toBeDefined()
     expect(wifeBox(w).element.checked).toBe(false)

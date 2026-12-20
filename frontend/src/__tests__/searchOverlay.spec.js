@@ -225,6 +225,40 @@ describe('SearchOverlay window', () => {
     expect(router.currentRoute.value.fullPath).toBe('/tree/1365')
   })
 
+  it('results of the previous text are dimmed and not clickable until the new answer arrives', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('.results').classes()).not.toContain('is-stale')
+    // new text, debounce not fired yet: the old list is still on screen
+    await input.setValue('Құсайы')
+    expect(wrapper.find('.results').classes()).toContain('is-stale')
+    expect(wrapper.find('.results').attributes('aria-busy')).toBe('true')
+    expect(input.attributes('aria-activedescendant')).toBeUndefined()
+    await wrapper.findAll('[role="option"]')[0].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(ui.searchOpen).toBe(true)
+  })
+
+  it('combobox attributes: aria-controls only while the list exists, on both text inputs', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    const father = wrapper.find('input.father-input')
+    for (const el of [input, father]) {
+      expect(el.attributes('aria-controls')).toBeUndefined()
+    }
+    expect(father.attributes('role')).toBe('combobox')
+    expect(father.attributes('aria-autocomplete')).toBe('list')
+    expect(father.attributes('aria-expanded')).toBe('false')
+    await type(input, 'Құсайын')
+    for (const el of [input, father]) {
+      expect(el.attributes('aria-controls')).toBe('search-results')
+      expect(el.attributes('aria-expanded')).toBe('true')
+    }
+    expect(wrapper.find('#search-results').exists()).toBe(true)
+  })
+
   it('says nobody was found', async () => {
     searchAnswer = () => []
     const input = await open()

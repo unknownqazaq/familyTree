@@ -5,7 +5,7 @@
     <section class="card relation__picker">
       <div v-for="key in ['a', 'b']" :key="key" class="relation__field" :class="`relation__field--${key}`">
         <span class="relation__label" aria-hidden="true">{{ t(key === 'a' ? 'relation.first' : 'relation.second') }}</span>
-        <SearchBar
+        <PersonPicker
           v-model="slots[key].text"
           :label="t(key === 'a' ? 'relation.first' : 'relation.second')"
           :placeholder="t('search.overlayPlaceholder')"
@@ -50,10 +50,26 @@
         <p v-if="relation.kind === 'same'" class="relation__message">{{ sameMessage }}</p>
         <p v-else-if="relation.kind === 'none'" class="relation__message">{{ t('relation.none') }}</p>
         <template v-else>
-          <h2 class="relation__headline">{{ headline }}</h2>
+          <h2 v-if="!(isPhone && summary)" class="relation__headline">{{ headline }}</h2>
           <p v-for="note in spouseNotes" :key="note" class="relation__spouses">{{ note }}</p>
           <p v-if="viaMother" class="relation__via-mother">{{ viaMother }}</p>
-          <p v-if="summary" class="relation__summary">{{ summary }}</p>
+          <p v-if="isPhone && shortSummary" class="relation__summary">
+            <i18n-t keypath="relation.summaryShort" scope="global" tag="span">
+              <template #lca><strong>{{ relation.lca.name }}</strong></template>
+              <template #gen>{{ shortSummary.gen }}</template>
+              <template #downA>{{ shortSummary.downA }}</template>
+              <template #downB>{{ shortSummary.downB }}</template>
+            </i18n-t>
+          </p>
+          <p v-else-if="summary" class="relation__summary">{{ summary }}</p>
+          <router-link
+            v-if="isPhone && relation.kind === 'common'"
+            :to="'/person/' + relation.lca.id"
+            class="relation__lca-pill"
+            :title="relation.lca.name"
+          >
+            {{ relation.lca.name }}
+          </router-link>
           <div class="relation__table-wrap">
             <RelationTable
               :relation="relation"
@@ -62,14 +78,15 @@
               :show-gen="showGen"
               :a-id="tableIds.a"
               :b-id="tableIds.b"
+              :compact="isPhone"
             />
           </div>
         </template>
 
         <div class="relation__actions">
           <button type="button" class="btn btn-primary relation__share" @click="onShare">{{ t('relation.share') }}</button>
-          <router-link :to="`/tree/${computedIds.a}`" class="btn btn-ghost">{{ t('relation.openTree') }}</router-link>
-          <button type="button" class="btn btn-ghost relation__reset" @click="reset">{{ t('relation.reset') }}</button>
+          <router-link :to="`/tree/${computedIds.a}`" class="btn btn-ghost">{{ isPhone ? t('profile.openInTreeShort') : t('relation.openTree') }}</router-link>
+          <button v-if="!isPhone" type="button" class="btn btn-ghost relation__reset" @click="reset">{{ t('relation.reset') }}</button>
         </div>
       </template>
     </section>
@@ -97,7 +114,7 @@ import { buildLineage, displayName, isWife } from '../utils/lineage'
 import { computeRelation } from '../utils/relation'
 import { parseId } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
-import SearchBar from '../components/SearchBar.vue'
+import PersonPicker from '../components/search/PersonPicker.vue'
 import RelationTable from '../components/relation/RelationTable.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
@@ -340,6 +357,17 @@ const summary = computed(() => {
   return t('relation.summary', { ...params, gen: t('relation.summaryGen', { n: r.lcaGen }) })
 })
 
+/** Phone summary parts (board RelationPhone: «…, 8 колено. Ниже на 5 и 6 колен.»); null when not shown. */
+const shortSummary = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'common' || !showGen.value) return null
+  return {
+    gen: t('relation.summaryGen', { n: r.lcaGen }),
+    downA: String(r.downA),
+    downB: t('plural.generations', r.downB),
+  }
+})
+
 // ─── Share ───────────────────────────────────────────────────────────────────
 const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
 const isPhone = ref(Boolean(phoneQuery?.matches))
@@ -497,6 +525,23 @@ onBeforeUnmount(() => {
   line-height: 1.6;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+.relation__lca-pill {
+  /* an <a> is inline: make it a block so the ellipsis works wherever it sits */
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
+  align-self: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 8px 18px;
+  border: 2px solid var(--accent);
+  border-radius: 18px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
 }
 .relation__message {
   font-size: 17px;

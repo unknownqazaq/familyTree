@@ -325,12 +325,14 @@ export function chooseCollapseDepth(columns, pathLength, viewportWidth, minScale
 
 /**
  * Scene-space box around the path, the selected node, its siblings (its whole
- * column group, mother labels included) and its children.
+ * column group, mother labels included; for a root, the other roots) and its
+ * children.
  */
 export function focusBox(layout, selectedId) {
   if (selectedId == null) return layout.bounds
   const selected = layout.nodes.find((n) => n.id === selectedId)
-  const siblingOf = (n) => selected?.parentId != null && n.parentId === selected.parentId
+  // A selected root's siblings are the other visible roots (parentId null).
+  const siblingOf = (n) => !!selected && n.parentId === selected.parentId
   const focus = layout.nodes.filter(
     (n) =>
       n.kind === 'path' || n.kind === 'selected' || n.kind === 'collapsed' || n.parentId === selectedId || siblingOf(n),
