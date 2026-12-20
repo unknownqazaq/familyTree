@@ -2,17 +2,27 @@ import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
 import {
   addRow,
+  affectedParents,
   buildDraft,
+  canStep,
   deleteBlock,
+  deleteRow,
+  dropOutsider,
   duplicates,
   isDirty,
+  kidsToMove,
+  mayDelete,
   moveKids,
   moveRow,
   mustBePrivate,
+  nameOf,
+  orderState,
   rebase,
+  refKey,
   restoreRow,
   rowState,
   setParent,
+  setPrivate,
   summary,
   toChanges,
   validate,
@@ -108,6 +118,15 @@ const named = (draft, name, where = { parentKey: 'p1' }) => {
 const lines = (list) => list.map((l) => [l.action, l.key])
 
 describe('buildDraft', () => {
+  it('the rows stand as in the tree: the server sorts by bytes, with Қ after Т', () => {
+    const draft = buildDraft(family({
+      wives: [],
+      children: [person(10, 'Рахым', { sort_order: 1 }), person(11, 'Жанболат'), person(12, 'Марат'), person(13, 'Қасым'), person(14, 'Әлихан')],
+    }))
+    expect(draft.rows.map((r) => r.name)).toEqual(['Рахым', 'Әлихан', 'Жанболат', 'Қасым', 'Марат'])
+    expect(toChanges(draft)).toEqual([])
+  })
+
   it('turns the family into rows, wives first', () => {
     const d = buildDraft(family())
     expect(d.head).toMatchObject({ key: 'p1', id: 1, name: 'Сақаба' })
@@ -567,10 +586,10 @@ describe('duplicates', () => {
     const key = named(d, ' рахым ', { parentKey: 'p2' })
     const second = named(d, 'ӘЛИ')
     expect([...duplicates(d)]).toEqual([
-      ['p12', { key, n: 3 }],
       ['p15', { key: second, n: 3 }],
-      [key, { key: 'p12', n: 1 }],
-      [second, { key: 'p15', n: 2 }],
+      ['p12', { key, n: 3 }],
+      [key, { key: 'p12', n: 2 }],
+      [second, { key: 'p15', n: 1 }],
     ])
   })
 
@@ -734,8 +753,8 @@ describe('summary', () => {
     expect(review).toEqual([
       {
         key: 'p11', action: 'change', name: 'Берік', notes: ['children_stay'],
-        was: { name: 'Берік', gender: 'm', kind: 'person', parentName: 'Айша', childrenCount: 2 },
-        now: { name: 'Берікбол', gender: 'm', kind: 'person', parentName: 'Айша', childrenCount: 2 },
+        was: { name: 'Берік', gender: 'm', kind: 'person', parentName: 'Айша', parentKind: 'wife', childrenCount: 2 },
+        now: { name: 'Берікбол', gender: 'm', kind: 'person', parentName: 'Айша', parentKind: 'wife', childrenCount: 2 },
       },
       expect.objectContaining({ key: 'p12', action: 'move', was: expect.objectContaining({ parentName: 'Бану' }), now: expect.objectContaining({ parentName: 'Айша' }) }),
       expect.objectContaining({ key: 'p13', action: 'move', now: expect.objectContaining({ parentName: 'Құмар' }) }),
@@ -743,7 +762,7 @@ describe('summary', () => {
     expect(direct).toEqual([
       {
         key, action: 'add', name: 'абай', was: null, notes: ['duplicate', 'private'],
-        now: { name: 'абай', gender: 'm', kind: 'person', parentName: 'Сақаба', childrenCount: 0 },
+        now: { name: 'абай', gender: 'm', kind: 'person', parentName: 'Сақаба', parentKind: 'person', childrenCount: 0 },
       },
     ])
   })
@@ -773,7 +792,7 @@ describe('summary', () => {
     const d = buildDraft(f)
     moveRow(d, 'p14', -1)
     expect(lines(summary(d, {}).direct)).toEqual([['order', 'p1']])
-    moveRow(d, 'p16', -1)
+    moveRow(d, 'p16', 1)
     row(d, 'p10').deleted = true
     expect(lines(summary(d, {}).review)).toEqual([['delete', 'p10'], ['order', 'p2']])
   })
@@ -1253,7 +1272,7 @@ describe('rebase', () => {
     const other = family()
     other.children = [person(17, 'Ояз', { parent_id: 2 }), ...other.children]
     expect(rebase(d, other).conflicts.size).toBe(0)
-    other.children = [other.children[2], other.children[1], other.children[0], ...other.children.slice(3)]
+    other.children.forEach((c) => { c.sort_order = { 11: 1, 10: 2, 17: 3 }[c.id] ?? null })
     moveRow(d, 'p11', 1)
     named(d, 'Жаңа', { parentKey: 'p2' })
     moveRow(d, 'n1', -1)
@@ -1269,5 +1288,133 @@ describe('rebase', () => {
     const r = rebase(d, f)
     expect(toChanges(r.draft)).toEqual([])
     expect([...r.conflicts]).toEqual(['p11'])
+  })
+})
+
+describe('helpers of the panel', () => {
+  it('setPrivate: the children of a new wife follow her, and the rules win', () => {
+    const d = buildDraft(family())
+    const w = named(d, 'Кербез', { kind: 'wife', parentKey: 'p1' })
+    const c = named(d, 'Ержан', { parentKey: w })
+    expect(setPrivate(d, w, true)).toBe(true)
+    expect([row(d, w).isPrivate, row(d, c).isPrivate]).toEqual([true, true])
+    expect(setPrivate(d, c, false)).toBe(false)
+    expect(setPrivate(d, w, false)).toBe(true)
+    expect(row(d, c).isPrivate).toBe(false)
+    expect(setPrivate(d, 'p10', true)).toBe(false)
+  })
+
+  it('deleteRow: marks, refuses while somebody is below, drops empty rows', () => {
+    const d = buildDraft(family())
+    expect(deleteRow(d, 'p10')).toBe(true)
+    expect(rowState(d, row(d, 'p10'))).toBe('deleted')
+    expect(deleteRow(d, 'p11')).toBe(false)
+    expect(deleteRow(d, 'p3')).toBe(false)
+    const empty = addRow(d, { parentKey: 'p3' })
+    setParent(d, 'p12', 'p1')
+    expect(deleteRow(d, 'p3')).toBe(true)
+    expect(row(d, empty)).toBeUndefined()
+    const typed = named(d, 'Ержан')
+    deleteRow(d, typed)
+    expect(row(d, typed).deleted).toBe(true)
+    const blank = addRow(d, { parentKey: 'p1' })
+    deleteRow(d, blank)
+    expect(row(d, blank)).toBeUndefined()
+  })
+
+  it('deleteRow keeps an unnamed new wife as long as a row is shown under her', () => {
+    const d = buildDraft(family())
+    const w = addRow(d, { kind: 'wife', parentKey: 'p1' })
+    const c = named(d, 'Ержан', { parentKey: w })
+    expect(deleteRow(d, w)).toBe(false)
+    setParent(d, c, { id: 70, name: 'Құмар' })
+    expect(deleteRow(d, w)).toBe(true)
+    expect(row(d, w).deleted).toBe(true)
+    // After a rebase she is not there, the child still is.
+    const { draft } = rebase(d, family({ version: 'v2' }))
+    expect(row(draft, c)).toMatchObject({ parentKey: 'p1', movedTo: { id: 70 } })
+  })
+
+  it('canStep tells where moveRow goes', () => {
+    const d = buildDraft(family())
+    expect(['p10', 'p11'].map((k) => [canStep(d, k, -1), canStep(d, k, 1)])).toEqual([[false, true], [true, false]])
+    d.rows.find((r) => r.key === 'p11').deleted = true
+    expect(canStep(d, 'p10', 1)).toBe(false)
+    expect(canStep(d, 'p99', 1)).toBe(false)
+  })
+
+  it('kidsToMove: the rows there and the loaded who are not decided yet', () => {
+    const d = buildDraft(family())
+    const loaded = [person(20, 'Немере', { parent_id: 14 }), person(21, 'Шөбере', { parent_id: 14 })]
+    setParent(d, 'p13', 'p14')
+    const c = named(d, 'Ержан')
+    setParent(d, c, 'p14')
+    const ids = () => kidsToMove(d, 'p14', loaded).map((k) => k.key ?? k.id)
+    expect(ids()).toEqual(['p13', c, 20, 21])
+    moveKids(d, 'p14', [loaded[0]], 'p1')
+    expect(ids()).toEqual(['p13', c, 21])
+    expect(moveKids(d, 'p14', kidsToMove(d, 'p14', loaded), 'p1')).toBe(true)
+    expect(ids()).toEqual([])
+    expect(deleteBlock(d, 'p14', () => loaded)).toBe(0)
+  })
+
+  it('moveKids leaves everybody when one of the people may only be read', () => {
+    const d = buildDraft(family())
+    expect(moveKids(d, 'p14', [person(20, 'Немере', { parent_id: 14, locked: true })], 'p1')).toBe(false)
+    expect(d.outside.size).toBe(0)
+  })
+
+  it('mayDelete: an editor cannot delete what only the author and they see', () => {
+    const rowWith = (extra) => buildDraft(withChild(14, extra)).rows.find((r) => r.key === 'p14')
+    expect(mayDelete(rowWith({}))).toBe(true)
+    expect(mayDelete(rowWith({ ...hidden, owner: false }))).toBe(false)
+    expect(mayDelete(rowWith({ ...hidden, owner: false }), { staff: true })).toBe(true)
+    expect(mayDelete(rowWith({ ...hidden, owner: false, was_public: true }))).toBe(true)
+    expect(mayDelete(rowWith(pending))).toBe(true)
+    expect(mayDelete(rowWith({ locked: true }))).toBe(false)
+  })
+
+  it('orderState: by the alphabet, put in order by hand, ordered already', () => {
+    const d = buildDraft(family())
+    expect(orderState(d, 'p2')).toBe('alphabet')
+    named(d, 'Ержан', { parentKey: 'p2' })
+    expect(orderState(d, 'p2')).toBe('alphabet')
+    moveRow(d, 'p10', 1)
+    expect(orderState(d, 'p2')).toBe('moved')
+    const f = withChild(10, { sort_order: 1 })
+    expect(orderState(buildDraft(f), 'p2')).toBe('set')
+    expect(orderState(buildDraft(f), 'p1')).toBe('alphabet')
+  })
+
+  it('nameOf finds rows, the head and people outside; refKey reads the ref of an error', () => {
+    const d = buildDraft(family())
+    moveKids(d, 'p14', [person(20, 'Немере', { parent_id: 14 })], 'p1')
+    row(d, 'p10').name = 'Абайхан'
+    expect(['p1', 'p10', 'p20', 'p99'].map((k) => nameOf(d, k))).toEqual(['Сақаба', 'Абай', 'Немере', ''])
+    expect(nameOf(d, named(d, ' Ержан '))).toBe('Ержан')
+    expect([{ id: 3 }, { key: 'n1' }, {}, null].map(refKey)).toEqual(['p3', 'n1', null, null])
+    expect(dropOutsider(d, 'p20')).toBe(true)
+    expect(dropOutsider(d, 'p10')).toBe(false)
+    expect(deleteBlock(d, 'p14')).toBe(0)
+    expect(d.outside.size).toBe(0)
+  })
+
+  it('affectedParents: the former and the new ones, with the ids of new people', () => {
+    const d = buildDraft(family())
+    setParent(d, 'p10', { id: 70, name: 'Құмар' })
+    row(d, 'p12').name = 'Рахымжан'
+    const w = named(d, 'Кербез', { kind: 'wife', parentKey: 'p1' })
+    named(d, 'Ержан', { parentKey: w })
+    expect(affectedParents(d, { created: { [w]: 200, n2: 201 } }).sort((a, b) => a - b)).toEqual([1, 2, 3, 70, 200])
+    const o = buildDraft(family())
+    moveRow(o, 'p13', 1)
+    expect(affectedParents(o)).toEqual([1])
+  })
+
+  it('a line says whether the parent is the mother', () => {
+    const d = buildDraft(family())
+    setParent(d, 'p10', 'p1')
+    const [line] = summary(d).review
+    expect([line.was.parentKind, line.now.parentKind]).toEqual(['wife', 'person'])
   })
 })

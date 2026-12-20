@@ -3,6 +3,7 @@
  * not-found, delete. Layout and canvas internals are covered elsewhere.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '../api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -13,6 +14,8 @@ import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import TreePage from '../views/TreePage.vue'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
+import FamilyPanel from '../components/family/FamilyPanel.vue'
+import { routes } from '../router'
 import { LAYOUT } from '../utils/treeLayout.js'
 import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
 import * as wives from './fixtures/wivesTree.js'
@@ -44,6 +47,8 @@ async function mountAt(path) {
     routes: [
       { path: '/tree', name: 'tree', component: Blank },
       { path: '/tree/:id', name: 'tree-person', component: Blank },
+      { path: '/tree/:id/family', name: 'tree-family', component: Blank },
+      { path: '/login', name: 'login', component: Blank },
       { path: '/person/new', name: 'new-person', component: Blank },
       { path: '/person/:id', name: 'person-profile', component: Blank },
       { path: '/person/:id/edit', name: 'edit-person', component: Blank },
@@ -899,5 +904,161 @@ describe('TreePage — several open branches', () => {
       expect(shown('collapsed')).toBe(false)
       expect([shown(30), shown(100)]).toEqual([true, true])
     })
+  })
+})
+
+describe('TreePage with the family panel', () => {
+  const head = { id: 6, name: 'Сақаба', parent_id: 4, kind: 'person', gender: 'm', access: 'public', status: 'published', children_count: 1 }
+  const panel = () => wrapper.findComponent(FamilyPanel)
+  const path = () => router.currentRoute.value.fullPath
+  const go = async (to) => {
+    await router.push(to)
+    await flushPromises()
+  }
+  const type = async () => {
+    await wrapper.find('.row__name input').setValue('Басқа')
+  }
+  const question = () => wrapper.find('.confirm-panel')
+
+  beforeEach(() => {
+    useAuthStore().token = 'x'
+    useAuthStore().user = { id: 5, role: 'user' }
+    vi.spyOn(api, 'get').mockImplementation(async () => ({
+      data: {
+        head, wives: [], children: [{ ...head, id: 100, name: 'Абай', parent_id: 6, children_count: 0 }], generation: 4, path: [],
+        only_private: false, can_edit_head: false, request: null, changes: [], version: 'v1',
+      },
+      headers: {},
+    }))
+    treeStore.refreshChildren = vi.fn(async () => {})
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('both routes are one page component, the panel needs an account', () => {
+    const [person, family] = ['tree-person', 'tree-family'].map((name) => routes.find((r) => r.name === name))
+    expect(family.component).toBe(person.component)
+    expect(family.path).toBe('/tree/:id/family')
+    expect(family.meta).toEqual({ fullscreen: true, requiresAuth: true })
+  })
+
+  it('/tree/6/family opens the panel over the selected person', async () => {
+    await mountAt('/tree/6/family')
+    await resolveFocus(6)
+    expect(panel().props('personId')).toBe(6)
+    expect(canvasSelectedId()).toBe(6)
+    expect(cardName().text()).toBe('Сақаба')
+  })
+
+  it('opening and closing it neither reloads the tree nor moves it', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    const canvas = wrapper.findComponent(TreeCanvas).element
+    await go('/tree/6/family')
+    expect(panel().exists()).toBe(true)
+    panel().vm.$emit('close')
+    await flushPromises()
+    await vi.waitFor(() => expect(path()).toBe('/tree/6'))
+    expect(panel().exists()).toBe(false)
+    expect(wrapper.findComponent(TreeCanvas).element).toBe(canvas)
+    expect(treeStore.loadFocus).toHaveBeenCalledTimes(1)
+    expect(treeStore.fetchRoots).toHaveBeenCalledTimes(1)
+  })
+
+  it('«Закрыть» goes back where it was opened, on a direct entry to the person', async () => {
+    await mountAt('/tree/4')
+    const back = vi.spyOn(router, 'back')
+    await go('/tree/6/family')
+    panel().vm.$emit('close')
+    await vi.waitFor(() => expect(path()).toBe('/tree/4'))
+    expect(back).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
+    await mountAt('/tree/6/family')
+    panel().vm.$emit('close')
+    await vi.waitFor(() => expect(path()).toBe('/tree/6'))
+  })
+
+  it('after a save: only the changed families are read again, and it is said what happened', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    await go('/tree/6/family')
+    panel().vm.$emit('saved', { requestId: 7, parentIds: [6, 4] })
+    await vi.waitFor(() => expect(path()).toBe('/tree/6'))
+    await flushPromises()
+    expect(treeStore.refreshChildren.mock.calls).toEqual([[[6, 4]]])
+    expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.sent)
+    expect(treeStore.loadFocus).toHaveBeenCalledTimes(1)
+
+    await go('/tree/6/family')
+    panel().vm.$emit('saved', { requestId: null, parentIds: [6] })
+    await flushPromises()
+    expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.saved)
+  })
+
+  it('the refresh leaves the person where they are on the screen; the card shows the new name', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    wrapper.find('.tree-canvas').element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 800 })
+    wrapper.findComponent(TreeCanvas).vm.fit()
+    await go('/tree/6/family')
+    const spot = () => {
+      const style = wrapper.find('.tree-canvas__scene').attributes('style').match(/transform: ([^;]+)/)[1]
+      const [x, y, scale] = style.match(/-?[\d.]+/g).map(Number)
+      const n = wrapper.findComponent(TreeCanvas).props('layout').nodes.find((c) => c.id === 6)
+      return [n.x * scale + x, n.y * scale + y, scale].map((v) => Math.round(v * 1000) / 1000)
+    }
+    const before = spot()
+    treeStore.refreshChildren = vi.fn(async () => {
+      treeStore.persons = treeStore.persons.map((p) => (p.id === 6 ? { ...p, name: 'Сақаба би' } : p))
+        .concat([900, 901, 902].map((id) => ({ id, name: 'Жаңа бала', parent_id: 6, kind: 'person', gender: 'm' })))
+    })
+    panel().vm.$emit('saved', { requestId: null, parentIds: [6] })
+    await vi.waitFor(() => expect(cardName().text()).toBe('Сақаба би'))
+    expect(wrapper.find('[data-node-id="900"]').exists()).toBe(true)
+    expect(spot()).toEqual(before)
+  })
+
+  it('the refresh failed: «Retry» reads the same families again', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    await go('/tree/6/family')
+    treeStore.refreshChildren = vi.fn().mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue()
+    panel().vm.$emit('saved', { requestId: 7, parentIds: [6] })
+    await vi.waitFor(() => expect(wrapper.text()).toContain(messages.en.tree.childrenLoadFailed))
+    await wrapper.findAll('button').find((b) => b.text() === messages.en.tree.retry).trigger('click')
+    await flushPromises()
+    expect(treeStore.refreshChildren.mock.calls).toEqual([[[6]], [[6]]])
+  })
+
+  it('leaving with edits asks, «Cancel» stays, the second time it goes', async () => {
+    await mountAt('/tree/6')
+    await go('/tree/6/family')
+    await type()
+    router.push('/person/100')
+    await flushPromises()
+    await vi.waitFor(() => expect(question().exists()).toBe(true))
+    await question().findAll('button').find((b) => b.text() === messages.en.common.cancel).trigger('click')
+    await flushPromises()
+    expect(path()).toBe('/tree/6/family')
+    router.push('/tree/100/family')
+    await vi.waitFor(() => expect(question().exists()).toBe(true))
+    await question().findAll('button').find((b) => b.text() === messages.en.family.close).trigger('click')
+    await vi.waitFor(() => expect(path()).toBe('/tree/100/family'))
+    expect(panel().props('personId')).toBe(100)
+  })
+
+  it('without edits it goes at once', async () => {
+    await mountAt('/tree/6/family')
+    await go('/person/100')
+    expect(path()).toBe('/person/100')
+  })
+
+  it('a session that ended does not throw the edits away', async () => {
+    await mountAt('/tree/6/family')
+    await type()
+    useAuthStore().logout()
+    await go('/login')
+    expect(path()).toBe('/tree/6/family')
+    expect(wrapper.find('.row__name input').element.value).toBe('Басқа')
   })
 })

@@ -62,6 +62,15 @@
       <p v-if="toast" class="tree-page__toast">{{ toast }}</p>
     </div>
 
+    <FamilyPanel
+      v-if="familyId != null"
+      :key="`${familyId}-${route.query.from ?? ''}`"
+      ref="familyPanel"
+      :person-id="familyId"
+      @close="closeFamily()"
+      @saved="onFamilySaved"
+    />
+
     <ConfirmDialog
       :open="confirmOpen"
       :title="t('tree.deleteConfirmTitle')"
@@ -81,6 +90,7 @@
 /**
  * Full-screen tree: the route id is the selected person, `openIds` the open
  * branches; the visible tree is a pure function of both (utils/treeAccordion.js).
+ * On /tree/:id/family the family panel is open over it.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NavigationFailureType, isNavigationFailure, useRoute, useRouter } from 'vue-router'
@@ -100,6 +110,7 @@ import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import SelectedCard from '../components/tree/SelectedCard.vue'
 import TreeFab from '../components/tree/TreeFab.vue'
 import TreeLegend from '../components/tree/TreeLegend.vue'
+import FamilyPanel from '../components/family/FamilyPanel.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
@@ -109,7 +120,7 @@ const NARROW_VIEWPORT = 600
 const TOAST_MS = 2000
 /** Two sentences to read. */
 const LONG_TOAST_MS = 7000
-const TREE_ROUTES = new Set(['tree', 'tree-person'])
+const TREE_ROUTES = new Set(['tree', 'tree-person', 'tree-family'])
 
 const treeStore = useTreeStore()
 const authStore = useAuthStore()
@@ -260,8 +271,12 @@ async function retry() {
     if (stopped()) return
     lostBranches = failed
   }
+  if (staleParents.length) {
+    await refreshFamilies(staleParents)
+    if (stopped()) return
+  }
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
-  if (lostBranches.length && !stopped()) childrenFailed.value = true
+  if ((lostBranches.length || staleParents.length) && !stopped()) childrenFailed.value = true
 }
 
 /**
@@ -282,6 +297,7 @@ async function reloadAfterReset() {
   showAllAncestors.value = false
   openIds.value = new Set()
   lostBranches = []
+  staleParents = []
   if (!(await loadRoots()) || mine !== resetSeq) return
   ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
@@ -544,6 +560,66 @@ async function onShare() {
   else if (result === 'failed') showToast(t('tree.shareFailed'))
 }
 
+// ─── Family panel ────────────────────────────────────────────────────────────
+const familyPanel = ref(null)
+const familyId = computed(() => (route.name === 'tree-family' ? parseId(route.params.id) : null))
+/** The page the panel was opened from, where the history does not say it. */
+let openedFrom = null
+/** Pages that closing the panel does not lead back to. */
+const NOT_BACK = new Set(['tree-family', 'login', 'register'])
+
+/** Back to where the panel was opened; `toTree`: only if that is the tree. */
+function closeFamily(toTree = false) {
+  const back = router.options.history.state?.back ?? openedFrom
+  const name = back == null ? null : router.resolve(back).name
+  if (name != null && !NOT_BACK.has(name) && (!toTree || TREE_ROUTES.has(name))) router.back()
+  else router.replace({ name: 'tree-person', params: { id: route.params.id } })
+}
+
+/** Their children could not be read after a save: the next «Retry» asks again. */
+let staleParents = []
+
+async function refreshFamilies(parentIds) {
+  const mine = resetSeq
+  canvasRef.value?.hold(focusId.value)
+  staleParents = []
+  try {
+    await treeStore.refreshChildren(parentIds)
+  } catch {
+    if (!alive || mine !== resetSeq) return
+    staleParents = parentIds
+    childrenFailed.value = true
+  }
+}
+
+async function onFamilySaved({ requestId, parentIds, waits = true }) {
+  closeFamily(true)
+  showToast(t(requestId != null && waits ? 'family.sent' : 'family.saved'), LONG_TOAST_MS)
+  await refreshFamilies(parentIds)
+  const shown = person.value
+  if (!alive || !shown) return
+  const now = personById.value.get(shown.id)
+  if (now) {
+    person.value = now
+    treeStore.loadDescendantCount(now.id)
+    return
+  }
+  person.value = null
+  if (parseId(route.params.id) === shown.id) router.replace(afterDeleteRoute(shown))
+}
+
+/** Any way out of the panel, the browser's «Back» too, asks about unsent edits. */
+const stopBeforeEach = router.beforeEach((to, from) => {
+  const panel = familyPanel.value
+  if (!panel || (to.name === 'tree-family' && to.params.id === from.params.id)) return true
+  // The session has ended under the author's hands: the panel says so and keeps the edits.
+  if (to.name === 'login' && !authStore.isAuthenticated) return !panel.hasEdits()
+  return panel.confirmLeave()
+})
+const stopFamilyOrigin = router.afterEach((to, from, failure) => {
+  if (!failure && to.name === 'tree-family' && from.name !== 'tree-family') openedFrom = from.name ? from.fullPath : null
+})
+
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
 // Ignore param changes while this page is leaving (e.g. to /person/:id).
 watch(
@@ -583,6 +659,8 @@ onBeforeUnmount(() => {
   alive = false
   focusSeq++
   stopAfterEach()
+  stopBeforeEach()
+  stopFamilyOrigin()
   phoneQuery?.removeEventListener?.('change', onPhoneQueryChange)
   window.removeEventListener('resize', onResize)
   cancelAnimationFrame(resizeFrame)

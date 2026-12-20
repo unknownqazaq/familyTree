@@ -247,3 +247,86 @@ describe('saveChildOrder', () => {
     expect(store.persons).toEqual([])
   })
 })
+
+describe('refreshChildren', () => {
+  const kid = (id, parent_id, extra = {}) => ({ id, parent_id, name: `p${id}`, kind: 'person', has_children: false, ...extra })
+  /** Answers by parent; an Error rejects. */
+  const answer = (lists) =>
+    api.get.mockImplementation((url) => {
+      const list = lists[Number(url.split('/')[2])] ?? []
+      return list instanceof Error ? Promise.reject(list) : Promise.resolve({ data: list })
+    })
+  const ids = () => store.persons.map((p) => p.id).sort((a, b) => a - b)
+  const get = (id) => store.persons.find((p) => p.id === id)
+
+  beforeEach(() => {
+    store.persons = [
+      kid(1, null, { has_children: true, children_count: 3 }),
+      kid(2, 1, { has_children: true, descendants: 9 }),
+      kid(3, 1, { has_children: true }),
+      kid(4, 1),
+      kid(20, 2), // an opened branch
+      kid(30, 3, { has_children: true }),
+      kid(31, 30),
+    ]
+    store.loadedParentIds = new Set([1, 2, 3, 30])
+  })
+
+  it('the deleted leaves, the renamed is updated, the new is added, opened branches stay', async () => {
+    answer({ 1: [kid(2, 1, { name: 'New name', has_children: true }), kid(3, 1, { has_children: true }), kid(5, 1)] })
+    await store.refreshChildren([1])
+    expect(api.get.mock.calls).toEqual([['/persons/1/children']])
+    expect(ids()).toEqual([1, 2, 3, 5, 20, 30, 31])
+    expect(get(2)).toMatchObject({ name: 'New name', descendants: 9 })
+    expect([...store.loadedParentIds].sort()).toEqual([1, 2, 3, 30])
+  })
+
+  it('whoever moves between two parents keeps the branch; the one left alone has no children', async () => {
+    answer({ 3: [], 4: [kid(30, 4, { has_children: true })] })
+    await store.refreshChildren([3, 4, 3])
+    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(get(30).parent_id).toBe(4)
+    expect(get(31).parent_id).toBe(30)
+    expect([get(3).has_children, get(4).has_children]).toEqual([false, true])
+    expect([...store.loadedParentIds].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 30])
+  })
+
+  it('moved to a parent who is not in the store: leaves with everyone below', async () => {
+    answer({ 3: [], 777: [kid(30, 777, { has_children: true })] })
+    await store.refreshChildren([777, 3])
+    expect(ids()).toEqual([1, 2, 3, 4, 20])
+    expect(store.loadedParentIds.has(30)).toBe(false)
+  })
+
+  it('a new wife comes with her children, whatever the order of the parents', async () => {
+    const wife = kid(6, 1, { kind: 'wife', has_children: true })
+    answer({ 6: [kid(4, 6)], 1: [kid(2, 1, { has_children: true }), kid(3, 1, { has_children: true }), wife] })
+    await store.refreshChildren([6, 1])
+    expect(get(4).parent_id).toBe(6)
+    expect(store.loadedParentIds.has(6)).toBe(true)
+  })
+
+  it('a wife nobody asked about: her sons are loaded, they stand in his column', async () => {
+    const wife = kid(6, 4, { kind: 'wife', has_children: true })
+    answer({ 4: [wife], 6: [kid(7, 6)] })
+    await store.refreshChildren([4])
+    expect(get(7).parent_id).toBe(6)
+  })
+
+  it('an answer after a reset is dropped', async () => {
+    let release
+    api.get.mockImplementation(() => new Promise((r) => (release = r)))
+    const refreshing = store.refreshChildren([1])
+    store.reset()
+    release({ data: [kid(5, 1)] })
+    await refreshing
+    expect(store.persons).toEqual([])
+  })
+
+  it('a failed request rejects, what was there stays and will be asked for again', async () => {
+    answer({ 1: new Error('Network Error'), 3: [] })
+    await expect(store.refreshChildren([1, 3])).rejects.toThrow('Network Error')
+    expect(ids()).toEqual([1, 2, 3, 4, 20])
+    expect([...store.loadedParentIds].sort()).toEqual([2, 3])
+  })
+})
