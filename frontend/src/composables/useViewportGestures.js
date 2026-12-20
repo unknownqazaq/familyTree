@@ -98,6 +98,16 @@ export function useViewportGestures({ viewportRef, isInteractionEnabled }) {
     pinchAnchorY: 0,
   })
 
+  /** Move the scene by (dx, dy) screen px; a drag in progress goes on from there. */
+  function shiftPan(dx, dy) {
+    panX.value += dx
+    panY.value += dy
+    for (const state of [viewportDragState, touchGestureState]) {
+      state.startPanX += dx
+      state.startPanY += dy
+    }
+  }
+
   // D4 — unified gesture-complete marker
   function markGestureComplete(delayMs) {
     suppressNodeClickUntil.value = Date.now() + delayMs
@@ -302,6 +312,7 @@ export function useViewportGestures({ viewportRef, isInteractionEnabled }) {
     handleViewportWheel,
     // programmatic zoom
     applyZoomAtPoint,
+    shiftPan,
     // cleanup
     stopViewportDrag,
     stopTouchGesture,

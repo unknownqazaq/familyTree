@@ -615,3 +615,150 @@ describe('TreePage — selected card', () => {
     expect(share).toHaveBeenCalledWith(expect.stringContaining('/tree/6'))
   })
 })
+
+describe('TreePage — several open branches', () => {
+  // Арғын (5) and Ұлы жүз (3) have children that load on demand.
+  const extra = [
+    { id: 50, name: 'Қуандық', parent_id: 5, has_children: false, access: 'public', status: 'published', created_by: 1 },
+    { id: 30, name: 'Дулат', parent_id: 3, has_children: false, access: 'public', status: 'published', created_by: 1 },
+  ]
+  const originalWidth = window.innerWidth
+  const setWidth = (value) => Object.defineProperty(window, 'innerWidth', { configurable: true, value })
+  afterEach(() => setWidth(originalWidth))
+
+  let failing
+  const loadChildren = (id) => {
+    if (failing.has(id) || treeStore.loadedParentIds.has(id)) return
+    const have = new Set(treeStore.persons.map((p) => p.id))
+    treeStore.persons = [...treeStore.persons, ...extra.filter((p) => p.parent_id === id && !have.has(p.id))]
+    treeStore.loadedParentIds = new Set([...treeStore.loadedParentIds, id])
+  }
+  beforeEach(() => {
+    setWidth(1600) // room for every column: no folded ancestors
+    failing = new Set()
+    treeStore.loadFocus = vi.fn(async (id) => {
+      loadChildren(id)
+      return treeStore.persons.find((p) => p.id === id) ?? null
+    })
+  })
+  const shown = (id) => wrapper.find(`[data-node-id="${id}"]`).exists()
+  const tap = async (id) => {
+    await wrapper.find(`[data-node-id="${id}"]`).trigger('click')
+    await flushPromises()
+  }
+  const fabLabels = async () => {
+    await wrapper.find('.tree-fab__toggle').trigger('click')
+    return wrapper.findAll('.tree-fab__label').map((l) => l.text())
+  }
+
+  it('a click on a closed person selects and opens; the other branches stay', async () => {
+    await mountAt('/tree/6')
+    await tap(5)
+    expect(canvasSelectedId()).toBe(5)
+    expect(shown(50)).toBe(true)
+    expect(shown(100)).toBe(true)
+    await tap(3)
+    expect([shown(30), shown(50), shown(100)]).toEqual([true, true, true])
+  })
+
+  it('a click on an open person first selects, the next one closes, the third reopens', async () => {
+    await mountAt('/tree/6')
+    await tap(5)
+    await tap(4)
+    expect(canvasSelectedId()).toBe(4)
+    expect(shown(6)).toBe(true)
+    await tap(4)
+    expect(canvasSelectedId()).toBe(4)
+    expect(router.currentRoute.value.fullPath).toBe('/tree/4')
+    expect(shown(6)).toBe(false)
+    expect(shown(50)).toBe(true)
+    await tap(4)
+    expect(shown(6)).toBe(true)
+    expect(shown(100)).toBe(true) // the nested branch came back as it was
+  })
+
+  it('search or a link opens the line to the person and keeps the rest', async () => {
+    await mountAt('/tree/5')
+    await navigate('/tree/6')
+    expect([shown(50), shown(100)]).toEqual([true, true])
+  })
+
+  it('quick clicks: the last one is selected, both branches open', async () => {
+    treeStore.loadFocus = deferredLoadFocus()
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    await tap(5)
+    await tap(3)
+    loadChildren(3)
+    await resolveFocus(3)
+    loadChildren(5)
+    await resolveFocus(5)
+    expect(canvasSelectedId()).toBe(3)
+    expect([shown(30), shown(50), shown(100)]).toEqual([true, true, true])
+  })
+
+  it('children that failed to load: the card says so, the next click tries again', async () => {
+    failing.add(5)
+    await mountAt('/tree/6')
+    await tap(5)
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(true)
+    expect(wrapper.find('[data-node-id="5"]').attributes('aria-expanded')).toBe('false')
+    expect(shown(100)).toBe(true)
+    failing.clear()
+    await tap(5)
+    expect(shown(50)).toBe(true)
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(false)
+  })
+
+  it('«Collapse all» leaves only the line to the selection', async () => {
+    await mountAt('/tree/6')
+    expect(await fabLabels()).not.toContain('Collapse all')
+    await wrapper.find('.tree-fab__toggle').trigger('click')
+    await tap(5)
+    await tap(3)
+    expect(await fabLabels()).toContain('Collapse all')
+    await wrapper.findAll('.tree-fab__action').find((b) => b.text() === 'Collapse all').trigger('click')
+    await flushPromises()
+    expect(canvasSelectedId()).toBe(3)
+    expect([shown(30), shown(2), shown(50), shown(4), shown(100)]).toEqual([true, true, false, false, false])
+    expect(await fabLabels()).not.toContain('Collapse all')
+  })
+
+  it('a user change forgets the open branches', async () => {
+    await mountAt('/tree/5')
+    await navigate('/tree/6')
+    treeStore.reset()
+    await flushPromises()
+    expect(shown(100)).toBe(true)
+    treeStore.persons = [...treeStore.persons, extra[0]]
+    await flushPromises()
+    expect(shown(50)).toBe(false)
+  })
+
+  it('a wife selected, then a click on her husband selects him and keeps his branch open', async () => {
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.persons = wives.persons.map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set(wives.loadedParentIds)
+    })
+    await mountAt('/tree/103')
+    expect(shown(201)).toBe(true)
+    await tap(96)
+    expect(cardName().text()).toBe('18.Жанжігіт')
+    expect(shown(201)).toBe(true)
+    await tap(96)
+    expect(shown(201)).toBe(false)
+  })
+
+  describe('on a narrow screen', () => {
+    beforeEach(() => setWidth(390))
+
+    it('ancestors stay folded with one line open, unfold when that would hide a branch', async () => {
+      await mountAt('/tree/6')
+      expect(shown('collapsed')).toBe(true)
+      await navigate('/tree/3')
+      await navigate('/tree/6')
+      expect(shown('collapsed')).toBe(false)
+      expect([shown(30), shown(100)]).toEqual([true, true])
+    })
+  })
+})

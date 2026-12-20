@@ -32,6 +32,16 @@
           </span>
         </button>
       </li>
+      <li v-if="canCollapse">
+        <button type="button" class="tree-fab__action" @click="pick('collapse')">
+          <span class="tree-fab__label">{{ t('tree.fab.collapse') }}</span>
+          <span class="tree-fab__icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 4l4 4 4-4M8 20l4-4 4 4M4 12h16" />
+            </svg>
+          </span>
+        </button>
+      </li>
     </ul>
 
     <button
@@ -56,16 +66,19 @@
 <script setup>
 /**
  * Floating action button: a speed-dial with labelled actions.
- * Without a selection only «Search» is offered.
+ * Without a selection «Search» is offered, and «Collapse all» while there are
+ * open branches besides the selection's line.
  */
 import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 defineProps({
   hasSelection: { type: Boolean, default: false },
+  /** Some branch outside the line to the selection is open. */
+  canCollapse: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['search', 'share', 'center'])
+const emit = defineEmits(['search', 'share', 'center', 'collapse'])
 const { t } = useI18n()
 
 const listId = `tree-fab-${useId()}`

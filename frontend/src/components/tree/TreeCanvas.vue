@@ -10,7 +10,7 @@
     <!-- Column bands (under the pills) and «N колено» labels (a strip above
          them): screen space, they follow the horizontal pan and zoom but stay
          pinned to the top. -->
-    <div class="tree-canvas__bands" :class="{ 'tree-canvas__strips--animate': animating }" aria-hidden="true">
+    <div class="tree-canvas__bands" :class="stripsClass" aria-hidden="true">
       <div
         v-for="c in columnStrips"
         :key="`band-${c.depth}`"
@@ -21,6 +21,7 @@
     </div>
 
     <div
+      ref="sceneRef"
       class="tree-canvas__scene"
       :class="{ 'tree-canvas__scene--animate': animating }"
       :style="sceneStyle"
@@ -34,8 +35,12 @@
         aria-hidden="true"
         focusable="false"
       >
-        <path v-for="e in edges" :key="`${e.from}-${e.to}`" :d="e.d" />
+        <g ref="ghostEdgesRef"></g>
+        <path v-for="e in edges" :key="`${e.from}-${e.to}`" :data-edge="`${e.from}-${e.to}`" :d="e.d" />
       </svg>
+
+      <!-- Filled by useTreeMotion with clones of the nodes that are going away. -->
+      <div ref="ghostNodesRef" class="tree-canvas__ghosts" aria-hidden="true" inert></div>
 
       <TreePill
         v-for="n in pills"
@@ -59,7 +64,7 @@
       />
     </div>
 
-    <div class="tree-canvas__labels" :class="{ 'tree-canvas__strips--animate': animating }" aria-hidden="true">
+    <div class="tree-canvas__labels" :class="stripsClass" aria-hidden="true">
       <div
         v-for="c in columnStrips"
         :key="`gen-${c.depth}`"
@@ -82,8 +87,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TreePill from './TreePill.vue'
 import MotherLabel from './MotherLabel.vue'
+import { MOTION_MS, useTreeMotion } from '../../composables/useTreeMotion.js'
 import { useViewportGestures } from '../../composables/useViewportGestures.js'
-import { LAYOUT, fitToBox, focusBox, nextFocusId } from '../../utils/treeLayout.js'
+import { LAYOUT, fitToBox, focusBox, nextFocusId, revealShift } from '../../utils/treeLayout.js'
 
 const EMPTY_LAYOUT = { nodes: [], edges: [], columns: [], bounds: { x: 0, y: 0, w: 0, h: 0 } }
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -108,6 +114,9 @@ const emit = defineEmits(['select', 'expand-collapsed'])
 const { t } = useI18n()
 
 const viewportRef = ref(null)
+const sceneRef = ref(null)
+const ghostNodesRef = ref(null)
+const ghostEdgesRef = ref(null)
 const nodes = computed(() => props.layout?.nodes ?? [])
 const edges = computed(() => props.layout?.edges ?? [])
 const bounds = computed(() => props.layout?.bounds ?? EMPTY_LAYOUT.bounds)
@@ -130,6 +139,7 @@ const {
   handleViewportTouchMove,
   handleViewportTouchEnd,
   handleViewportWheel,
+  shiftPan,
   stopViewportDrag,
   stopTouchGesture,
 } = useViewportGestures({
@@ -163,11 +173,20 @@ const columnStrips = computed(() => {
 // ─── Programmatic transform (fit / keep focus visible), animated ─────────────
 const animating = ref(false)
 let animationTimer = null
+/** The strips slide along with a layout motion (the scene itself has jumped). */
+const stripsMoving = ref(false)
+let stripsTimer = null
+const stripsClass = computed(() => ({
+  'tree-canvas__strips--animate': animating.value,
+  'tree-canvas__strips--motion': stripsMoving.value && !animating.value,
+}))
 
 function stopAnimation() {
   clearTimeout(animationTimer)
+  clearTimeout(stripsTimer)
   animationTimer = null
   animating.value = false
+  stripsMoving.value = false
 }
 
 function animateTo(scale, x, y) {
@@ -212,31 +231,92 @@ function fit() {
   animateTo(scale, x, y)
 }
 
+/** Screen shift that shows `box` (default: the node itself) without losing the node. */
+function shiftToReveal(n, box = { x: n.x, y: n.y - n.h / 2, w: n.w, h: n.h }) {
+  const viewport = viewportSize()
+  if (!viewport.width || !viewport.height || gestureActive.value) return { dx: 0, dy: 0 }
+  return revealShift(n, box, viewport, props.insets ?? ZERO_INSETS, {
+    scale: zoomScale.value,
+    panX: panX.value,
+    panY: panY.value,
+  })
+}
+
 /** Pan just enough to bring a node inside the viewport minus insets. */
 function ensureVisible(id) {
   const n = nodeById.value.get(id)
-  const { width, height } = viewportSize()
-  if (!n || !width || !height || gestureActive.value) return
-  const ins = props.insets ?? ZERO_INSETS
-  const s = zoomScale.value
-  const left = n.x * s + panX.value
-  const right = (n.x + n.w) * s + panX.value
-  const top = (n.y - n.h / 2) * s + panY.value
-  const bottom = (n.y + n.h / 2) * s + panY.value
-  let dx = 0
-  let dy = 0
-  if (left < ins.left) dx = ins.left - left
-  else if (right > width - ins.right) dx = width - ins.right - right
-  if (top < ins.top) dy = ins.top - top
-  else if (bottom > height - ins.bottom) dy = height - ins.bottom - bottom
-  if (dx || dy) animateTo(s, panX.value + dx, panY.value + dy)
+  if (!n) return
+  const { dx, dy } = shiftToReveal(n)
+  if (dx || dy) animateTo(zoomScale.value, panX.value + dx, panY.value + dy)
 }
+
+// ─── Holding the clicked node in place ───────────────────────────────────────
+// After a click the layout may change several times (the branch opens, the
+// person gets selected, children arrive). The clicked node stays where it is
+// on screen until the selection goes to someone else by other means (search,
+// a link, the breadcrumb): that fits the view as a whole.
+/** { id, from }: the clicked node and the selection it was clicked at. */
+let hold = null
+
+function release() {
+  hold = null
+}
+
+/** The node and its visible children, scene space. */
+function branchBox(n) {
+  const all = nodes.value.filter((c) => c.id === n.id || c.parentId === n.id)
+  const x = Math.min(...all.map((c) => c.x))
+  const y = Math.min(...all.map((c) => c.y - c.h / 2))
+  return {
+    x,
+    y,
+    w: Math.max(...all.map((c) => c.x + c.w)) - x,
+    h: Math.max(...all.map((c) => c.y + c.h / 2)) - y,
+  }
+}
+
+/** Pan so that `next` is drawn where `prev` was, plus what its children need. */
+function holdInPlace(prev, next) {
+  stopAnimation()
+  const s = zoomScale.value
+  let dx = (prev.x - next.x) * s
+  let dy = (prev.y - next.y) * s
+  shiftPan(dx, dy)
+  const reveal = shiftToReveal(next, branchBox(next))
+  shiftPan(reveal.dx, reveal.dy)
+  dx += reveal.dx
+  dy += reveal.dy
+  stripsMoving.value = true
+  stripsTimer = setTimeout(stopAnimation, MOTION_MS + 50)
+  return { x: -dx / s, y: -dy / s }
+}
+
+const motion = useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef })
+
+watch(
+  () => props.selectedId,
+  (id) => {
+    if (!hold) return
+    if (id === hold.id) hold.from = id
+    else if (id !== hold.from) release()
+  },
+)
 
 watch(
   () => props.layout,
-  async () => {
+  async (next, prev) => {
+    const heldAt = hold && prev?.nodes.find((n) => n.id === hold.id)
+    const heldTo = hold && next?.nodes.find((n) => n.id === hold.id)
+    motion.capture(prev, next)
     await nextTick()
-    fit()
+    if (!viewportRef.value) return
+    if (hold && heldAt && heldTo) {
+      motion.play(next, holdInPlace(heldAt, heldTo))
+    } else {
+      release()
+      motion.play(next)
+      fit()
+    }
   },
 )
 
@@ -294,8 +374,13 @@ function onPillSelect(id) {
   if (!clickAllowed()) return
   const n = nodeById.value.get(id)
   if (!n) return
-  if (n.kind === 'collapsed') emit('expand-collapsed', n.collapsedIds)
-  else emit('select', id)
+  if (n.kind === 'collapsed') {
+    release()
+    emit('expand-collapsed', n.collapsedIds)
+    return
+  }
+  hold = { id, from: props.selectedId }
+  emit('select', id)
 }
 
 // The viewport is overflow:hidden, but focus() / scrollIntoView can still
@@ -392,10 +477,29 @@ onBeforeUnmount(() => {
   stopViewportDrag()
   stopTouchGesture()
   stopAnimation()
+  motion.stop()
   pendingFit = false
 })
 
-defineExpose({ fit })
+defineExpose({
+  /** Show the whole line to the selection. */
+  fit: () => {
+    release()
+    fit()
+  },
+  /** The free area changed: keep the clicked branch in view, else fit. */
+  refit: () => {
+    const held = hold && nodeById.value.get(hold.id)
+    if (!held) {
+      fit()
+      return
+    }
+    const { dx, dy } = shiftToReveal(held, branchBox(held))
+    if (dx || dy) animateTo(zoomScale.value, panX.value + dx, panY.value + dy)
+  },
+  /** Forget the clicked node: the next layout change fits the view. */
+  release,
+})
 </script>
 
 <style scoped>
@@ -444,8 +548,7 @@ defineExpose({ fit })
   fill: none;
   stroke: var(--tree-link);
   stroke-width: 2px;
-  stroke-linejoin: miter;
-  stroke-linecap: square;
+  stroke-linecap: round;
 }
 
 .tree-canvas__bands {
@@ -469,9 +572,17 @@ defineExpose({ fit })
   transition: left 250ms cubic-bezier(0.2, 0, 0, 1), width 250ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* MOTION_MS and the easing of useTreeMotion. */
+.tree-canvas__strips--motion .tree-canvas__band,
+.tree-canvas__strips--motion .tree-canvas__generation {
+  transition: left 400ms cubic-bezier(0.33, 1, 0.68, 1), width 400ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tree-canvas__strips--animate .tree-canvas__band,
-  .tree-canvas__strips--animate .tree-canvas__generation {
+  .tree-canvas__strips--animate .tree-canvas__generation,
+  .tree-canvas__strips--motion .tree-canvas__band,
+  .tree-canvas__strips--motion .tree-canvas__generation {
     transition: none;
   }
 }
@@ -485,8 +596,6 @@ defineExpose({ fit })
 .tree-canvas__band--fill {
   background: var(--tree-band);
 }
-
-
 
 .tree-canvas__generation {
   position: absolute;

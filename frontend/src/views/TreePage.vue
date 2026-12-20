@@ -51,7 +51,9 @@
       v-if="!showLoading"
       :class="{ 'tree-page__fab--above-sheet': cardVisible }"
       :has-selection="!!person"
+      :can-collapse="hasSideBranches"
       @search="ui.openSearch()"
+      @collapse="collapseAll"
       @share="onShare"
       @center="fitCanvas"
     />
@@ -77,8 +79,8 @@
 
 <script setup>
 /**
- * Full-screen accordion tree: the route id is the selected person; the visible
- * tree is a pure function of it (utils/treeAccordion.js).
+ * Full-screen tree: the route id is the selected person, `openIds` the open
+ * branches; the visible tree is a pure function of both (utils/treeAccordion.js).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -87,7 +89,7 @@ import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils'
-import { buildPathIds, computeVisibleNodes, effectiveSelectedId } from '../utils/treeAccordion'
+import { buildPathIds, computeVisibleNodes, effectiveSelectedId, sideBranchDepth } from '../utils/treeAccordion'
 import { isWife } from '../utils/lineage'
 import { LAYOUT, chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
 import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
@@ -119,6 +121,8 @@ const ready = ref(false)
 const person = ref(null)
 const notFound = ref(false)
 const focusLoading = ref(false)
+/** Open branches, for as long as the page lives; ids inside a closed branch are kept. */
+const openIds = ref(new Set())
 /** Set by a click on the collapsed ancestors pill; reset by the next selection. */
 const showAllAncestors = ref(false)
 /** Some children requests failed (selection path, or the roots without a selection). */
@@ -130,8 +134,18 @@ let focusSeq = 0
 let resetSeq = 0
 let alive = true
 
+function openBranches(ids) {
+  openIds.value = new Set([...openIds.value, ...ids])
+}
+function closeBranch(id) {
+  openIds.value = new Set([...openIds.value].filter((x) => x !== id))
+}
+/** The line to a person; for a wife, to her husband. */
+const lineTo = (id) => buildPathIds(effectiveSelectedId(id, personById.value), personById.value)
+
 /**
- * Load and apply a selection. Only the latest call wins: a slower earlier
+ * Load and apply a selection: its line and its children open, the other open
+ * branches stay. Only the latest call wins: a slower earlier
  * load that resolves afterwards is dropped (focusSeq).
  */
 async function select(id) {
@@ -144,7 +158,7 @@ async function select(id) {
     notFound.value = false
     focusLoading.value = false
     showAllAncestors.value = false
-    loadRootChildren(seq)
+    showRoots(seq)
     return
   }
   focusLoading.value = true
@@ -163,9 +177,10 @@ async function select(id) {
   focusLoading.value = false
   showAllAncestors.value = false
   if (!loaded) {
-    loadRootChildren(seq)
+    showRoots(seq)
     return
   }
+  openBranches(lineTo(loaded.id))
   // loadFocus swallows failed children requests; a path node (or a wife of
   // one, whose sons are shown in his column) left unloaded means one failed.
   // Not awaited: the card shows «N потомков» when it arrives (the store keeps it per record).
@@ -175,7 +190,7 @@ async function select(id) {
 
 /** Path nodes to the selection, and every wife of theirs that has children. */
 function expectedLoadedIds(id) {
-  const pathIds = buildPathIds(effectiveSelectedId(id, personById.value), personById.value)
+  const pathIds = lineTo(id)
   const wifeIds = pathIds.flatMap((pid) =>
     (childrenByParentId.value.get(pid) ?? []).filter((c) => {
       const p = personById.value.get(c)
@@ -185,8 +200,9 @@ function expectedLoadedIds(id) {
   return [...pathIds, ...wifeIds]
 }
 
-/** Without a selection the roots and their children are visible (spec). */
-async function loadRootChildren(seq) {
+/** Without a selection the roots are open. */
+async function showRoots(seq) {
+  openBranches(rootIds.value)
   const results = await Promise.allSettled(rootIds.value.map((id) => treeStore.fetchNodeChildren(id)))
   if (seq !== focusSeq || !alive) return
   childrenFailed.value = results.some((r) => r.status === 'rejected')
@@ -221,13 +237,35 @@ async function reloadAfterReset() {
   childrenFailed.value = false
   rootsFailed.value = false
   showAllAncestors.value = false
+  openIds.value = new Set()
   if (!(await loadRoots()) || mine !== resetSeq) return
   ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
 }
 
+/**
+ * One click both selects and opens or closes: a closed node opens, an open one
+ * is first selected and closes with the next click.
+ */
 function onSelect(id) {
-  router.replace({ name: 'tree-person', params: { id } })
+  const node = model0.value.nodes.find((n) => n.id === id)
+  if (id === selectedId.value) {
+    if (node?.open) closeBranch(id)
+    // select() also loads the children if an earlier request failed
+    else if (node?.hasChildren) select(id)
+    return
+  }
+  // Open at once: if the user clicks on before this one has loaded, it still opens.
+  if (node?.hasChildren) openBranches([id])
+  if (parseId(route.params.id) !== id) router.replace({ name: 'tree-person', params: { id } })
+  else if (!focusLoading.value) select(id)
+}
+
+/** «Collapse all»: only the line to the selection (without one, the roots) stays open. */
+function collapseAll() {
+  const keep = new Set(selectedId.value == null ? rootIds.value : lineTo(selectedId.value))
+  canvasRef.value?.release()
+  openIds.value = new Set([...openIds.value].filter((id) => keep.has(id)))
 }
 
 // ─── Visible tree ────────────────────────────────────────────────────────────
@@ -245,6 +283,7 @@ const visibleArgs = computed(() => ({
   rootIds: rootIds.value,
   loadedParentIds: treeStore.loadedParentIds,
   selectedId: selectedId.value,
+  openIds: openIds.value,
 }))
 
 // Pill widths from real text measurement (offscreen canvas); remeasured once
@@ -308,14 +347,24 @@ const insets = computed(() => {
   return { top: LABEL_STRIP_INSET, right: cardVisible.value ? CARD_INSET_RIGHT : 24, bottom: 80, left: 24 }
 })
 
+const hasSideBranches = computed(() =>
+  selectedId.value == null
+    ? model0.value.nodes.some((n) => n.open && n.depth > 0)
+    : sideBranchDepth(model0.value.nodes) < Infinity,
+)
+
 const collapseBeforeDepth = computed(() => {
   if (showAllAncestors.value) return 0
   const { left, right } = insets.value
   // generations on the path (wives are not generations): the focus depth + 1
   const focusDepth = model0.value.nodes.find((n) => n.id === focusId.value && n.kind !== 'mother')?.depth ?? -1
-  return chooseCollapseDepth(layout0.value.columns, focusDepth + 1, viewportWidth.value - left - right, MIN_SCALE, {
+  // the line and the children of the selection; side branches may go deeper
+  const columns = layout0.value.columns.filter((c) => c.depth <= focusDepth + 1)
+  const depth = chooseCollapseDepth(columns, focusDepth + 1, viewportWidth.value - left - right, MIN_SCALE, {
     minPillW: layoutOptions.value.minPillW,
   })
+  // Folding must not hide an open side branch.
+  return depth > sideBranchDepth(model0.value.nodes) ? 0 : depth
 })
 
 const model = computed(() =>
@@ -343,10 +392,10 @@ function fitCanvas() {
   canvasRef.value?.fit()
 }
 
-// TreeCanvas refits on layout changes only; viewport and inset changes are ours.
+// TreeCanvas follows layout changes only; viewport and inset changes are ours.
 watch(insets, async () => {
   await nextTick()
-  fitCanvas()
+  canvasRef.value?.refit()
 })
 
 let resizeFrame = 0
@@ -406,6 +455,7 @@ async function confirmDelete() {
     return
   }
   treeStore.removePersonFromStore(target.id)
+  closeBranch(target.id)
   // The page may have unmounted, or the user moved on, while the request ran.
   if (!alive) return
   deleting.value = false

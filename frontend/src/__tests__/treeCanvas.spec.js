@@ -388,3 +388,113 @@ describe('TreeCanvas focus after expanding the collapsed pill', () => {
     expect(document.activeElement).toBe(pill(w, 6).element)
   })
 })
+
+describe('TreeCanvas camera after a click', () => {
+  const openLayout = (selectedId, openIds) =>
+    layoutAccordion(
+      computeVisibleNodes({
+        personById, childrenByParentId, rootIds, loadedParentIds, selectedId, openIds: new Set(openIds),
+      }).nodes,
+    )
+  const camera = (w) => {
+    const [, x, y, s] = sceneTransform(w).match(/translate\((\S+)px, (\S+)px\) scale\((\S+)\)/).map(Number)
+    return { x, y, s }
+  }
+  const onScreen = (w, layout, id) => {
+    const n = layout.nodes.find((x) => x.id === id)
+    const c = camera(w)
+    return { x: n.x * c.s + c.x, y: n.y * c.s + c.y }
+  }
+  async function mounted(layout, selectedId, width = 1600, height = 1200) {
+    const w = mountCanvas({ layout, selectedId })
+    stubViewportSize(w, width, height)
+    w.vm.fit()
+    await nextTick()
+    return w
+  }
+  const expectSameSpot = (a, b) => {
+    expect(a.x).toBeCloseTo(b.x, 6)
+    expect(a.y).toBeCloseTo(b.y, 6)
+  }
+
+  it('the clicked node stays where it is and the scale does not change', async () => {
+    const before = openLayout(4, [1, 2, 4])
+    const w = await mounted(before, 4, 2400)
+    const spot = onScreen(w, before, 6)
+    const { s } = camera(w)
+    await pill(w, 6).trigger('click')
+    // first the branch opens, then the selection arrives
+    const opened = openLayout(4, [1, 2, 4, 6])
+    await w.setProps({ layout: opened })
+    await flushPromises()
+    expectSameSpot(onScreen(w, opened, 6), spot)
+    const selected = openLayout(6, [1, 2, 4, 6])
+    await w.setProps({ layout: selected, selectedId: 6 })
+    await flushPromises()
+    expectSameSpot(onScreen(w, selected, 6), spot)
+    expect(camera(w).s).toBe(s)
+  })
+
+  it('pans just enough to show children that do not fit, keeping the node on screen', async () => {
+    const before = openLayout(4, [1, 2, 4])
+    const w = await mounted(before, 4, 700, 900)
+    await pill(w, 6).trigger('click')
+    const after = openLayout(6, [1, 2, 4, 6])
+    const x = onScreen(w, before, 6).x
+    await w.setProps({ layout: after, selectedId: 6 })
+    await flushPromises()
+    const c = camera(w)
+    const child = after.nodes.find((n) => n.id === 100)
+    expect((child.x + child.w) * c.s + c.x).toBeCloseTo(700 - INSETS.right, 6)
+    expect(onScreen(w, after, 6).x).toBeLessThan(x)
+    expect(onScreen(w, after, 6).x).toBeGreaterThanOrEqual(INSETS.left - 1e-6)
+  })
+
+  it('a selection that comes from elsewhere (search, breadcrumb) fits the view', async () => {
+    const w = await mounted(openLayout(4, [1, 2, 4]), 4)
+    await pill(w, 6).trigger('click')
+    await w.setProps({ layout: openLayout(6, [1, 2, 4, 6]), selectedId: 6 })
+    await flushPromises()
+    const back = openLayout(4, [1, 2, 4, 6])
+    await w.setProps({ layout: back, selectedId: 4 })
+    await flushPromises()
+    const sel = back.nodes.find((n) => n.id === 4)
+    const exp = fitToBox(focusBox(back, 4), { width: 1600, height: 1200 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y })
+    expect(camera(w)).toEqual({ x: exp.panX, y: exp.panY, s: exp.scale })
+  })
+
+  it('refit keeps the scale and the node after a click; release makes the next change fit', async () => {
+    const w = await mounted(openLayout(4, [1, 2, 4]), 4)
+    await pill(w, 6).trigger('click')
+    const after = openLayout(6, [1, 2, 4, 6])
+    await w.setProps({ layout: after, selectedId: 6 })
+    await flushPromises()
+    const before = camera(w)
+    w.vm.refit()
+    await nextTick()
+    expect(camera(w)).toEqual(before)
+
+    w.vm.release()
+    const closed = openLayout(6, [1, 2, 4])
+    await w.setProps({ layout: closed })
+    await flushPromises()
+    expect(camera(w)).not.toEqual(before)
+  })
+
+  it('children arriving while the user drags: the node follows the drag, nothing jumps', async () => {
+    const before = openLayout(4, [1, 2, 4])
+    const w = await mounted(before, 4)
+    await pill(w, 6).trigger('click')
+    const spot = onScreen(w, before, 6)
+    const vp = w.find('.tree-canvas').element
+    vp.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 0, clientY: 0, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 30, clientY: 0 }))
+    const after = openLayout(6, [1, 2, 4, 6])
+    await w.setProps({ layout: after, selectedId: 6 })
+    await flushPromises()
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 50, clientY: 10 }))
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    await nextTick()
+    expectSameSpot(onScreen(w, after, 6), { x: spot.x + 50, y: spot.y + 10 })
+  })
+})
