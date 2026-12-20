@@ -73,6 +73,17 @@ describe('PersonForm alt name and «Жена — мать ветки»', () => {
     expect(submitted(w)).toMatchObject({ kind: 'person', alt_name: null })
   })
 
+  it('says when another parent is chosen or the parent is taken off', async () => {
+    const w = mountForm({ isEdit: false, initialParent: { id: 96, name: '18.Жанжігіт' } })
+    const next = () => w.findAll('.step-nav .btn-primary').at(-1).trigger('click')
+    await w.find('#s-name').setValue('Сайболат')
+    await next()
+    w.findComponent(PersonPicker).vm.$emit('select', { id: 97, name: 'Басқа', kind: 'person' })
+    await w.vm.$nextTick()
+    await w.find('.btn-remove').trigger('click')
+    expect(w.emitted('parent-change')).toEqual([[97], [null]])
+  })
+
   it('edit: the parent can be changed but not cleared (no «×»)', async () => {
     const w = mountForm({
       isEdit: true,

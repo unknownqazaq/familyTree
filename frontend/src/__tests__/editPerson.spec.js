@@ -17,7 +17,7 @@ const PersonFormStub = {
   name: 'PersonForm',
   template: '<form />',
   props: ['initialData', 'initialParent', 'isEdit', 'loading', 'error', 'locked'],
-  emits: ['submit', 'cancel'],
+  emits: ['submit', 'cancel', 'parent-change'],
 }
 
 let wrapper
@@ -400,7 +400,7 @@ describe('EditPerson create under a person of an open request', () => {
   const inRequest = () => {
     throw Object.assign(new Error('409'), { response: { status: 409, data: { error: 'person in request' } } })
   }
-  const note = () => wrapper.find('.edit-person__locked')
+  const note = () => wrapper.find('.edit-person__parent-locked')
 
   it('keeps what was typed, says why and sends the author to the panel of his family', async () => {
     useAuthStore().user = { id: 1, role: 'user' }
@@ -461,5 +461,68 @@ describe('EditPerson create under a person of an open request', () => {
     await flushPromises()
     expect(treeStore.createPerson).toHaveBeenCalled()
     expect(router.currentRoute.value.fullPath).toBe('/tree/9')
+  })
+})
+
+describe('EditPerson move under a person of an open request', () => {
+  const inRequest = () => {
+    throw Object.assign(new Error('409'), { response: { status: 409, data: { error: 'person in request' } } })
+  }
+  const note = () => wrapper.find('.edit-person__parent-locked')
+  const form = () => wrapper.findComponent(PersonFormStub)
+
+  beforeEach(() => {
+    useAuthStore().user = { id: 1, role: 'user' }
+    treeStore.fetchPerson = vi.fn(async (id) => ({ id, name: 'Бала', kind: 'person', parent_id: 4, created_by: 1 }))
+    treeStore.updatePerson = vi.fn(inRequest)
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({
+      status: 'ok',
+      person: id === 9 ? { id, name: 'Жаңа', kind: 'person', in_request: true, request_mine: true } : { id, name: id === 6 ? 'Бала' : 'Әке', kind: 'person', parent_id: 4 },
+    }))
+  })
+
+  it('a new parent of a request: the form stays as typed, the note sends to his panel', async () => {
+    await mountAt('/person/6/edit')
+    const was = form().vm
+    form().vm.$emit('submit', { name: 'Бала', parent_id: 9 })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
+    expect(form().vm).toBe(was)
+    expect(form().props('error')).toContain('choose another father or mother')
+    expect(form().props('locked')).toBe(false)
+    expect(note().find('a').attributes('href')).toBe('/tree/9/family')
+    expect(wrapper.find('.danger-zone').exists()).toBe(true)
+  })
+
+  it('another parent chosen: the note and its error go', async () => {
+    await mountAt('/person/6/edit')
+    form().vm.$emit('submit', { name: 'Бала', parent_id: 9 })
+    await flushPromises()
+    form().vm.$emit('parent-change', 12)
+    await flushPromises()
+    expect(note().exists()).toBe(false)
+    expect(form().props('error')).toBe(null)
+  })
+
+  it('the record itself has joined a request: as before', async () => {
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { id, name: 'Бала', kind: 'person', parent_id: 4, in_request: id === 6, request_mine: true } }))
+    await mountAt('/person/6/edit')
+    form().vm.$emit('submit', { name: 'Бала', parent_id: 9 })
+    await flushPromises()
+    expect(form().props('error')).toContain('became part of a request')
+    expect(form().props('locked')).toBe(true)
+    expect(note().exists()).toBe(false)
+  })
+})
+
+describe('EditPerson create: another parent chosen', () => {
+  it('takes away the note of the one in a request', async () => {
+    useAuthStore().user = { id: 1, role: 'user' }
+    treeStore.fetchPerson = vi.fn(async (id) => ({ id, name: 'Жаңа', kind: 'person', in_request: true, request_mine: true }))
+    await mountAt('/person/new?parent=9')
+    expect(wrapper.find('.edit-person__parent-locked').exists()).toBe(true)
+    wrapper.findComponent(PersonFormStub).vm.$emit('parent-change', 12)
+    await flushPromises()
+    expect(wrapper.find('.edit-person__parent-locked').exists()).toBe(false)
   })
 })

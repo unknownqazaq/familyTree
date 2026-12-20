@@ -307,7 +307,8 @@ const props = defineProps({
   locked: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['submit', 'cancel'])
+/** `parent-change`: the user has chosen another parent (an id) or none (null). */
+const emit = defineEmits(['submit', 'cancel', 'parent-change'])
 const { t } = useI18n()
 
 const form = reactive({
@@ -428,11 +429,13 @@ function nextStep() {
 function onParentSelect(person) {
   selectedParent.value = person
   form.parent_id = person.id
+  emit('parent-change', person.id)
 }
 
 function clearParent() {
   selectedParent.value = null
   form.parent_id = null
+  emit('parent-change', null)
 }
 
 function onSubmit() {

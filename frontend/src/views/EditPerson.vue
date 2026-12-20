@@ -47,10 +47,11 @@
       :locked="locked"
       @submit="handleSubmit"
       @cancel="router.back()"
+      @parent-change="onParentChange"
     />
 
-    <!-- Create: nobody is added here under somebody new of an open request. -->
-    <div v-if="!isEdit && parentLock" class="card edit-person__locked" role="note">
+    <!-- Nobody is added or moved here under somebody new of an open request. -->
+    <div v-if="parentLock" class="card edit-person__locked edit-person__parent-locked" role="note">
       <RequestLock :person="parentLock.person" :parent="parentLock.parent" adding />
     </div>
 
@@ -107,8 +108,8 @@ const parentId = computed(() => {
 const parentPerson = ref(null)
 
 /**
- * Create mode: the chosen parent is somebody new of an open request, so that
- * nobody is added under him here: `person`, and for a mother `parent`, her
+ * The chosen parent is somebody new of an open request, so that nobody is
+ * added or moved under him here: `person`, and for a mother `parent`, her
  * husband, as RequestLock wants them.
  */
 const parentLock = ref(null)
@@ -121,9 +122,17 @@ async function lockOf(person) {
 
 /** The answer was the request's: read the parent again for the note, whatever the read says. */
 async function showParentLock(id) {
+  const page = route.fullPath
   const { person } = await treeStore.fetchPersonResult(id)
   const lock = await lockOf({ id, name: '', ...person, in_request: true })
-  if (!isEdit.value) parentLock.value = lock
+  if (route.fullPath === page) parentLock.value = lock
+}
+
+/** Another parent is chosen: what was said of the one in a request is past. */
+function onParentChange() {
+  if (!parentLock.value) return
+  parentLock.value = null
+  if (error.value === t('person.parentInRequest')) error.value = null
 }
 
 watch(
@@ -187,6 +196,7 @@ async function relock(id) {
 watch(
   () => route.params.id,
   async (newId) => {
+    if (newId) parentLock.value = null
     editParent.value = null
     editHusband.value = null
     if (newId) {
@@ -515,9 +525,15 @@ async function handleSubmit(formData) {
   } catch (e) {
     const status = e.response?.status
     const msg = e.response?.data?.error
-    if (isEdit.value && isInRequest(e)) {
+    const id = isEdit.value ? parseInt(route.params.id) : null
+    const moved = isEdit.value && formData.parent_id != null && formData.parent_id !== personData.value?.parent_id
+    // A move is refused for the record or for its new parent: the record is asked first, as the server does.
+    if (isInRequest(e) && moved && !(await treeStore.fetchPersonResult(id)).person?.in_request) {
+      error.value = t('person.parentInRequest')
+      await showParentLock(formData.parent_id)
+    } else if (isEdit.value && isInRequest(e)) {
       error.value = t('person.joinedRequest')
-      await relock(parseInt(route.params.id))
+      await relock(id)
     } else if (isInRequest(e) && formData.parent_id != null) {
       error.value = t('person.parentInRequest')
       await showParentLock(formData.parent_id)
