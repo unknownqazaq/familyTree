@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
-import { buildPathIds, computeVisibleNodes } from '../utils/treeAccordion.js'
+import { buildPathIds, computeVisibleNodes, sideBranchDepth } from '../utils/treeAccordion.js'
 import { persons, loadedParentIds, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
 import * as wives from './fixtures/wivesTree.js'
 
@@ -313,5 +313,61 @@ describe('computeVisibleNodes — children_count from the API', () => {
       { id: 3, name: 'Жаңа ұлы', parent_id: 1 },
     ]
     expect(byId(run(list, [1], 1), 1).childCount).toBe(2)
+  })
+})
+
+describe('computeVisibleNodes — several open branches (openIds)', () => {
+  // Арғын (5) and Ұлы жүз (3) with loaded children, next to the line to Сақаба (6)
+  const more = [
+    ...persons,
+    { id: 50, name: 'Қуандық', parent_id: 5, has_children: false },
+    { id: 51, name: 'Сүйіндік', parent_id: 5, has_children: true },
+    { id: 52, name: 'Орманшы', parent_id: 51, has_children: false },
+    { id: 30, name: 'Дулат', parent_id: 3, has_children: false },
+  ]
+  const map = buildPersonById(more)
+  const open = (openIds, extra = {}) =>
+    computeVisibleNodes({
+      personById: map,
+      childrenByParentId: buildChildrenByParentId(more),
+      rootIds,
+      loadedParentIds: new Set([...loadedParentIds, 3, 5, 51]),
+      selectedId: 6,
+      openIds: new Set(openIds),
+      ...extra,
+    }).nodes
+
+  it('shows the children of every open node, not only of the line', () => {
+    const nodes = open([1, 2, 4, 6, 5, 3])
+    expect(ids(nodes, 2)).toEqual([4, 5, 30])
+    expect(ids(nodes, 3)).toEqual([6, 50, 51])
+    expect(byId(nodes, 5)).toMatchObject({ kind: 'branch', open: true })
+    expect(byId(nodes, 4)).toMatchObject({ kind: 'path', open: true })
+    expect(byId(nodes, 51)).toMatchObject({ kind: 'branch', open: false })
+  })
+
+  it('a closed selected node stays selected and hides its children', () => {
+    const nodes = open([1, 2, 4])
+    expect(byId(nodes, 6)).toMatchObject({ kind: 'selected', open: false })
+    expect(byId(nodes, 100)).toBeUndefined()
+  })
+
+  it('a node without loaded children is not open, whatever the set says', () => {
+    const nodes = computeVisibleNodes({
+      personById, childrenByParentId, rootIds, loadedParentIds, selectedId: 6, openIds: new Set([1, 2, 4, 6, 5]),
+    }).nodes
+    expect(byId(nodes, 5).open).toBe(false)
+  })
+
+  it('closing a branch hides the nested ones; opening it again brings them back', () => {
+    expect(byId(open([1, 2, 4, 6, 5, 51]), 52)).toBeTruthy()
+    expect(byId(open([1, 2, 4, 6, 51]), 52)).toBeUndefined()
+    expect(byId(open([1, 2, 4, 6, 5, 51]), 52)).toBeTruthy()
+  })
+
+  it('sideBranchDepth: the shallowest open node outside the line', () => {
+    expect(sideBranchDepth(open([1, 2, 4, 6]))).toBe(Infinity)
+    expect(sideBranchDepth(open([1, 2, 4, 6, 5, 51]))).toBe(2)
+    expect(sideBranchDepth(open([1, 2, 4, 6, 5, 3]))).toBe(1)
   })
 })

@@ -6,12 +6,14 @@ import {
   PILL,
   chooseCollapseDepth,
   collapsedColumnW,
+  edgePath,
   estimateMotherWidth,
   estimatePillWidth,
   fitToBox,
   focusBox,
   layoutAccordion,
   nextFocusId,
+  revealShift,
 } from '../utils/treeLayout.js'
 import { persons, loadedParentIds, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
 import * as wives from './fixtures/wivesTree.js'
@@ -435,7 +437,7 @@ describe('layoutAccordion — branch-mother labels', () => {
   })
 })
 
-describe('Tree A: one width per column, bands and brackets', () => {
+describe('Tree A: one width per column, bands and edges', () => {
   const mk = (id, label, parentId, depth, over = {}) => ({
     id,
     label,
@@ -474,19 +476,17 @@ describe('Tree A: one width per column, bands and brackets', () => {
     expect(find(l, 2).childCount).toBe(5)
   })
 
-  it('draws orthogonal edges', () => {
-    const shapes = [layoutFor(6), layoutAccordion(visible({ selectedId: 6, collapseBeforeDepth: 2 }).nodes)]
-    shapes.forEach((l) => {
+  it('draws smooth edges from the right of the parent to the left of the child', () => {
+    expect(edgePath(100, 50, 156, 88)).toBe('M100,50 C128,50 128,88 156,88')
+    const collapsed = layoutAccordion(visible({ selectedId: 6, collapseBeforeDepth: 2 }).nodes)
+    for (const l of [layoutFor(6), collapsed]) {
       expect(l.edges.length).toBeGreaterThan(0)
-      l.edges.forEach((e) => expect(e.d).toMatch(/^M[\d.]+,[\d.]+ H[\d.]+ V[\d.]+ H[\d.]+$/))
-    })
-    const l = layoutFor(6)
-    const p = find(l, 6)
-    const c = find(l, 117)
-    const sx = p.x + p.w
-    expect(l.edges.find((e) => e.from === 6 && e.to === 117).d).toBe(
-      `M${sx},${p.y} H${sx + LAYOUT.colGap / 2} V${c.y} H${c.x}`,
-    )
+      l.edges.forEach((e) => {
+        const p = find(l, e.from)
+        const c = find(l, e.to)
+        expect(e.d).toBe(edgePath(p.x + p.w, p.y, c.x, c.y))
+      })
+    }
   })
 
   it('bands every other column', () => {
@@ -546,5 +546,94 @@ describe('Fix round 1: board column widths, phone minimum, fit below the label s
     expect(r.scale).toBe(0.75)
     expect(r.panX).toBe(400 - 100 * 0.75) // x: the anchor
     expect(r.panY).toBe(48 + (552 - 300 * 0.75) / 2) // y: the box, centred below the inset
+  })
+})
+
+describe('layoutAccordion — several open branches', () => {
+  const mk = (id, parentId, depth, over = {}) => ({
+    id, label: `n${id}`, depth, parentId, kind: 'leaf', childCount: null, hasChildren: false, person: null, ...over,
+  })
+  const top = (n) => n.y - n.h / 2
+  const bottom = (n) => n.y + n.h / 2
+  const group = (l, parentId) => l.nodes.filter((n) => n.parentId === parentId)
+  const kids = (parentId, depth, count) => Array.from({ length: count }, (_, i) => mk(parentId * 100 + i, parentId, depth))
+  const expectCentred = (l, parentId) => {
+    const g = group(l, parentId)
+    const mid = (Math.min(...g.map(top)) + Math.max(...g.map(bottom))) / 2
+    expect(mid).toBeCloseTo(find(l, parentId).y, 6)
+  }
+
+  it('neighbouring branches get their own rows and every parent stays centred on its children', () => {
+    const l = layoutAccordion([
+      mk(1, null, 0),
+      mk(11, 1, 1), mk(12, 1, 1), mk(13, 1, 1),
+      ...kids(11, 2, 6), ...kids(12, 2, 1), ...kids(13, 2, 4),
+    ])
+    ;[1, 11, 12, 13].forEach((id) => expectCentred(l, id))
+    const gap = (a, b) => Math.min(...group(l, b).map(top)) - Math.max(...group(l, a).map(bottom))
+    expect(gap(11, 12)).toBeGreaterThanOrEqual(LAYOUT.branchGap)
+    expect(gap(12, 13)).toBeGreaterThanOrEqual(LAYOUT.branchGap)
+  })
+
+  it('branches of different depth do not run into each other further down', () => {
+    const l = layoutAccordion([
+      mk(1, null, 0),
+      mk(11, 1, 1), mk(12, 1, 1),
+      mk(21, 11, 2), mk(22, 12, 2),
+      ...kids(21, 3, 9), ...kids(22, 3, 9),
+    ])
+    const last = Math.max(...group(l, 21).map(bottom))
+    expect(Math.min(...group(l, 22).map(top)) - last).toBeGreaterThanOrEqual(LAYOUT.branchGap)
+    ;[1, 11, 12, 21, 22].forEach((id) => expectCentred(l, id))
+  })
+
+  it('closed siblings keep the usual step next to an open branch', () => {
+    const l = layoutAccordion([mk(1, null, 0), mk(11, 1, 1), mk(12, 1, 1), mk(13, 1, 1), ...kids(11, 2, 8)])
+    expect(find(l, 12).y - find(l, 11).y).toBe(LAYOUT.rowStep)
+    expect(find(l, 13).y - find(l, 12).y).toBe(LAYOUT.rowStep)
+  })
+
+  it('a branch-mother label moves down together with her first son', () => {
+    const l = layoutAccordion([
+      mk(1, null, 0),
+      mk(90, 1, 1, { kind: 'mother' }), mk(11, 1, 1),
+      mk(91, 1, 1, { kind: 'mother' }), mk(12, 1, 1),
+      ...kids(11, 2, 7), ...kids(12, 2, 7),
+    ])
+    expect(find(l, 12).y - find(l, 11).y).toBeGreaterThan(4 * LAYOUT.rowStep)
+    expect(top(find(l, 12)) - top(find(l, 91))).toBe(LAYOUT.motherH)
+    expect(top(find(l, 11)) - top(find(l, 90))).toBe(LAYOUT.motherH)
+  })
+})
+
+describe('revealShift', () => {
+  const node = { x: 100, y: 100, w: 100, h: 32 }
+  const viewport = { width: 400, height: 300 }
+  const camera = { scale: 1, panX: 0, panY: 0 }
+  const shift = (box, over = {}) => revealShift(node, box, viewport, over.insets ?? ZERO, over.camera ?? camera)
+
+  it('is zero when everything is on screen', () => {
+    expect(shift({ x: 100, y: 60, w: 260, h: 100 })).toEqual({ dx: 0, dy: 0 })
+  })
+
+  it('moves by exactly what is missing', () => {
+    expect(shift({ x: 100, y: 60, w: 330, h: 260 })).toEqual({ dx: -30, dy: -20 })
+    expect(shift({ x: 100, y: -40, w: 200, h: 200 })).toEqual({ dx: 0, dy: 40 })
+  })
+
+  it('respects the insets and the scale', () => {
+    const r = shift({ x: 100, y: 60, w: 260, h: 100 }, {
+      insets: { top: 0, right: 50, bottom: 0, left: 0 },
+      camera: { scale: 2, panX: -150, panY: -100 },
+    })
+    // the box is wider than the free area: the node's left edge stops at the inset
+    expect(r).toEqual({ dx: -50, dy: 0 })
+  })
+
+  it('never pushes the node itself off screen', () => {
+    // 1000px of children centred on the node: they fill the screen already
+    expect(shift({ x: 100, y: -400, w: 200, h: 1000 })).toEqual({ dx: 0, dy: 0 })
+    // children far to the right: stop when the node touches the left edge
+    expect(shift({ x: 100, y: 90, w: 900, h: 20 }).dx).toBe(-100)
   })
 })

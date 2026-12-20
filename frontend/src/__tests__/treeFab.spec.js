@@ -83,3 +83,20 @@ describe('TreeFab', () => {
     expect(w.find('.tree-fab__actions').exists()).toBe(false)
   })
 })
+
+describe('TreeFab «Collapse all»', () => {
+  it('is offered only while a side branch is open, with or without a selection', async () => {
+    const w = mountFab({ canCollapse: true })
+    await toggle(w).trigger('click')
+    expect(labels(w)).toEqual(['Search', 'Collapse all'])
+    await w.findAll('.tree-fab__action')[1].trigger('click')
+    expect(w.emitted('collapse')).toHaveLength(1)
+    await w.setProps({ hasSelection: true })
+    await toggle(w).trigger('click')
+    expect(labels(w)).toEqual(['Search', 'Share lineage', 'To selected', 'Collapse all'])
+    await toggle(w).trigger('click')
+    await w.setProps({ canCollapse: false })
+    await toggle(w).trigger('click')
+    expect(labels(w)).not.toContain('Collapse all')
+  })
+})
