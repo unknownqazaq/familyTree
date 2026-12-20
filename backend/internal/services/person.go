@@ -205,6 +205,19 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	if err != nil {
 		return nil, err
 	}
+	if gender == "f" && person.Kind != KindWife {
+		// Write-side integrity check: unfiltered on purpose, the error only
+		// reveals that wives exist.
+		kids, err := s.repo.GetChildren(person.ID)
+		if err != nil {
+			return nil, errors.New("failed to update person")
+		}
+		for _, k := range kids {
+			if k.Kind == KindWife {
+				return nil, errors.New("husband must be male")
+			}
+		}
+	}
 	person.Gender = gender
 	if !sameParent(oldParent, person.ParentID) {
 		person.SortOrder = nil

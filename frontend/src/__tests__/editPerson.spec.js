@@ -101,6 +101,7 @@ describe('EditPerson parent and server errors', () => {
   it.each([
     ['wife cannot have wives', 'Среди детей этой записи есть жёны, поэтому она не может быть женой'],
     ['parent cannot be a wife', 'Выбранный родитель — жена; жену нельзя записать под женой'],
+    ['husband must be male', 'У него есть жёны — его нельзя отметить как дочь'],
     ['wife must have a parent', 'У жены должен быть родитель: выберите мужа'],
     ['alt_name too long', 'Другое имя слишком длинное (до 255 символов)'],
     ['invalid kind', 'Не удалось сохранить человека'],

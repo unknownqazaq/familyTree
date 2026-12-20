@@ -972,3 +972,24 @@ func TestUpdate_WifeToPersonResetsToMale(t *testing.T) {
 		t.Fatalf("explicit f must win, got %+v %v", p, err)
 	}
 }
+
+func TestUpdate_HusbandCannotBecomeFemale(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(2), Access: "private", Status: "published", CreatedBy: intp(1)}
+	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin")
+	if err == nil || err.Error() != "husband must be male" {
+		t.Fatalf("got %v", err)
+	}
+	if repo.persons[2].Gender == "f" {
+		t.Fatal("must not be saved as female")
+	}
+}
+
+func TestUpdate_FemaleWithoutWivesAllowed(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "C", Kind: "person", Gender: "m", ParentID: intp(2), Access: "private", Status: "published", CreatedBy: intp(1)}
+	p, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin")
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
