@@ -88,6 +88,8 @@ func main() {
 			personsAuth.DELETE("/:id", personHandler.DeletePerson)
 		}
 
+		api.GET("/stats", treeHandler.GetStats)
+
 		// Tree routes
 		tree := api.Group("/tree")
 		tree.Use(middleware.OptionalAuth(cfg.JWTSecret))

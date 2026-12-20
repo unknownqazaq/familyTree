@@ -63,6 +63,11 @@ func (s *TreeService) buildTree(node *models.TreeNode, depth int, userID int) {
 	}
 }
 
+// Stats describes the public tree; it is the same for every caller.
+func (s *TreeService) Stats() (models.PublicStats, error) {
+	return s.personRepo.PublicStats()
+}
+
 func (s *TreeService) GetRoots(userID int) ([]models.Person, error) {
 	if userID > 0 {
 		return s.personRepo.GetRootsForUser(userID)

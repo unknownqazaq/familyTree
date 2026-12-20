@@ -190,6 +190,7 @@ func (m *mockPersonRepo) Ancestries(ids []int) (map[int][]int, error) {
 	}
 	return out, nil
 }
+func (m *mockPersonRepo) PublicStats() (models.PublicStats, error)   { return models.PublicStats{}, nil }
 func (m *mockPersonRepo) AcceptEdit(id int, version time.Time) error { return nil }
 func (m *mockPersonRepo) RevertEdit(p *models.Person, version time.Time, note *string) error {
 	m.reverted, m.savedNote = p, note

@@ -30,6 +30,7 @@ type PersonRepository interface {
 	GetEditSnapshot(id int) (*models.PersonSnapshot, error)
 	GetModerationNote(id int) (*models.ModerationNote, error)
 	ModerationCounts() (models.ModerationCounts, error)
+	PublicStats() (models.PublicStats, error)
 	Publish(id int, version time.Time) error
 	Reject(id int, version time.Time, note *string) error
 	Ancestries(ids []int) (map[int][]int, error)

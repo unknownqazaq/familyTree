@@ -38,6 +38,17 @@ func (h *TreeHandler) GetTree(c *gin.Context) {
 	c.JSON(http.StatusOK, tree)
 }
 
+func (h *TreeHandler) GetStats(c *gin.Context) {
+	stats, err := h.treeService.Stats()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get stats"})
+		return
+	}
+
+	c.Header("Cache-Control", "public, max-age=60")
+	c.JSON(http.StatusOK, stats)
+}
+
 func (h *TreeHandler) GetRoots(c *gin.Context) {
 	persons, err := h.treeService.GetRoots(middleware.GetUserID(c))
 	if err != nil {
