@@ -151,8 +151,8 @@ describe('buildDraft', () => {
     expect(rowState(d, row(d, 'p13'))).toBe('moved')
     expect(toChanges(d)).toEqual([
       { op: 'change', id: 1, parent: { id: 71 } },
-      { op: 'change', id: 13, parent: { id: 70 } },
       { op: 'change', id: 10, parent: { id: 3 } },
+      { op: 'change', id: 13, parent: { id: 70 } },
     ])
   })
 
@@ -245,6 +245,52 @@ describe('declined changes', () => {
     expect(buildDraft(family()).skipped).toEqual([])
   })
 
+  it('names a move to a father who cannot be seen any more', () => {
+    const only = buildDraft(family(), { declined: [item('change', kid(10), { parent_id: null })] })
+    expect(toChanges(only)).toEqual([])
+    expect(only.skipped).toEqual([{ name: 'Абай', action: 'move' }])
+    const both = buildDraft(family(), { declined: [item('change', kid(10), { parent_id: null, name: 'Абайқан' })] })
+    expect(toChanges(both)).toEqual([{ op: 'change', id: 10, name: 'Абайқан' }])
+    expect(both.skipped).toEqual([{ name: 'Абай', action: 'move' }])
+  })
+
+  it('names what the open request has replaced, not what it asks for itself', () => {
+    const changes = [
+      item('change', kid(10), { name: 'Жаңа' }),
+      item('change', kid(12), { parent_id: 2, parent_name: 'Айша' }),
+      item('delete', kid(14), null),
+      item('change', kid(13), { parent_id: 3, parent_name: 'Бану' }),
+    ]
+    const declined = [
+      item('delete', kid(10), null),
+      item('change', kid(12), { parent_id: 2, parent_name: 'Айша' }),
+      item('delete', kid(14), null),
+      item('change', kid(13), { parent_id: 2, parent_name: 'Айша' }),
+    ]
+    const d = buildDraft(family({ changes }), { declined })
+    expect(d.skipped).toEqual([{ name: 'Абай', action: 'delete' }, { name: 'Ғани', action: 'move' }])
+    expect(isDirty(d)).toBe(false)
+  })
+
+  it('names an order that the open request has replaced', () => {
+    const w = family().wives[0]
+    const f = () => {
+      const x = family({ changes: [orderItem(w, [10, 11, 15], [15, 10, 11])] })
+      x.children.push(person(15, 'Ержан', { parent_id: 2 }))
+      return x
+    }
+    expect(buildDraft(f(), { declined: [orderItem(w, [10, 11, 15], [11, 10, 15])] }).skipped).toEqual([{ name: 'Айша', action: 'order' }])
+    expect(buildDraft(f(), { declined: [orderItem(w, [10, 11, 15], [15, 10, 11])] }).skipped).toEqual([])
+  })
+
+  it('does not put a public child under a wife who has become private', () => {
+    const wives = [family().wives[0], wife(3, 'Бану', { ...hidden, children_count: 1 })]
+    const declined = [item('change', kid(10), { parent_id: 3, parent_name: 'Бану', gender: 'f' })]
+    const d = buildDraft(family({ wives }), { declined })
+    expect(toChanges(d)).toEqual([{ op: 'change', id: 10, gender: 'f' }])
+    expect(d.skipped).toEqual([{ name: 'Абай', action: 'move' }])
+  })
+
   it('does not delete someone who still has children', () => {
     const d = buildDraft(family(), { declined: [item('delete', kid(11), null), item('delete', family().wives[1], null)] })
     expect(toChanges(d)).toEqual([])
@@ -305,8 +351,8 @@ describe('toChanges', () => {
     row(d, c).gender = 'f'
     row(d, 'p13').parentKey = w
     expect(toChanges(d)).toEqual([
-      { op: 'change', id: 13, parent: { key: 'n1' } },
       { op: 'add', key: 'n1', parent: { id: 1 }, name: 'Жаңа', gender: 'f', kind: 'wife', private: false },
+      { op: 'change', id: 13, parent: { key: 'n1' } },
       { op: 'add', key: 'n2', parent: { key: 'n1' }, name: 'Бала', gender: 'f', kind: 'person', private: false },
     ])
   })
@@ -621,6 +667,12 @@ describe('a rejected head', () => {
     expect(summary(d, {}).review).toEqual([])
   })
 
+  it('is submitted again with a new grandchild too, as the server does', () => {
+    const d = buildDraft(rejectedHead(13, {}))
+    setParent(d, named(d, 'Жаңа'), { id: 13, name: 'Ғани' })
+    expect(lines(summary(d, {}).review)).toEqual([['resubmit', 'p1'], ['add', 'n1']])
+  })
+
   it('brings a rejected wife as well', () => {
     const f = rejectedHead(13, {})
     f.wives[0] = { ...f.wives[0], ...rejected }
@@ -809,6 +861,21 @@ describe('setParent', () => {
     expect(toChanges(d)).toEqual([{ op: 'order', parent: { id: 2 }, children: [{ id: 11 }, { id: 15 }, { id: 10 }] }])
   })
 
+  it('shows new rows before those who were moved, as the server will place them', () => {
+    const d = buildDraft(family())
+    setParent(d, 'p10', 'p3')
+    const first = named(d, 'Бір', { parentKey: 'p3' })
+    const second = addRow(d, { parentKey: 'p3' })
+    expect(keys(d, 'p3')).toEqual(['p12', first, second, 'p10'])
+    expect(toChanges(d).some((c) => c.op === 'order')).toBe(false)
+    moveRow(d, second, -1) // still empty, but placed by hand
+    const third = named(d, 'Үш', { parentKey: 'p3' })
+    expect(keys(d, 'p3')).toEqual(['p12', second, first, 'p10', third])
+    expect(toChanges(d).at(-1)).toEqual({ op: 'order', parent: { id: 3 }, children: [{ id: 12 }, { key: first }, { id: 10 }, { key: third }] })
+    const r = rebase(d, family())
+    expect(keys(r.draft, 'p3')).toEqual(keys(d, 'p3'))
+  })
+
   it('goes back to the place the request asks for', () => {
     const d = buildDraft(family({ changes: [orderItem(family().wives[0], [10, 11], [11, 10])] }))
     setParent(d, 'p11', 'p1')
@@ -888,13 +955,13 @@ describe('moveKids and restoreRow', () => {
     const d = buildDraft(family())
     const key = named(d, 'Жаңа', { parentKey: 'p2' })
     expect(moveKids(d, 'p2', [{ id: 10 }, { id: 11 }, row(d, key)], 'p3')).toBe(true)
-    expect(keys(d, 'p3')).toEqual(['p12', 'p10', 'p11', key])
+    expect(keys(d, 'p3')).toEqual(['p12', key, 'p10', 'p11'])
     expect(deleteBlock(d, 'p2')).toBe(0)
     row(d, 'p2').deleted = true
     setParent(d, 'p11', 'p1') // now the author's own wish
     restoreRow(d, 'p2')
     expect(keys(d, 'p2')).toEqual(['p10', key])
-    expect(toChanges(d).map((c) => [c.op, c.id])).toEqual([['change', 11], ['add', undefined]])
+    expect(toChanges(d).map((c) => [c.op, c.id])).toEqual([['add', undefined], ['change', 11]])
   })
 
   it('moves all or nobody', () => {
@@ -922,6 +989,77 @@ describe('moveKids and restoreRow', () => {
     expect(toChanges(d)).toEqual([{ op: 'change', id: 20, name: 'Жаңа' }])
     const r = rebase(d, family({ version: 'v2', changes }))
     expect(toChanges(r.draft)).toEqual(toChanges(d))
+  })
+
+  it('leaves alone a move that was not made for the deletion', () => {
+    const changes = [item('change', person(20, 'Немере', { parent_id: 14 }), { parent_id: 13, parent_name: 'Ғани' })]
+    const asked = [{ op: 'change', id: 20, parent: { id: 13 } }]
+    const d = buildDraft(family({ changes }))
+    row(d, 'p14').deleted = true
+    restoreRow(d, 'p14')
+    expect(toChanges(d)).toEqual(asked)
+    // Another father was chosen for the deletion: back to the one of the request.
+    moveKids(d, 'p14', [person(20, 'Немере', { parent_id: 14 })], 'p1')
+    moveKids(d, 'p14', [person(20, 'Немере', { parent_id: 14 })], { id: 70, name: 'Құмар', access: 'public' })
+    expect(toChanges(d)).toEqual([{ op: 'change', id: 20, parent: { id: 70 } }])
+    restoreRow(d, 'p14')
+    expect(toChanges(d)).toEqual(asked)
+    expect(isDirty(d)).toBe(false)
+  })
+
+  for (const order of [['p3', 'p2'], ['p2', 'p3']]) {
+    it(`undoes two chained deletions of wives, ${order.join(' then ')}`, () => {
+      const d = buildDraft(family())
+      moveKids(d, 'p3', [{ id: 12 }], 'p2')
+      row(d, 'p3').deleted = true
+      moveKids(d, 'p2', d.rows.filter((r) => r.parentKey === 'p2'), 'p1')
+      row(d, 'p2').deleted = true
+      expect(keys(d, 'p1')).toEqual(['p2', 'p3', 'p13', 'p14', 'p10', 'p11', 'p12'])
+      order.forEach((key) => restoreRow(d, key))
+      expect(keys(d, 'p3')).toEqual(['p12'])
+      expect(keys(d, 'p2')).toEqual(['p10', 'p11'])
+      expect(toChanges(d)).toEqual([])
+    })
+
+    it(`undoes two chained deletions of brothers, ${order.join(' then ')}`, () => {
+      const [first, second] = order[0] === 'p3' ? ['p14', 'p13'] : ['p13', 'p14']
+      const d = buildDraft(withChild(14, { children_count: 1 }))
+      moveKids(d, 'p14', [person(20, 'Немере', { parent_id: 14 })], 'p13')
+      row(d, 'p14').deleted = true
+      expect(deleteBlock(d, 'p13', () => [])).toBe(1)
+      // Nobody shows the panel who is on the way to 13: they go along.
+      expect(moveKids(d, 'p13', [], 'p1')).toBe(true)
+      expect(deleteBlock(d, 'p13', () => [])).toBe(0)
+      row(d, 'p13').deleted = true
+      expect(summary(d, {}).review.find((l) => l.key === 'p20').was.parentName).toBe('Дос')
+      restoreRow(d, first)
+      restoreRow(d, second)
+      expect(d.outside.size).toBe(0)
+      expect(toChanges(d)).toEqual([])
+    })
+  }
+
+  it('puts back an order made by hand, whoever was deleted in between', () => {
+    const d = buildDraft(family())
+    moveRow(d, 'p10', 1)
+    const asked = toChanges(d)
+    row(d, 'p10').deleted = true
+    moveKids(d, 'p2', [{ id: 11 }], 'p3')
+    row(d, 'p2').deleted = true
+    restoreRow(d, 'p2')
+    restoreRow(d, 'p10')
+    expect(keys(d, 'p2')).toEqual(['p11', 'p10'])
+    expect(toChanges(d)).toEqual(asked)
+  })
+
+  it('puts back a child who was deleted after the move', () => {
+    const d = buildDraft(family())
+    moveKids(d, 'p3', [{ id: 12 }], 'p2')
+    row(d, 'p3').deleted = true
+    row(d, 'p12').deleted = true
+    restoreRow(d, 'p3')
+    restoreRow(d, 'p12')
+    expect(toChanges(d)).toEqual([])
   })
 
   it('keeps the new name that the request asks for', () => {

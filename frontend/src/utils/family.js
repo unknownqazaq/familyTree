@@ -26,7 +26,10 @@
  * @property {boolean} resubmit  a rejected person is submitted again as they are
  * @property {Ref|null} movedTo  the new father when he is not the head: the row
  *   is still shown where it was. Use setParent to change it or parentKey
- * @property {string|null} movedFor  moved away so that this parent can be deleted
+ * @property {{ key: string, parentKey: string, movedTo: Ref|null, order?: string[]|null }[]} movedFor
+ *   the moves made so that somebody (key) can be deleted, oldest first, with
+ *   the place before each, and the rows there if they stood in an order made by
+ *   hand: restoreRow goes back there
  * @property {boolean} locked  read only
  * @property {object|null} was  the person as the server has them (FamilyMember
  *   with `parentKey`), null for a new one
@@ -36,6 +39,7 @@
  * @property {string} name
  * @property {number|null} parentId
  * @property {Ref|null} toRef  the new father
+ * @property {{ key: string, toRef: Ref|null }[]} [movedFor]  as of a Row
  * @property {string} [access]  with `status`: as the server has them. Without
  * @property {string} [status]  them the person counts as published.
  * The rest comes from the open request or from moveKids: gender, kind,
@@ -95,8 +99,8 @@ const wivesFirst = (list) => [...list.filter(isWife), ...list.filter((p) => !isW
 /** The children of the parent as the server has them, in its order. */
 const standing = (family, parentKey) =>
   [...family.wives, ...family.children].filter((m) => keyOf(m.parent_id) === parentKey).map((m) => keyOf(m.id))
-/** The rows that are to be children of the parent, in their present order. */
-const keysUnder = (draft, parentKey) => wivesFirst(draft.rows.filter((r) => parentOf(r) === parentKey)).map((r) => r.key)
+/** The rows shown under the parent, in their present order. */
+const shownUnder = (draft, parentKey) => wivesFirst(draft.rows.filter((r) => r.parentKey === parentKey))
 
 function rowOf(member) {
   const parentKey = keyOf(member.parent_id)
@@ -112,7 +116,7 @@ function rowOf(member) {
     deleted: false,
     resubmit: false,
     movedTo: null,
-    movedFor: null,
+    movedFor: [],
     locked: member.locked,
     was: { ...member, parentKey },
   }
@@ -162,14 +166,22 @@ function layOpen(draft, changes) {
 /** Nobody can be deleted before the children have left: their moves are for that. */
 function markMovedFor(draft) {
   const rows = rowsByKey(draft)
+  const isDeleted = (key) => !!rows.get(key)?.deleted
   for (const row of draft.rows) {
-    if (rows.get(row.was.parentKey)?.deleted && parentOf(row) !== row.was.parentKey) row.movedFor = row.was.parentKey
+    const { parentKey } = row.was
+    if (isDeleted(parentKey) && parentOf(row) !== parentKey) row.movedFor = [{ key: parentKey, parentKey, movedTo: null }]
+  }
+  for (const out of draft.outside.values()) {
+    const key = keyOf(out.parentId)
+    if (isDeleted(key) && out.toRef) out.movedFor = [{ key, toRef: null }]
   }
 }
 
 /** The parent the change asks for; null when it does not, or they are not seen any more. */
 const askedParent = ({ before, after }) =>
   after?.parent_id != null && after.parent_id !== before.parent_id ? { id: after.parent_id, name: after.parent_name ?? '' } : null
+/** It asked for a new father whom the author does not see any more. */
+const asksForUnseen = ({ before, after }) => before?.parent_id != null && !!after && after.parent_id == null
 
 function layChange(draft, row, item) {
   const { before, after } = item
@@ -178,26 +190,53 @@ function layChange(draft, row, item) {
   const parent = askedParent(item)
   if (!parent) return
   const key = keyOf(parent.id)
-  if (!inFamily(draft, key)) row.movedTo = parent
-  else {
-    row.parentKey = key
-    settle(draft, row)
-  }
+  relocate(draft, row, inFamily(draft, key) ? { parentKey: key } : { movedTo: parent })
 }
 
-/** Puts the row where the server will have it: last, or in its old place when it is back. */
-function settle(draft, row) {
+/** Changes the parent of the row and finds the place for it there. */
+function relocate(draft, row, { parentKey = row.parentKey, movedTo = null, movedFor = [] }) {
+  const byHand = isByHand(draft, parentKey)
+  Object.assign(row, { parentKey, movedTo, movedFor })
+  settle(draft, row, byHand)
+}
+
+/**
+ * Puts the row where the server will have it. In an order made by hand that is
+ * its old place when it is back there, else the last one.
+ */
+function settle(draft, row, byHand) {
   const at = draft.rows.findIndex((r) => r.key === row.key)
   if (at < 0) return // the head
+  if (!byHand) {
+    arrange(draft, row.parentKey, untouched(draft, row.parentKey, shownUnder(draft, row.parentKey)))
+    return
+  }
   const [moved] = draft.rows.splice(at, 1)
   const asked = draft.orders.get(row.parentKey)
   const order = asked?.includes(row.key) ? asked : standing(draft.family, row.parentKey)
   const place = order.indexOf(row.key)
-  const indexOf = (key) => draft.rows.findIndex((r) => r.key === key && parentOf(r) === row.parentKey)
+  const indexOf = (key) => draft.rows.findIndex((r) => r.key === key && r.parentKey === row.parentKey)
   const before = order.slice(0, Math.max(place, 0)).reverse().map(indexOf).find((i) => i >= 0)
   const after = place < 0 ? undefined : order.slice(place + 1).map(indexOf).find((i) => i >= 0)
   draft.rows.splice(before != null ? before + 1 : (after ?? draft.rows.length), 0, moved)
 }
+
+/**
+ * The rows under the parent stand as the author or the open request wants.
+ * Empty and deleted ones count: they have their places, if somebody wants them back.
+ */
+function isByHand(draft, parentKey) {
+  if (!draft.orders.has(parentKey)) return false
+  const shown = shownUnder(draft, parentKey)
+  const keys = shown.map((r) => r.key)
+  if (!same(keys, untouched(draft, parentKey, shown)) || orderOf(draft, peopleOf(draft), parentKey)) return true
+  // So few may be left that the order asked for does not show, until one comes back.
+  const asked = draft.orders.get(parentKey)
+  return !!asked && agree(asked, keys) && !agree(asked, standing(draft.family, parentKey))
+}
+
+/** Those who are in both lists go in the same order. */
+const agree = (a, b) => same(a.filter((k) => b.includes(k)), b.filter((k) => a.includes(k)))
 
 /** The children of the head and of his wives are the family. */
 const inFamily = (draft, parentKey) =>
@@ -232,7 +271,7 @@ function layOrder(draft, item) {
 /** Puts the rows of the parent in the order of the keys, the others after them. */
 function arrange(draft, parentKey, keys) {
   const slots = []
-  draft.rows.forEach((r, i) => parentOf(r) === parentKey && slots.push(i))
+  draft.rows.forEach((r, i) => r.parentKey === parentKey && slots.push(i))
   const place = (r) => (keys.includes(r.key) ? keys.indexOf(r.key) : keys.length)
   const sorted = slots.map((i) => draft.rows[i]).sort((a, b) => place(a) - place(b))
   slots.forEach((slot, i) => {
@@ -242,30 +281,51 @@ function arrange(draft, parentKey, keys) {
 
 /**
  * Puts back what a moderator declined, if the person is still as they were
- * then. The rest goes to `skipped`, but for what is as asked by now.
+ * then. The rest goes to `skipped`, but for what is as asked by now and what the
+ * open request asks for itself.
  */
 function layDeclined(draft, items) {
   const rows = rowsByKey(draft)
   const isAs = (row, state) =>
     !!state && state.name === row.was.name && state.gender === row.was.gender && keyOf(state.parent_id) === row.was.parentKey
-  const skip = ({ before, after, action }) => {
-    const names = { add: 'add', readd: 'resubmit', change: askedParent({ before: before ?? {}, after }) ? 'move' : 'change' }
-    draft.skipped.push({ name: (before ?? after).name, action: names[action] ?? action })
+  const isAsked = (row, item) => {
+    if (item.action === 'delete') return row.deleted
+    const { before, after } = item
+    const parent = askedParent(item)
+    return (
+      !row.deleted &&
+      !asksForUnseen(item) &&
+      (after.name === before.name || clean(after.name) === clean(row.name)) &&
+      (after.gender === before.gender || after.gender === row.gender) &&
+      (!parent || keyOf(parent.id) === parentOf(row))
+    )
+  }
+  const skip = (item) => {
+    const { before, after } = item
+    const isMove = asksForUnseen(item) || (before && askedParent(item))
+    const names = { add: 'add', readd: 'resubmit', change: isMove ? 'move' : 'change' }
+    draft.skipped.push({ name: (before ?? after).name, action: names[item.action] ?? item.action })
   }
   const deleted = []
   for (const item of items) {
     if (item.action === 'order') continue
     const row = rows.get(keyOf(item.person_id))
     if (!row || row.locked) skip(item)
-    else if (isEdited(row)) continue // the open request asks for something newer
     else if (item.action === 'add' || item.action === 'readd') row.resubmit = isRejected(row.was)
-    else if (isAs(row, item.before)) {
-      if (item.action === 'change') layChange(draft, row, item)
-      else {
-        row.deleted = true
-        deleted.push({ row, item })
-      }
-    } else if (!isAs(row, item.after)) skip(item)
+    else if (isAs(row, item.after)) continue
+    else if (isEdited(row)) {
+      if (!isAsked(row, item)) skip(item)
+    } else if (!isAs(row, item.before)) skip(item)
+    else if (item.action === 'delete') {
+      row.deleted = true
+      deleted.push({ row, item })
+    } else {
+      const parent = askedParent(item)
+      const canGo = !asksForUnseen(item) && (!parent || canMoveRow(draft, row, parent))
+      if (!canGo) skip(item)
+      // The name and the gender still apply without the move.
+      layChange(draft, row, canGo ? item : { ...item, after: { ...item.after, parent_id: null } })
+    }
   }
   // A child that stays keeps the mother as well, so ask until nobody is blocked.
   const blocked = () => deleted.find(({ row }) => row.deleted && deleteBlock(draft, row.key) > 0)
@@ -274,12 +334,13 @@ function layDeclined(draft, items) {
     skip(found.item)
   }
   for (const item of items) {
+    if (item.action !== 'order') continue
     const key = keyOf(item.person_id)
-    if (item.action !== 'order' || draft.orders.has(key)) continue
+    const ids = (state) => (state?.order ?? []).map((p) => keyOf(p.id))
     const now = standing(draft.family, key)
-    const isNow = (state) => same(now, (state?.order ?? []).map((p) => keyOf(p.id)))
-    if (inFamily(draft, key) && isNow(item.before)) layOrder(draft, item)
-    else if (!isNow(item.after)) skip(item)
+    if (same(now, ids(item.after)) || same(draft.orders.get(key), ids(item.after))) continue
+    if (!draft.orders.has(key) && inFamily(draft, key) && same(now, ids(item.before))) layOrder(draft, item)
+    else skip(item)
   }
   markMovedFor(draft)
 }
@@ -334,11 +395,13 @@ export function addRow(draft, { kind = 'person', parentKey }) {
     deleted: false,
     resubmit: false,
     movedTo: null,
-    movedFor: null,
+    movedFor: [],
     locked: false,
     was: null,
   }
+  const byHand = isByHand(draft, parentKey)
   draft.rows.push(row)
+  settle(draft, row, byHand)
   followRules(draft)
   return row.key
 }
@@ -382,21 +445,14 @@ export function setParent(draft, key, parent) {
   if (!row || !canMoveRow(draft, row, ref)) return false
   const target = refKey(ref)
   if (target === parentOf(row)) return true
-  row.movedFor = null
-  if (inFamily(draft, target)) {
-    row.movedTo = null
-    row.parentKey = target
-  } else {
-    row.movedTo = ref
-    if (row.was) row.parentKey = row.was.parentKey
-  }
-  settle(draft, row)
+  relocate(draft, row, inFamily(draft, target) ? { parentKey: target } : { parentKey: row.was?.parentKey, movedTo: ref })
   followRules(draft)
   return true
 }
 
 /**
- * Moves the children of someone who is to be deleted, all or none.
+ * Moves the children of someone who is to be deleted, all or none. People
+ * outside the family who are on their way there in this draft go along.
  * @param {Draft} draft
  * @param {string} key
  * @param {object[]} kids  rows of the draft, or people with the fields of
@@ -409,40 +465,65 @@ export function moveKids(draft, key, kids, parent) {
   const from = rows.get(key)
   const ref = refFrom(draft, parent)
   if (!from || refKey(ref) === key) return false
-  const all = kids.map((kid) => ({ kid, row: rows.get(kid.key ?? keyOf(kid.id)) }))
+  const coming = [...draft.outside]
+    .filter(([id, o]) => o.toRef && !o.deleted && refKey(o.toRef) === key && !kids.some((k) => k.id === id))
+    .map(([id, o]) => ({ ...o, id }))
+  const all = [...kids, ...coming].map((kid) => ({ kid, row: rows.get(kid.key ?? keyOf(kid.id)) }))
   const canGo = ({ kid, row }) =>
     row
       ? canMoveRow(draft, row, ref)
       : canMove(draft, { key: keyOf(kid.id), kind: kid.kind, isPublic: kid.access !== 'private' }, ref)
   if (!all.every(canGo)) return false
+  const order = isByHand(draft, key) ? shownUnder(draft, key).map((r) => r.key) : null
+  // Choosing another father again is still the same move.
+  const withStep = (steps, step) => (steps.some((s) => s.key === key) ? steps : [...steps, { key, ...step }])
   for (const { kid, row } of all) {
     if (row) {
+      const { movedFor, parentKey, movedTo } = row
+      if (parentOf(row) === refKey(ref)) continue
       setParent(draft, row.key, ref)
-      row.movedFor = key
-    } else {
-      const { name, gender, kind, access, status, in_request, was_public, children_count } = kid
-      const known = { name, gender, kind, access, status, in_request, was_public, children_count }
-      draft.outside.set(kid.id, { ...draft.outside.get(kid.id), ...known, parentId: from.id, parentName: from.name, toRef: ref })
+      row.movedFor = withStep(movedFor, { parentKey, movedTo, order })
+      continue
     }
+    const { name, gender, kind, access, status, in_request, was_public, children_count } = kid
+    const old = draft.outside.get(kid.id)
+    const parentId = kid.parent_id ?? old?.parentId ?? from.id
+    draft.outside.set(kid.id, {
+      ...old,
+      ...{ name, gender, kind, access, status, in_request, was_public, children_count },
+      parentId,
+      parentName: parentId === from.id ? from.was.name : old?.parentName,
+      toRef: ref,
+      movedFor: withStep(old?.movedFor ?? [], { toRef: old?.toRef ?? null }),
+    })
   }
   return true
 }
 
 /**
- * Takes a deletion back together with the moves of the children made for it.
+ * Takes a deletion back together with the moves made for it, and those that
+ * came after them for other deletions.
  * @returns {boolean} false for an unknown key
  */
 export function restoreRow(draft, key) {
   const row = rowsByKey(draft).get(key)
   if (!row) return false
   row.deleted = false
-  for (const kid of draft.rows.filter((r) => r.movedFor === key)) setParent(draft, kid.key, key)
-  if (!row.id || inFamily(draft, key)) return true
-  for (const [id, out] of [...draft.outside]) {
-    if (out.parentId !== row.id || !out.toRef) continue
-    if (out.deleted || out.newName != null || out.newGender != null) out.toRef = null
-    else draft.outside.delete(id)
+  const stepOf = (p) => (p.movedFor ?? []).findIndex((s) => s.key === key)
+  for (const kid of draft.rows.filter((r) => stepOf(r) >= 0)) {
+    const at = stepOf(kid)
+    const { parentKey, movedTo, order } = kid.movedFor[at]
+    relocate(draft, kid, { parentKey, movedTo, movedFor: kid.movedFor.slice(0, at) })
+    if (order && parentKey === key) arrange(draft, key, order)
   }
+  for (const [id, out] of [...draft.outside]) {
+    const at = stepOf(out)
+    if (at < 0) continue
+    out.toRef = out.movedFor[at].toRef
+    out.movedFor = out.movedFor.slice(0, at)
+    if (!out.toRef && !out.deleted && out.newName == null && out.newGender == null) draft.outside.delete(id)
+  }
+  followRules(draft)
   return true
 }
 
@@ -557,7 +638,7 @@ function peopleOf(draft, staff = false) {
       childrenCount: o.children_count ?? 0,
     })
   }
-  if (!staff) bringRejected(people) // a save of staff submits nobody
+  if (!staff) bringRejected(people, draft.head.key) // a save of staff submits nobody
   return people
 }
 
@@ -566,11 +647,21 @@ const isRenamed = (p) => !p.added && (p.name !== p.was.name || p.gender !== p.wa
 const isChanged = (p) => p.added || p.gone || p.resubmit || isMoved(p) || isRenamed(p)
 const isPublished = (p) => !p.added && isPublic(p) && p.status === 'published'
 
+function isBelow(people, p, key) {
+  const seen = new Set()
+  for (let up = people.get(p.parent); up && !seen.has(up); up = people.get(up.parent)) {
+    if (up.key === key) return true
+    seen.add(up)
+  }
+  return false
+}
+
 /**
  * A public person can be submitted only together with a rejected father, mother
- * or mother's husband: those are submitted again too.
+ * or mother's husband: those are submitted again too. The head is with anyone new
+ * below him, however far: so does the server.
  */
-function bringRejected(people) {
+function bringRejected(people, headKey) {
   const bring = (p) => {
     if (!p || !isRejected(p) || isChanged(p)) return
     p.resubmit = true
@@ -583,6 +674,7 @@ function bringRejected(people) {
   }
   for (const p of [...people.values()]) {
     if (isPublic(p) && !p.gone && (p.added || isMoved(p) || (isRejected(p) && isChanged(p)))) withParents(p)
+    if (p.added && isPublic(p) && isBelow(people, p, headKey)) bring(people.get(headKey))
   }
 }
 
@@ -617,25 +709,26 @@ function orderOf(draft, people, parentKey) {
   const keys = children.map((p) => p.key)
   if (keys.length < 2) return null
   const asked = draft.orders.get(parentKey)
-  const common = (list) => list.filter((k) => keys.includes(k))
-  const isIn = (list) => same(common(list), keys.filter((k) => list.includes(k)))
   // The request may ask for what looks like the order there is, as long as that
   // one is only by the alphabet. Once all have their places it asks for nothing.
   const hasPlace = (p) => p.added || (p.was.parent === parentKey && p.place != null)
-  const stillAsked = asked && common(asked).length > 1 && isIn(asked) && !children.every(hasPlace)
-  return stillAsked || !isIn(untouched(draft, parentKey, children)) ? keys : null
+  const stillAsked = asked?.filter((k) => keys.includes(k)).length > 1 && agree(asked, keys) && !children.every(hasPlace)
+  return stillAsked || !same(keys, untouched(draft, parentKey, children)) ? keys : null
 }
 
-/** Keys of the children as they stand when nobody moves a row: those who were there, new ones, then those who come. */
+/**
+ * Keys of the children, rows or people, as the server will place them when
+ * nobody moves a row: those who were there, new ones, then those who come.
+ */
 function untouched(draft, parentKey, children) {
   const stood = standing(draft.family, parentKey)
   const members = [...draft.family.wives, ...draft.family.children].map((m) => keyOf(m.id))
   const at = (list, key) => (list.includes(key) ? list.indexOf(key) : list.length)
-  const rank = (p) => {
-    if (stood.includes(p.key)) return [0, stood.indexOf(p.key)]
-    return p.added ? [1, Number(p.key.slice(1))] : [2, at(members, p.key)]
+  const rank = ({ key }) => {
+    if (stood.includes(key)) return [0, stood.indexOf(key)]
+    return key[0] === 'n' ? [1, Number(key.slice(1))] : [2, at(members, key)]
   }
-  const ranked = children.map((p) => ({ ...p, rank: rank(p) }))
+  const ranked = children.map(({ key, kind }) => ({ key, kind, rank: rank({ key }) }))
   return wivesFirst(ranked.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1])).map((p) => p.key)
 }
 
@@ -852,8 +945,7 @@ function mergeRow(row, from, to, { fresh, hasLeft, conflicts }) {
     if (isMine) conflicts.add(row.key)
     return
   }
-  const live = { name: to.was.name, gender: to.was.gender, parentKey: to.was.parentKey, movedTo: null, movedFor: null }
-  const stands = parentOf(to)
+  const live = { name: to.was.name, gender: to.was.gender, parentKey: to.was.parentKey, movedTo: null, movedFor: [] }
   for (const part of PARTS) {
     // Put back by the author means «as it is», whatever that is now.
     if (part.of(row) !== part.of(from)) part.copy(to, part.of(row) === part.was(row) ? live : row)
@@ -863,7 +955,6 @@ function mergeRow(row, from, to, { fresh, hasLeft, conflicts }) {
     PARENT.copy(to, live)
     conflicts.add(row.key)
   }
-  if (parentOf(to) !== stands) settle(fresh, to)
   if (parentOf(to) !== to.was.parentKey && isPublic(to.was) && takesOnlyPrivate(fresh, parentOf(to), to.movedTo)) conflicts.add(row.key)
   if (row.deleted !== from.deleted) to.deleted = row.deleted
   if (row.resubmit !== from.resubmit) to.resubmit = row.resubmit && isRejected(to.was)
@@ -887,19 +978,17 @@ function mergeOutside(draft, base, fresh, { hasLeft, conflicts }) {
 }
 
 function mergeOrders(draft, base, fresh, conflicts) {
-  const ask = (d, key) => (d.orders.has(key) ? orderOf(d, peopleOf(d), key) : null)
-  for (const key of new Set([...draft.orders.keys(), ...fresh.orders.keys()])) {
-    if (!rowsByKey(fresh).has(key)) continue
+  const byHand = (d, key) => (isByHand(d, key) ? shownUnder(d, key).map((r) => r.key) : null)
+  for (const { key } of [fresh.head, ...fresh.rows.filter(isWife)]) {
     const live = standing(fresh.family, key)
-    const mine = ask(draft, key)
-    if (!same(mine, ask(base, key))) {
-      if (!fresh.orders.has(key)) fresh.orders.set(key, null)
-      arrange(fresh, key, mine ? keysUnder(draft, key) : live)
-    }
+    const mine = byHand(draft, key)
+    if (!same(mine, byHand(base, key))) {
+      if (mine && !fresh.orders.has(key)) fresh.orders.set(key, null)
+      arrange(fresh, key, mine ?? untouched(fresh, key, shownUnder(fresh, key)))
+    } else arrange(fresh, key, fresh.orders.get(key) ?? untouched(fresh, key, shownUnder(fresh, key)))
     // Asked for by the author or by the open request, it would replace what
     // somebody else has put in order since.
     const before = standing(draft.family, key)
-    const moved = !same(before.filter((k) => live.includes(k)), live.filter((k) => before.includes(k)))
-    if (moved && ask(fresh, key)) conflicts.add(key)
+    if (!agree(before, live) && fresh.orders.has(key) && orderOf(fresh, peopleOf(fresh), key)) conflicts.add(key)
   }
 }
