@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -121,11 +122,29 @@ func (h *AdminHandler) RevertEdit(c *gin.Context) {
 func (h *AdminHandler) CreateBackup(c *gin.Context) {
 	backup, err := h.backupService.CreateBackup()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		answerBackupError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, backup)
+}
+
+// answerBackupError names the known causes in "reason"; the rest is only logged.
+func answerBackupError(c *gin.Context, err error) {
+	status, reason := http.StatusInternalServerError, "failed"
+	switch {
+	case errors.Is(err, services.ErrBackupBusy):
+		status, reason = http.StatusConflict, "busy"
+	case errors.Is(err, services.ErrBackupNotFound):
+		status, reason = http.StatusNotFound, "not_found"
+	case errors.Is(err, services.ErrBackupIncomplete):
+		status, reason = http.StatusUnprocessableEntity, "incomplete"
+	case errors.Is(err, services.ErrRestoreFailed):
+	default:
+		log.Printf("backup: %v", err)
+		err = errors.New("backup operation failed")
+	}
+	c.JSON(status, gin.H{"error": err.Error(), "reason": reason})
 }
 
 func (h *AdminHandler) ListBackups(c *gin.Context) {
@@ -139,18 +158,13 @@ func (h *AdminHandler) ListBackups(c *gin.Context) {
 }
 
 func (h *AdminHandler) Restore(c *gin.Context) {
-	filename := c.Param("name")
-	if filename == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "backup name required"})
+	safety, err := h.backupService.Restore(c.Param("name"))
+	if err != nil {
+		answerBackupError(c, err)
 		return
 	}
 
-	if err := h.backupService.Restore(filename); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "database restored from backup"})
+	c.JSON(http.StatusOK, gin.H{"message": "database restored from backup", "safety_backup": safety.Name})
 }
 
 func (h *AdminHandler) GetRecentPersons(c *gin.Context) {

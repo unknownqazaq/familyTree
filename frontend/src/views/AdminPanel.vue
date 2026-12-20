@@ -19,13 +19,13 @@
       <h3>{{ t('admin.backupsTitle') }}</h3>
 
       <div class="backup-actions">
-        <button class="btn-primary" @click="createBackup" :disabled="backupLoading">
+        <button class="btn-primary" @click="createBackup" :disabled="busy">
           {{ backupLoading ? t('admin.creating') : t('admin.createBackup') }}
         </button>
       </div>
 
-      <p v-if="backupMessage" class="success-msg">{{ backupMessage }}</p>
-      <p v-if="backupError" class="error-msg">{{ backupError }}</p>
+      <p v-if="backupMessage" class="success-msg" role="status">{{ backupMessage }}</p>
+      <p v-if="backupError" class="error-msg" role="alert">{{ backupError }}</p>
 
       <div v-if="backups.length > 0" class="backup-list">
         <table>
@@ -43,8 +43,8 @@
               <td>{{ formatSize(backup.size) }}</td>
               <td>{{ backup.created_at }}</td>
               <td>
-                <button class="btn-danger" @click="restoreBackup(backup.name)">
-                  {{ t('admin.restore') }}
+                <button class="btn-danger" :disabled="busy" @click="restoreBackup(backup)">
+                  {{ restoring === backup.name ? t('admin.restoring') : t('admin.restore') }}
                 </button>
               </td>
             </tr>
@@ -58,12 +58,18 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
+import { useModerationStore } from '../stores/moderation'
+import { useSearchStore } from '../stores/search'
+import { useTreeStore } from '../stores/tree'
 
 const backups = ref([])
 const backupLoading = ref(false)
+/** Name of the copy being restored. */
+const restoring = ref('')
+const busy = computed(() => backupLoading.value || !!restoring.value)
 const backupMessage = ref('')
 const backupError = ref('')
 
@@ -104,20 +110,35 @@ async function createBackup() {
     backupMessage.value = t('admin.backupCreated', { name: data.name })
     await fetchBackups()
   } catch (e) {
-    backupError.value = e.response?.data?.error || t('admin.createFailed')
+    backupError.value = reasonText(e, 'admin.createFailed')
   } finally {
     backupLoading.value = false
   }
 }
 
-async function restoreBackup(name) {
-  if (!confirm(t('admin.restoreConfirm', { name }))) return
+/** The server's reason in words; `fallback` is the key for an unknown one. */
+function reasonText(e, fallback) {
+  const reason = e.response?.data?.reason
+  return ['busy', 'not_found', 'incomplete'].includes(reason) ? t(`admin.backupReason.${reason}`) : t(fallback)
+}
 
+async function restoreBackup({ name, created_at }) {
+  if (busy.value || !confirm(t('admin.restoreConfirm', { name, date: created_at }))) return
+
+  restoring.value = name
+  backupMessage.value = ''
+  backupError.value = ''
   try {
-    await api.post(`/admin/restore/${name}`)
-    backupMessage.value = t('admin.restoreSuccess')
+    const { data } = await api.post(`/admin/restore/${encodeURIComponent(name)}`)
+    // whatever was loaded before describes the replaced database
+    for (const store of [useTreeStore(), useSearchStore(), useModerationStore()]) store.reset()
+    backupMessage.value = t('admin.restoreSuccess', { name: data.safety_backup })
+    await Promise.all([fetchBackups(), fetchRecentPersons()])
   } catch (e) {
-    backupError.value = e.response?.data?.error || t('admin.restoreFailed')
+    // no answer at all: the server may still be at work or already done
+    backupError.value = e.response ? reasonText(e, 'admin.restoreFailed') : t('admin.restoreUnknown')
+  } finally {
+    restoring.value = ''
   }
 }
 
