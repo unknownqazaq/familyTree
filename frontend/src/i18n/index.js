@@ -84,6 +84,7 @@ export const messages = {
       isWifeHint: "Her children are her husband's sons. She is not counted as a generation.",
       isDaughter: 'Daughter',
       isDaughterHint: 'Tick if this is a daughter, not a son',
+      locked: 'While the record is in a request, this cannot be changed here.',
       errors: {
         wifeNeedsParent: 'A wife needs a parent: choose her husband',
         parentIsWife: 'The chosen parent is a wife; a wife cannot be recorded under a wife',
@@ -323,6 +324,10 @@ export const messages = {
       saveFailed: 'Failed to save person',
       saveFailedHint: 'Please check that the backend server is running and you are logged in. Try logging out and back in.',
       deleteFailed: 'Failed to delete person',
+      locked: 'This record is part of a request: its father, access and deletion are changed in the family panel.',
+      lockedStaff: 'This record is part of an open request: its father, access and deletion can be changed once it is decided.',
+      lockedOther: 'This record is still in review: its father, access and deletion cannot be changed yet.',
+      joinedRequest: 'While you were editing, the record became part of a request: its father and access cannot be changed here any more. The rest is still in the form, save again.',
       excel: {
         title: 'Excel Import / Export',
         description: 'Upload many persons at once from an Excel file or export current cards.',
@@ -901,6 +906,7 @@ export const messages = {
       isWifeHint: 'Её дети — сыновья мужа. Она не считается коленом.',
       isDaughter: 'Дочь',
       isDaughterHint: 'Отметьте, если это дочь, а не сын',
+      locked: 'Пока запись в заявке, здесь это не изменить.',
       errors: {
         wifeNeedsParent: 'У жены должен быть родитель: выберите мужа',
         parentIsWife: 'Выбранный родитель — жена; жену нельзя записать под женой',
@@ -1140,6 +1146,10 @@ export const messages = {
       saveFailed: 'Не удалось сохранить человека',
       saveFailedHint: 'Проверьте, что сервер запущен и вы авторизованы. Попробуйте выйти и войти снова.',
       deleteFailed: 'Не удалось удалить человека',
+      locked: 'Эта запись входит в заявку: отца, доступ и удаление меняют в панели семьи.',
+      lockedStaff: 'Эта запись входит в открытую заявку: отца, доступ и удаление можно изменить после её решения.',
+      lockedOther: 'Эта запись ещё на проверке: отца, доступ и удаление пока изменить нельзя.',
+      joinedRequest: 'Пока вы правили, запись вошла в заявку: отца и доступ здесь больше не изменить. Остальное осталось в форме, сохраните ещё раз.',
       excel: {
         title: 'Импорт / экспорт Excel',
         description: 'Загружайте много карточек сразу из Excel или экспортируйте текущие карточки.',
@@ -1718,6 +1728,7 @@ export const messages = {
       isWifeHint: 'Оның балалары — күйеуінің ұлдары. Ол буын болып саналмайды.',
       isDaughter: 'Қызы',
       isDaughterHint: 'Ұл емес, қыз болса белгілеңіз',
+      locked: 'Жазба өтінімде тұрғанда, мұны мұнда өзгертуге болмайды.',
       errors: {
         wifeNeedsParent: 'Әйелдің ата-анасы болуы керек: күйеуін таңдаңыз',
         parentIsWife: 'Таңдалған ата-ана — әйел; әйелді әйелдің астына жазуға болмайды',
@@ -1957,6 +1968,10 @@ export const messages = {
       saveFailed: 'Адамды сақтау мүмкін болмады',
       saveFailedHint: 'Сервер жұмыс істеп тұрғанын және жүйеге кіргеніңізді тексеріңіз. Шығып, қайта кіріп көріңіз.',
       deleteFailed: 'Адамды жою мүмкін болмады',
+      locked: 'Бұл жазба өтінімге кіреді: әкесін, қолжетімділігін және жоюды отбасы панелінде өзгертеді.',
+      lockedStaff: 'Бұл жазба ашық өтінімге кіреді: әкесін, қолжетімділігін және жоюды өтінім шешілгеннен кейін өзгертуге болады.',
+      lockedOther: 'Бұл жазба әлі тексерілуде: әкесін, қолжетімділігін және жоюды әзірге өзгертуге болмайды.',
+      joinedRequest: 'Сіз өңдеп жатқанда жазба өтінімге кірді: әкесі мен қолжетімділігін енді мұнда өзгертуге болмайды. Қалғаны формада қалды, қайта сақтаңыз.',
       excel: {
         title: 'Excel импорт / экспорт',
         description: 'Excel файлынан бірнеше адамды бірден жүктеңіз немесе ағымдағы карточкаларды экспорттаңыз.',

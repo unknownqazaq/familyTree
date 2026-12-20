@@ -44,11 +44,16 @@
       :is-edit="isEdit"
       :loading="loading"
       :error="error"
+      :locked="locked"
       @submit="handleSubmit"
       @cancel="router.back()"
     />
 
-    <div v-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
+    <!-- Instead of the deletion: it is done in the panel, or after the decision. -->
+    <div v-if="isEdit && locked" ref="lockNote" class="card edit-person__locked" role="note" tabindex="-1">
+      <RequestLock :person="personData" :parent="editParent" />
+    </div>
+    <div v-else-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
       <h3>{{ t('person.dangerTitle') }}</h3>
       <p>{{ deleteReviewed ? t('person.dangerReviewText') : t('person.dangerText') }}</p>
       <button ref="deleteBtn" class="btn-danger" @click="handleDelete">{{ t('person.deletePerson') }}</button>
@@ -65,6 +70,7 @@ import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
 import DeletionNote from '../components/moderation/DeletionNote.vue'
+import RequestLock from '../components/requests/RequestLock.vue'
 import { deleteNeedsReview } from '../utils/permissions'
 import { buildExportRows } from '../utils/personExport'
 
@@ -108,6 +114,29 @@ watch(
 // Edit mode: the current parent, so the form shows it and knows whether it is
 // a wife («Жена — мать ветки» is off under a wife). A hidden parent stays null.
 const editParent = ref(null)
+/** A record of an open request: not moved, hidden or deleted here, by anybody. */
+const locked = computed(() => isEdit.value && !!personData.value?.in_request)
+const lockNote = ref(null)
+
+const isInRequest = (e) => e?.response?.status === 409 && e.response.data?.error === 'person in request'
+
+/**
+ * The person has joined a request since the page was read: close what it
+ * closes, as the record is now. The form keeps what was typed.
+ */
+async function relock(id) {
+  const { person: fresh } = await treeStore.fetchPersonResult(id)
+  let parent = null
+  if (fresh?.parent_id != null) ({ person: parent } = await treeStore.fetchPersonResult(fresh.parent_id))
+  if (personData.value?.id !== id) return
+  // The answer was the request's, whatever this read says.
+  if (fresh) {
+    editParent.value = parent
+    personData.value = { ...fresh, in_request: true }
+  } else {
+    personData.value = { ...personData.value, in_request: true }
+  }
+}
 
 watch(
   () => route.params.id,
@@ -437,7 +466,10 @@ async function handleSubmit(formData) {
   } catch (e) {
     const status = e.response?.status
     const msg = e.response?.data?.error
-    if (status === 500 && msg === 'failed to create person') {
+    if (isEdit.value && isInRequest(e)) {
+      error.value = t('person.joinedRequest')
+      await relock(parseInt(route.params.id))
+    } else if (status === 500 && msg === 'failed to create person') {
       error.value = t('person.saveFailed') + '. ' + t('person.saveFailedHint')
     } else if (status === 400 && SERVER_ERRORS[msg]) {
       error.value = t(SERVER_ERRORS[msg])
@@ -476,6 +508,12 @@ async function handleDelete() {
     }
     router.push('/tree')
   } catch (e) {
+    if (isInRequest(e)) {
+      await relock(id)
+      await nextTick()
+      lockNote.value?.focus()
+      return
+    }
     error.value = e.response?.status === 409 && e.response?.data?.error === 'person has wives'
       ? t('errors.hasWives')
       : e.response?.data?.error || t('person.deleteFailed')
@@ -535,6 +573,18 @@ async function handleDelete() {
 .danger-zone {
   border: 1px solid var(--danger);
 }
+
+.edit-person__locked {
+  margin-top: 32px;
+  background: var(--warn-bg);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--warn-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.edit-person__locked:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+.edit-person__locked :deep(a) { color: inherit; text-decoration: underline; }
 
 .danger-zone h3 {
   color: var(--danger);

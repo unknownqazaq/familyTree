@@ -13,21 +13,22 @@
 
     <div class="form-group">
       <label>{{ t('person.parentLabel') }}</label>
-      <PersonPicker :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
+      <PersonPicker v-if="!locked" :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
       <div v-if="selectedParent" class="selected-parent">
         {{ t('person.selected') }} {{ selectedParent.name }}
         <!-- No «×» when editing: the server ignores a null parent_id on update. -->
       </div>
+      <p v-if="locked" id="person-locked-parent" class="field-hint">{{ t('personForm.locked') }}</p>
     </div>
 
-    <div class="form-group wife-flag" :class="{ 'is-disabled': !wifeAllowed }">
+    <div class="form-group wife-flag" :class="{ 'is-disabled': !wifeAllowed || locked }">
       <label class="wife-check">
         <input
           id="person-is-wife"
           v-model="form.isWife"
           type="checkbox"
-          :disabled="!wifeAllowed"
-          aria-describedby="person-is-wife-hint"
+          :disabled="!wifeAllowed || locked"
+          :aria-describedby="locked ? 'person-is-wife-hint person-locked-parent' : 'person-is-wife-hint'"
         />
         <span>
           <span class="wife-check-label">{{ t('personForm.isWife') }}</span>
@@ -68,10 +69,11 @@
 
     <div class="form-group">
       <label for="person-access">{{ t('person.accessLabel') }}</label>
-      <select id="person-access" v-model="form.access">
+      <select id="person-access" v-model="form.access" :disabled="locked" :aria-describedby="locked ? 'person-locked-access' : undefined">
         <option value="private">{{ t('common.private') }}</option>
         <option value="public">{{ t('common.public') }}</option>
       </select>
+      <p v-if="locked" id="person-locked-access" class="field-hint">{{ t('personForm.locked') }}</p>
     </div>
 
     <div class="form-actions">
@@ -81,7 +83,7 @@
       <button type="button" class="btn-secondary" @click="$emit('cancel')">{{ t('common.cancel') }}</button>
     </div>
 
-    <p v-if="error" class="error-msg">{{ error }}</p>
+    <p v-if="error" class="error-msg" role="alert">{{ error }}</p>
   </form>
 
   <!-- ── Add mode: stepper wizard ─────────────────────────────────────────── -->
@@ -298,6 +300,11 @@ const props = defineProps({
   error:       { type: String, default: null },
   /** Preselected parent (create mode, from ?parent=). */
   initialParent: { type: Object, default: null },
+  /**
+   * Edit mode, a record of an open request: the parent, «Жена» and the access
+   * are shown but neither changed nor sent.
+   */
+  locked: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['submit', 'cancel'])
@@ -340,7 +347,9 @@ const navLabels = computed(() => ({
 
 watch(
   () => props.initialData,
-  (data) => {
+  (data, old) => {
+    // The same person read again (they have joined a request): what was typed stays.
+    if (data && old && data.id === old.id) return fillPlace(data)
     if (data) {
       form.name        = data.name        || ''
       form.parent_id   = data.parent_id   || null
@@ -355,6 +364,17 @@ watch(
   },
   { immediate: true }
 )
+
+/** Where the person stands and who sees them, as the record says. */
+function fillPlace(data) {
+  const wife = isWife(data)
+  // «Жена» ticked by hand has cleared «Дочь».
+  if (form.isWife !== wife) form.isDaughter = !wife && genderOf(data) === 'f'
+  form.parent_id = data.parent_id || null
+  form.access = data.access || 'public'
+  form.isWife = wife
+  selectedParent.value = props.initialParent ?? null
+}
 
 watch(
   () => props.initialParent,
@@ -421,11 +441,13 @@ function onSubmit() {
     validateName()
     return
   }
-  const { isWife: _wife, isDaughter: _daughter, ...fields } = form
+  const { isWife: _wife, isDaughter: _daughter, parent_id, access, ...fields } = form
   // Editing sends '' for an emptied alt name: the server clears it ('' → NULL),
   // while null would mean «not sent» and keep the old one.
   const alt = altName.value || (props.isEdit ? '' : null)
-  emit('submit', { ...fields, alt_name: alt, kind: kind.value, gender: gender.value })
+  // Not sent while locked: the request may have moved the person since.
+  const place = props.locked ? {} : { parent_id, access, kind: kind.value }
+  emit('submit', { ...fields, ...place, alt_name: alt, gender: gender.value })
 }
 </script>
 
@@ -526,6 +548,12 @@ function onSubmit() {
 .wife-flag.is-disabled .wife-check {
   cursor: default;
   opacity: 0.6;
+}
+#person-access:disabled {
+  background: var(--bg-2);
+  color: var(--text-2);
+  cursor: default;
+  opacity: 1;
 }
 
 /* ── Stepper wrapper ─────────────────────────────────────────────────────── */

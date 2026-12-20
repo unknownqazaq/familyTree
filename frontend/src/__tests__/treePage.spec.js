@@ -2,7 +2,7 @@
  * TreePage wiring with stubbed store loaders: selection races (focusSeq),
  * not-found, delete. Layout and canvas internals are covered elsewhere.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import api from '../api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -51,6 +51,7 @@ async function mountAt(path) {
       { path: '/tree/:id/family', name: 'tree-family', component: Blank },
       { path: '/login', name: 'login', component: Blank },
       { path: '/requests', name: 'my-requests', component: Blank },
+      { path: '/moderation', name: 'moderation', component: Blank },
       { path: '/broken', name: 'broken', component: () => Promise.reject(new Error('chunk is gone')) },
       { path: '/person/new', name: 'new-person', component: Blank },
       { path: '/person/:id', name: 'person-profile', component: Blank },
@@ -320,6 +321,32 @@ describe('TreePage delete', () => {
     expect(removeSpy).not.toHaveBeenCalled()
     expect(treeStore.persons.some((p) => p.id === 6)).toBe(true)
     expect(router.currentRoute.value.fullPath).toBe('/tree/6')
+  })
+
+  it.each([
+    ['the author goes to the family where the person is a row', { id: 1, role: 'user' }, '/tree/4/family', 'in the family panel'],
+    ['an admin goes to the request', { id: 9, role: 'admin' }, '/moderation', 'once it is decided'],
+  ])('a 409 «person in request»: %s', async (_, user, href, text) => {
+    treeStore.deletePerson = vi.fn().mockRejectedValue({ response: { status: 409, data: { error: 'person in request' } } })
+    useAuthStore().user = user
+    // The family panel opens behind the link.
+    const get = vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 404 } })
+    onTestFinished(() => get.mockRestore())
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    await wrapper.find('.selected-card button[aria-label="More"]').trigger('click')
+    await wrapper.find('.selected-card__menu-item--danger').trigger('click')
+    await flushPromises()
+    await confirm().trigger('click')
+    await flushPromises()
+    const alert = wrapper.find('[role="dialog"] [role="alert"]')
+    expect(alert.text()).toContain(text)
+    expect(alert.find('a').attributes('href')).toBe(href)
+    await alert.find('a').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.confirm-panel').exists()).toBe(false)
+    expect(router.currentRoute.value.fullPath).toBe(href)
+    expect(treeStore.persons.some((p) => p.id === 6)).toBe(true)
   })
 
   it('another failure shows «Could not delete»', async () => {
@@ -965,6 +992,35 @@ describe('TreePage with the family panel', () => {
     expect(wrapper.findComponent(TreeCanvas).element).toBe(canvas)
     expect(treeStore.loadFocus).toHaveBeenCalledTimes(1)
     expect(treeStore.fetchRoots).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['«Edit descendants»', false, '/tree/6/family', '.selected-card__actions a[href="/tree/6/family"]'],
+    ['«Add child» in «⋯»', true, '/tree/6/family?add=1', '.selected-card__more-btn'],
+  ])('opened with %s of the card: closing gives the focus back to the card', async (_, inMenu, href, focused) => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    if (inMenu) await wrapper.find('.selected-card__more-btn').trigger('click')
+    const link = wrapper.find(`.selected-card a[href="${href}"]`)
+    link.element.focus()
+    await link.trigger('click')
+    await flushPromises()
+    expect(path()).toBe(href)
+    expect(panel().exists()).toBe(true)
+    expect(wrapper.find('.selected-card__menu').exists()).toBe(false)
+    expect(wrapper.find('.selected-card').element.contains(document.activeElement)).toBe(false)
+    if (inMenu) await wrapper.findAll('.row__name input').at(-1).setValue('')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.waitFor(() => expect(path()).toBe('/tree/6'))
+    expect(panel().exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.find(focused).element)
+  })
+
+  it('opened from the profile: closing goes back there', async () => {
+    await mountAt('/person/6')
+    await go('/tree/6/family')
+    panel().vm.$emit('close')
+    await vi.waitFor(() => expect(path()).toBe('/person/6'))
   })
 
   it('«Закрыть» goes back where it was opened, on a direct entry to the person', async () => {

@@ -75,6 +75,7 @@ async function mountAt(path) {
     routes: [
       { path: '/tree', name: 'tree', component: Blank },
       { path: '/tree/:id', name: 'tree-person', component: Blank },
+      { path: '/tree/:id/family', name: 'tree-family', component: Blank },
       { path: '/relation', name: 'relation', component: Blank },
       { path: '/person/new', name: 'new-person', component: Blank },
       { path: '/person/:id', name: 'person-profile', component: Blank },
@@ -493,17 +494,22 @@ describe('PersonProfile menu', () => {
     const items = wrapper.findAll('[role="menu"] a')
     expect(items.map((a) => [a.text(), a.attributes('href')])).toEqual([
       ['Изменить', '/person/125/edit'],
-      ['Добавить ребёнка', '/person/new?parent=125'],
+      ['Изменить потомков', '/tree/125/family'],
+      ['Добавить ребёнка', '/tree/125/family?add=1'],
     ])
   })
 
-  it('signed-in non-creator gets only «Добавить ребёнка»', async () => {
+  it.each([
+    ['a person', {}],
+    ['a wife', { kind: 'wife', gender: 'f' }],
+  ])('anyone signed in may open the family of %s', async (_, extra) => {
     const auth = useAuthStore()
     auth.token = 'token'
     auth.user = { id: 2, role: 'user' }
+    db.set(125, { ...db.get(125), ...extra })
     await mountAt('/person/125')
     await moreBtn().trigger('click')
-    expect(wrapper.findAll('[role="menu"] a').map((a) => a.text())).toEqual(['Добавить ребёнка'])
+    expect(wrapper.findAll('[role="menu"] a').map((a) => a.text())).toEqual(['Изменить потомков', 'Добавить ребёнка'])
   })
 })
 

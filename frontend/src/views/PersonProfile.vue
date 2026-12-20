@@ -126,11 +126,19 @@
                       {{ t('profile.edit') }}
                     </router-link>
                   </li>
-                  <li v-if="canAdd" role="none">
-                    <router-link :to="`/person/new?parent=${person.id}`" class="profile__menu-item" role="menuitem">
-                      {{ t('profile.addChild') }}
-                    </router-link>
-                  </li>
+                  <!-- The panel opens over the tree; closing it comes back here. -->
+                  <template v-if="canAdd">
+                    <li role="none">
+                      <router-link :to="`/tree/${person.id}/family`" class="profile__menu-item" role="menuitem">
+                        {{ t('tree.editDescendants') }}
+                      </router-link>
+                    </li>
+                    <li role="none">
+                      <router-link :to="`/tree/${person.id}/family?add=1`" class="profile__menu-item" role="menuitem">
+                        {{ t('profile.addChild') }}
+                      </router-link>
+                    </li>
+                  </template>
                   <li v-if="orderGroups.length" role="none">
                     <button type="button" class="profile__menu-item" role="menuitem" @click="openOrder">
                       {{ t('profile.childOrder') }}
@@ -616,7 +624,7 @@ watch(
   { immediate: true },
 )
 
-// «Изменить потомков» on the tree card opens /person/:id#children: once the
+// «Потомки» on the phone's tree card opens /person/:id#children: once the
 // page is ready, bring the children section into view.
 watch(
   [pageState, () => route.hash],
@@ -1024,6 +1032,11 @@ onBeforeUnmount(() => {
   .profile__section {
     gap: 10px;
     padding: 14px 18px;
+  }
+  .profile__menu-item {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
   }
   .profile__section-title { font-size: 14px; }
   /* ProfilePhone chips: 13px, 30px tall, gap 6 — only on this page */

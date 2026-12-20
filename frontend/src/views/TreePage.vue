@@ -85,7 +85,10 @@
       @confirm="confirmDelete"
       @cancel="confirmOpen = false"
     >
-      <p v-if="deleteError" class="error-msg" role="alert">{{ deleteError }}</p>
+      <p v-if="deleteLocked" class="error-msg" role="alert">
+        <RequestLock :person="deleteTarget" :parent="personById.get(deleteTarget.parent_id) ?? null" @go="confirmOpen = false" />
+      </p>
+      <p v-else-if="deleteError" class="error-msg" role="alert">{{ deleteError }}</p>
     </ConfirmDialog>
   </div>
 </template>
@@ -116,6 +119,7 @@ import TreeFab from '../components/tree/TreeFab.vue'
 import TreeLegend from '../components/tree/TreeLegend.vue'
 import FamilyPanel from '../components/family/FamilyPanel.vue'
 import RequestsHint from '../components/requests/RequestsHint.vue'
+import RequestLock from '../components/requests/RequestLock.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
@@ -499,6 +503,8 @@ watch(
 const confirmOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
+/** Refused: the person has joined an open request. */
+const deleteLocked = ref(false)
 const deleteTarget = ref(null)
 const deleteReviewed = computed(() => deleteNeedsReview(deleteTarget.value, authStore.user))
 
@@ -506,6 +512,7 @@ function askDelete() {
   if (!person.value) return
   deleteTarget.value = person.value
   deleteError.value = ''
+  deleteLocked.value = false
   confirmOpen.value = true
 }
 
@@ -514,11 +521,13 @@ async function confirmDelete() {
   if (!target || deleting.value) return
   deleting.value = true
   deleteError.value = ''
+  deleteLocked.value = false
   let requested
   try {
     requested = await treeStore.deletePerson(target.id)
   } catch (e) {
     const status = e?.response?.status
+    deleteLocked.value = status === 409 && e?.response?.data?.error === 'person in request'
     deleteError.value = status === 403 ? t('treeMap.forbidden')
       : status === 409 && e?.response?.data?.error === 'person has wives' ? t('errors.hasWives')
       : t('tree.deleteFailed')

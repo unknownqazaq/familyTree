@@ -41,16 +41,32 @@ describe('SelectedCard content', () => {
     expect(w.find('.selected-card__counts').exists()).toBe(false)
   })
 
-  it('always links to the profile; «Add child» (in «⋯») goes to /person/new?parent=<id> only when allowed', async () => {
+  it('always links to the profile; the ways into the family panel are there only when allowed', async () => {
     expect(links(mountCard())).toEqual([{ to: '/person/6', text: 'Profile' }])
     wrapper.unmount()
     const w = mountCard({ canAdd: true })
     expect(links(w)).toEqual([
       { to: '/person/6', text: 'Profile' },
-      { to: '/person/6#children', text: 'Edit descendants' },
+      { to: '/tree/6/family', text: 'Edit descendants' },
     ])
     await moreBtn(w).trigger('click')
-    expect(links(w).map((l) => l.to)).toContain('/person/new?parent=6')
+    // The visible button is enough: no second «Edit descendants» in the menu.
+    expect(w.find('.selected-card__menu').findAllComponents(RouterLinkStub).map((l) => [l.text(), l.props('to')])).toEqual([
+      ['Add child', '/tree/6/family?add=1'],
+    ])
+  })
+
+  it.each([
+    ['pending', { status: 'pending' }],
+    ['rejected', { status: 'rejected' }],
+    ['private', { access: 'private' }],
+  ])('says that not everyone sees the record: %s', (mark, extra) => {
+    const w = mountCard({ person: { ...PERSON, ...extra } })
+    expect(w.find(`.selected-card__mark--${mark}`).text()).toBe(messages.en.tree.badge[mark])
+  })
+
+  it('a record that everyone sees has no mark', () => {
+    expect(mountCard().find('.selected-card__mark').exists()).toBe(false)
   })
 
   it('shows the progress bar while loading', () => {
@@ -100,6 +116,16 @@ describe('SelectedCard «⋯» menu', () => {
     item.element.focus()
     await item.trigger('keydown', { key: 'Escape' })
     await nextTick()
+    expect(w.find('.selected-card__menu').exists()).toBe(false)
+    expect(document.activeElement).toBe(moreBtn(w).element)
+  })
+
+  it('a way into the panel closes the menu and leaves the focus on «⋯», where it returns from the panel', async () => {
+    const w = mountCard({ canAdd: true })
+    await moreBtn(w).trigger('click')
+    const item = w.find('.selected-card__menu a')
+    item.element.focus()
+    await item.trigger('click')
     expect(w.find('.selected-card__menu').exists()).toBe(false)
     expect(document.activeElement).toBe(moreBtn(w).element)
   })
@@ -220,5 +246,20 @@ describe('SelectedCard as in the mockup', () => {
     await share.trigger('click')
     expect(w.emitted('share')).toHaveLength(1)
     expect(links(w)[1].to).toBe('/person/6#children')
+    expect(w.find('button[aria-label="Ещё"]').exists()).toBe(false)
+  })
+
+  it('phone: «Потомки» still leads to the profile, the panel is in «⋯»', async () => {
+    appI18n.global.locale.value = 'ru'
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const w = ru({ canEdit: true, person: { ...PERSON, status: 'pending' } })
+    expect(w.find('.selected-card__sub .selected-card__mark').text()).toBe('на проверке')
+    expect(w.findAll('.selected-card__actions a').map((b) => b.text())).toEqual(['Профиль', 'Потомки'])
+    await w.find('.selected-card__more-btn').trigger('click')
+    expect(w.find('.selected-card__menu').findAllComponents(RouterLinkStub).map((l) => [l.text(), l.props('to')])).toEqual([
+      ['Изменить', '/person/6/edit'],
+      ['Изменить потомков', '/tree/6/family'],
+      ['Добавить ребёнка', '/tree/6/family?add=1'],
+    ])
   })
 })
