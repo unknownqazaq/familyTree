@@ -993,3 +993,34 @@ func TestUpdate_FemaleWithoutWivesAllowed(t *testing.T) {
 		t.Fatalf("got %+v %v", p, err)
 	}
 }
+
+func TestUpdate_ExistingFemaleWithWivesNotLockedOut(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[2].Gender = "f"
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(2), Access: "private", Status: "published", CreatedBy: intp(1)}
+	p, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Name: strp("N")}, 1, "admin")
+	if err != nil || p.Name != "N" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+	if _, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin"); err != nil {
+		t.Fatalf("re-sending f must not be blocked: %v", err)
+	}
+}
+
+func TestCreate_WifeUnderFemaleRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Gender = "f"
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	if err == nil || err.Error() != "wife's parent must be male" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_WifeUnderFemaleRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Gender = "f"
+	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "admin")
+	if err == nil || err.Error() != "wife's parent must be male" {
+		t.Fatalf("got %v", err)
+	}
+}

@@ -47,7 +47,7 @@ func (h *PersonHandler) GetPerson(c *gin.Context) {
 func personErrStatus(err error) int {
 	switch err.Error() {
 	case "wife must have a parent", "parent cannot be a wife", "wife cannot have wives",
-		"invalid kind", "invalid gender", "wife must be female", "husband must be male", "alt_name too long", "parent not found":
+		"invalid kind", "invalid gender", "wife must be female", "husband must be male", "wife's parent must be male", "alt_name too long", "parent not found":
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError

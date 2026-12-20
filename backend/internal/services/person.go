@@ -205,7 +205,7 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	if err != nil {
 		return nil, err
 	}
-	if gender == "f" && person.Kind != KindWife {
+	if gender == "f" && person.Kind != KindWife && (person.Gender != "f" || oldKind == KindWife) {
 		// Write-side integrity check: unfiltered on purpose, the error only
 		// reveals that wives exist.
 		kids, err := s.repo.GetChildren(person.ID)
@@ -321,6 +321,9 @@ func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 	}
 	if parent.Kind == KindWife {
 		return errors.New("parent cannot be a wife")
+	}
+	if parent.Gender == "f" {
+		return errors.New("wife's parent must be male")
 	}
 	if id != 0 {
 		children, err := s.repo.GetChildren(id)
