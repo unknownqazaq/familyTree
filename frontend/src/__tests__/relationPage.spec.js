@@ -616,11 +616,20 @@ describe('RelationPage kinship terms', () => {
     expect(headline().text()).toBe('18.Жанжігіт — предок Жанторы, на 1 колено выше')
   })
 
-  it('no term for the pair: the old headline and summary, no жеті ата line', async () => {
+  it('no term for the pair (5/6): the old headline and summary, the жеті ата line still shown', async () => {
     await mountAt('/relation?a=1012&b=610')
     expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+    expect(headline().find('strong').exists()).toBe(false)
     expect(summary().text()).toContain('Общий предок — Байғазы')
-    expect(jeti().exists()).toBe(false)
+    expect(jeti().text()).toBe('В пределах жеті ата — близкая родня')
+  })
+
+  it('very distant, no term (12/9): the old headline and «За пределами жеті ата»', async () => {
+    seed([P(1100, 'Немере', 1012), ...chain([84, 400, 401, 402, 403, 404, 405, 406, 407, 408]).slice(1)])
+    await mountAt('/relation?a=1100&b=408')
+    expect(headline().text()).toBe('Немере и N408 — родственники через Алаш')
+    expect(summary().text()).toContain('Общий предок — Алаш')
+    expect(jeti().text()).toBe('За пределами жеті ата')
   })
 
   it('distant cousins: the fallback term and «за пределами жеті ата»', async () => {

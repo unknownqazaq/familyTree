@@ -387,8 +387,16 @@ const kin = computed(() => {
     ? { keypath: 'kin.both', term: term(k.key) }
     : { keypath: 'kin.pair', termA: term(k.keyA), termB: term(k.keyB) }
 })
-/** «В пределах жеті ата» / «За пределами»: only under a term, for a common ancestor. */
-const jeti = computed(() => (kinResult.value ? jetiAta(relation.value) : null))
+/**
+ * «В пределах жеті ата» / «За пределами» for every common-ancestor relation
+ * without a wife on either side, with or without a term: distant pairs
+ * usually have none, and this is still the most useful fact about them.
+ */
+const jeti = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'common' || r.aIsWife || r.bIsWife) return null
+  return jetiAta(r)
+})
 
 const summary = computed(() => {
   const r = relation.value
