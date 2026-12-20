@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"family-tree/internal/models"
+	"family-tree/internal/repository"
 )
 
 // PersonRepository defines the data-access contract for the Person aggregate.
@@ -29,6 +30,7 @@ type PersonRepository interface {
 	Reject(id int) error
 	IsEditor(personID, userID int) (bool, error)
 	CanAccess(personID, userID int) (bool, error)
+	Counts(id int, v repository.Viewer) (children, descendants int, err error)
 }
 
 // UserRepository defines the data-access contract for the User aggregate.
@@ -78,6 +80,14 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		if !canAccess && role != "admin" && role != "staff" {
 			return nil, errors.New("access denied")
 		}
+	}
+
+	// Counts follow the caller's visibility. Errors are non-fatal: the optional
+	// fields are simply omitted and has_children falls back to the repo value.
+	if children, descendants, err := s.repo.Counts(person.ID, repository.ViewerFor(userID, role)); err == nil {
+		person.ChildrenCount = &children
+		person.DescendantsCount = &descendants
+		person.HasChildren = children > 0
 	}
 
 	return person, nil

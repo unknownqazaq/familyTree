@@ -6,14 +6,17 @@ import (
 	"testing"
 
 	"family-tree/internal/models"
+	"family-tree/internal/repository"
 )
 
 // ─── Mock ────────────────────────────────────────────────────────────────────
 
 type mockPersonRepo struct {
-	persons  map[int]*models.Person
-	editors  map[[2]int]bool // [personID, userID] → true
-	createFn func(*models.Person) error
+	persons    map[int]*models.Person
+	countsFn   func(id int, v repository.Viewer) (int, int, error)
+	lastViewer repository.Viewer
+	editors    map[[2]int]bool // [personID, userID] → true
+	createFn   func(*models.Person) error
 
 	orderCalls      []orderCall
 	updateCalls     int
@@ -42,6 +45,14 @@ func newMockRepo() *mockPersonRepo {
 		},
 		editors: make(map[[2]int]bool),
 	}
+}
+
+func (m *mockPersonRepo) Counts(id int, v repository.Viewer) (int, int, error) {
+	m.lastViewer = v
+	if m.countsFn != nil {
+		return m.countsFn(id, v)
+	}
+	return 0, 0, nil
 }
 
 func (m *mockPersonRepo) GetByID(id int) (*models.Person, error) {
@@ -146,6 +157,28 @@ func (m *mockPersonRepo) Reject(id int) error {
 }
 
 // ─── Get ─────────────────────────────────────────────────────────────────────
+
+func TestGet_SetsCounts(t *testing.T) {
+	repo := newMockRepo()
+	repo.countsFn = func(id int, v repository.Viewer) (int, int, error) { return 2, 5, nil }
+	svc := NewPersonService(repo)
+	p, err := svc.Get(1, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ChildrenCount == nil || *p.ChildrenCount != 2 || p.DescendantsCount == nil || *p.DescendantsCount != 5 || !p.HasChildren {
+		t.Fatalf("counts not propagated: %+v", p)
+	}
+	if repo.lastViewer != repository.PublicViewer() {
+		t.Fatalf("viewer = %+v, want public", repo.lastViewer)
+	}
+	if _, err := svc.Get(1, 3, "user"); err != nil || repo.lastViewer != repository.UserViewer(3) {
+		t.Fatalf("viewer = %+v", repo.lastViewer)
+	}
+	if _, err := svc.Get(1, 4, "staff"); err != nil || repo.lastViewer != repository.AllViewer() {
+		t.Fatalf("viewer = %+v", repo.lastViewer)
+	}
+}
 
 func TestGet_PublicPerson_NoAuth(t *testing.T) {
 	svc := NewPersonService(newMockRepo())

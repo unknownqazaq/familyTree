@@ -18,7 +18,9 @@ type Person struct {
 	CreatedAt   time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at" db:"updated_at"`
 	// Computed field — not stored in DB; set by specific repo queries.
-	HasChildren bool `json:"has_children" db:"-"`
+	HasChildren      bool `json:"has_children" db:"-"`
+	ChildrenCount    *int `json:"children_count,omitempty" db:"-"`
+	DescendantsCount *int `json:"descendants_count,omitempty" db:"-"`
 }
 
 // CreatePersonParams holds the data needed to create a person (transport-agnostic).
