@@ -8,7 +8,6 @@ import { isWife } from '../utils/lineage'
 
 export const useTreeStore = defineStore('tree', () => {
   const persons = ref([])
-  const searchResults = ref([])
   const loading = ref(false)
   const error = ref(null)
 
@@ -354,26 +353,6 @@ export const useTreeStore = defineStore('tree', () => {
     persons.value = next
   }
 
-  /** Only the latest call's response is applied (searchSeq). */
-  let searchSeq = 0
-  async function searchPersons(query) {
-    const mine = ++searchSeq
-    if (!query || query.length < 2) {
-      searchResults.value = []
-      return []
-    }
-    let results = []
-    try {
-      const { data } = await api.get(`/persons/search?q=${encodeURIComponent(query)}`)
-      results = Array.isArray(data) ? data : []
-    } catch {
-      results = []
-    }
-    if (mine !== searchSeq) return null
-    searchResults.value = results
-    return results
-  }
-
   async function getChildren(personId) {
     const { data } = await api.get(`/persons/${personId}/children`)
     return data
@@ -423,15 +402,12 @@ export const useTreeStore = defineStore('tree', () => {
   /**
    * Forget everything loaded so far. What a user may see depends on who is
    * signed in, so this runs on every login/logout (below): records, the
-   * hidden/error markers of cut chains, search results, the loaded and
-   * loading children sets. Loads in flight are dropped (epoch), as is a
-   * pending search (searchSeq).
+   * hidden/error markers of cut chains, the loaded and
+   * loading children sets. Loads in flight are dropped (epoch).
    */
   function reset() {
     epoch.value++
-    searchSeq++
     persons.value = []
-    searchResults.value = []
     loadedParentIds.value = new Set()
     loadingNodeIds.value = new Set()
     inflightChildren.clear()
@@ -450,7 +426,6 @@ export const useTreeStore = defineStore('tree', () => {
 
   return {
     persons,
-    searchResults,
     loading,
     error,
     loadingNodeIds,
@@ -472,7 +447,6 @@ export const useTreeStore = defineStore('tree', () => {
     loadAncestorChain,
     loadFocus,
     loadDescendantCount,
-    searchPersons,
     getChildren,
     saveChildOrder,
   }

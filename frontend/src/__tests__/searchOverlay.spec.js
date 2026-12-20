@@ -234,6 +234,7 @@ describe('SearchOverlay window', () => {
     await input.setValue('Құсайы')
     expect(wrapper.find('.results').classes()).toContain('is-stale')
     expect(wrapper.find('.results').attributes('aria-busy')).toBe('true')
+    expect(input.attributes('aria-activedescendant')).toBeUndefined()
     await wrapper.findAll('[role="option"]')[0].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/')

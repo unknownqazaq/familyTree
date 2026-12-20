@@ -17,14 +17,13 @@
       @blur="dismissed = true"
       @keydown="onKeydown"
     />
-    <ul v-if="open" :id="listId" class="picker-list" role="listbox" :aria-label="t('search.results')">
+    <ul v-if="open" :id="listId" class="picker-list" role="listbox" :aria-label="t('search.results')" @mousedown.prevent>
       <li
         v-for="(p, i) in results"
         :id="optionId(p)"
         :key="p.id"
         role="option"
         :aria-selected="String(i === active)"
-        @mousedown.prevent
         @click="select(p)"
         @mousemove="active = i"
       >

@@ -162,6 +162,7 @@ const tally = computed(() => fatherTally(results.value))
 const duplicates = computed(() => duplicateIds(results.value))
 const optionId = (p) => 'search-opt-' + p.id
 const activeId = computed(() => {
+  if (stale.value) return undefined
   const p = results.value[active.value]
   return p ? optionId(p) : undefined
 })

@@ -118,6 +118,28 @@ describe('PersonPicker', () => {
     expect(text).not.toContain('Адам')
   })
 
+  it('prevents the default of a mousedown on the list so its scrollbar does not blur the input', async () => {
+    const w = mountPicker()
+    await type(w, 'Құсайын')
+    const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    w.find('[role="listbox"]').element.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(w.find('[role="listbox"]').exists()).toBe(true)
+  })
+
+  it('shows the alternative name next to the name', async () => {
+    api.get.mockResolvedValue({ data: [{ ...ORPHAN, name: 'Сақаба', alt_name: 'Шаңия' }], headers: {} })
+    const w = mountPicker()
+    await type(w, 'Са')
+    expect(w.find('[role="option"] .person-name').text()).toBe('Сақаба (Шаңия)')
+  })
+
+  it('without modelValue keeps its own typed text', async () => {
+    const w = mountPicker()
+    await w.find('input').setValue('Қар')
+    expect(w.find('input').element.value).toBe('Қар')
+  })
+
   it('closes the list on blur', async () => {
     const w = mountPicker()
     await type(w, 'Құсайын')
