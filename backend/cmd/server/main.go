@@ -97,6 +97,7 @@ func main() {
 		families.Use(middleware.AuthMiddleware(cfg.JWTSecret))
 		{
 			families.GET("/:id", familyHandler.GetFamily)
+			families.PUT("/:id", familyHandler.SaveFamily)
 		}
 
 		api.GET("/stats", treeHandler.GetStats)

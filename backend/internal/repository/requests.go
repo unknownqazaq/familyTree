@@ -48,3 +48,12 @@ func lockedBy(tx *sqlx.Tx, id int) error {
 	}
 	return nil
 }
+
+// inForeignRequest: the person is locked by a request of someone other than
+// the author.
+func inForeignRequest(q sqlx.Queryer, personID, author int) (bool, error) {
+	var in bool
+	err := sqlx.Get(q, &in, "SELECT "+openItemSQL+` AND q.author_id IS DISTINCT FROM $2) AND p.status <> 'published'
+		FROM persons p WHERE p.id = $1`, personID, author)
+	return in, err
+}

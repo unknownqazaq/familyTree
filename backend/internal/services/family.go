@@ -1,6 +1,10 @@
 package services
 
 import (
+	"errors"
+	"strings"
+	"unicode/utf8"
+
 	"family-tree/internal/models"
 	"family-tree/internal/repository"
 )
@@ -8,9 +12,15 @@ import (
 // FamilyRepository is the data access of the family panel.
 type FamilyRepository interface {
 	GetFamily(id int, v repository.Viewer) (*models.Family, error)
+	SaveFamily(s repository.FamilySave, plan func(*models.Family, map[int]models.FamilyMember) (models.FamilyPlan, error)) (repository.SaveResult, error)
 }
 
-var ErrNotVisible = repository.ErrNotVisible
+var (
+	ErrNotVisible    = repository.ErrNotVisible
+	ErrFamilyChanged = repository.ErrFamilyChanged
+)
+
+const maxSourceLen = 500
 
 // FamilyService reads and edits a family as one thing.
 type FamilyService struct {
@@ -24,6 +34,40 @@ func NewFamilyService(repo FamilyRepository) *FamilyService {
 // Get returns the family of the person as the caller sees it, or ErrNotVisible.
 func (s *FamilyService) Get(id, userID int, role string) (*models.Family, error) {
 	return s.repo.GetFamily(id, familyViewer(userID, role))
+}
+
+// Save carries out all the changes of the family of the person or none. base is
+// the version of the family that the caller edited: for another one the answer
+// is ErrFamilyChanged. A nil source leaves that of the open request as it is.
+// A change that is against the rules gives a FamilyError.
+func (s *FamilyService) Save(id int, base string, source *string, ops []models.FamilyChange, userID int, role string) (repository.SaveResult, error) {
+	if source != nil {
+		trimmed := strings.TrimSpace(*source)
+		if utf8.RuneCountInString(trimmed) > maxSourceLen {
+			return repository.SaveResult{}, &FamilyError{Code: "source_too_long"}
+		}
+		source = &trimmed
+	}
+	if len(ops) > maxFamilyChanges { // before anyone is locked for them
+		return repository.SaveResult{}, &FamilyError{Code: "too_many"}
+	}
+	v := familyViewer(userID, role)
+	result, err := s.repo.SaveFamily(repository.FamilySave{
+		ID: id, Base: base, Source: source, Ops: ops,
+		By: repository.Editor{UserID: v.UserID, Staff: v.All},
+	}, func(f *models.Family, out map[int]models.FamilyMember) (models.FamilyPlan, error) {
+		return PlanFamily(f, out, ops, Actor{UserID: v.UserID, Staff: v.All})
+	})
+	var step *repository.StepError
+	if errors.As(err, &step) {
+		switch {
+		case errors.Is(err, repository.ErrParentCycle):
+			err = &FamilyError{Code: "parent_is_descendant", Ref: step.Ref}
+		case errors.Is(err, repository.ErrInRequest):
+			err = &FamilyError{Code: "locked", Ref: step.Ref} // whose request it is stays unsaid
+		}
+	}
+	return result, err
 }
 
 // familyViewer also names the staff member: the family tells them which people

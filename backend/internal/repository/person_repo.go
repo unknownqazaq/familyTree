@@ -27,9 +27,13 @@ const (
 )
 
 func (r *PersonRepository) Create(person *models.Person) error {
+	return insertPerson(r.db, person)
+}
+
+func insertPerson(q sqlx.Queryer, person *models.Person) error {
 	query := `
-		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by, kind, alt_name, gender)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by, kind, alt_name, gender, sort_order)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id, created_at, updated_at`
 	gender := person.Gender
 	if gender == "" {
@@ -39,10 +43,10 @@ func (r *PersonRepository) Create(person *models.Person) error {
 		}
 		person.Gender = gender
 	}
-	return r.db.QueryRow(query,
+	return q.QueryRowx(query,
 		person.Name, person.ParentID, person.Reference,
 		person.Designation, person.History, person.Access, person.Status, person.CreatedBy,
-		person.Kind, person.AltName, gender,
+		person.Kind, person.AltName, gender, person.SortOrder,
 	).Scan(&person.ID, &person.CreatedAt, &person.UpdatedAt)
 }
 

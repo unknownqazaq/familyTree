@@ -18,6 +18,7 @@ import (
 type familyRepo struct {
 	err    error
 	viewer repository.Viewer
+	save   repository.FamilySave
 }
 
 func (m *familyRepo) GetFamily(id int, v repository.Viewer) (*models.Family, error) {
@@ -26,6 +27,17 @@ func (m *familyRepo) GetFamily(id int, v repository.Viewer) (*models.Family, err
 		return nil, m.err
 	}
 	return &models.Family{Head: models.FamilyMember{ID: id}}, nil
+}
+
+// SaveFamily plans for a family of nobody but the head.
+func (m *familyRepo) SaveFamily(s repository.FamilySave, plan func(*models.Family, map[int]models.FamilyMember) (models.FamilyPlan, error)) (repository.SaveResult, error) {
+	m.save = s
+	if m.err != nil {
+		return repository.SaveResult{}, m.err
+	}
+	_, err := plan(&models.Family{Head: models.FamilyMember{ID: s.ID, Access: "public", Status: "published"}}, nil)
+	request := 3
+	return repository.SaveResult{RequestID: &request, Created: map[string]int{"n1": 6}}, err
 }
 
 // hiddenPersonRepo holds one person whom the caller cannot see.
@@ -37,15 +49,19 @@ func (hiddenPersonRepo) GetByID(id int) (*models.Person, error) {
 func (hiddenPersonRepo) CanAccess(int, int) (bool, error) { return false, nil }
 
 func getAs(role, path string, h gin.HandlerFunc) *httptest.ResponseRecorder {
+	return sendAs(role, http.MethodGet, path, "", h)
+}
+
+func sendAs(role, method, path, body string, h gin.HandlerFunc) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/x/:id", func(c *gin.Context) {
+	r.Handle(method, "/x/:id", func(c *gin.Context) {
 		c.Set("user_id", 8)
 		c.Set("role", role)
 		h(c)
 	})
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
 	return w
 }
 
@@ -89,6 +105,44 @@ func TestGetFamily_Viewer(t *testing.T) {
 		getFamily(repo, role, "/x/5")
 		if want := (repository.Viewer{UserID: 8, All: all}); repo.viewer != want {
 			t.Errorf("%s: viewer = %+v, want %+v", role, repo.viewer, want)
+		}
+	}
+}
+
+func TestSaveFamily_Statuses(t *testing.T) {
+	put := func(repo *familyRepo, role, path, body string) *httptest.ResponseRecorder {
+		return sendAs(role, http.MethodPut, path, body, NewFamilyHandler(services.NewFamilyService(repo)).SaveFamily)
+	}
+	const ok = `{"base":"v","source":" Book ","changes":[{"op":"add","key":"n1","parent":{"id":5},"name":"New"}]}`
+	for _, tc := range []struct {
+		name, path, body string
+		err              error
+		code             int
+		want             string
+	}{
+		{"saved", "/x/5", ok, nil, 200, `{"request_id":3,"created":{"n1":6}}`},
+		{"refused, existing", "/x/5", `{"changes":[{"op":"change","id":77,"name":"X"}]}`, nil, 400, `{"error":"bad_ref","ref":{"id":77}}`},
+		{"refused, new", "/x/5", `{"changes":[{"op":"add","key":"n1","parent":{"id":5},"name":" "}]}`, nil, 400, `{"error":"name_required","ref":{"key":"n1"}}`},
+		{"long source", "/x/5", `{"source":"` + strings.Repeat("a", 501) + `"}`, nil, 400, `{"error":"source_too_long","ref":{}}`},
+		{"cycle found by the database", "/x/5", ok, &repository.StepError{Ref: models.Ref{ID: 5}, Err: repository.ErrParentCycle}, 400, `{"error":"parent_is_descendant","ref":{"id":5}}`},
+		{"in another's request", "/x/5", ok, &repository.StepError{Ref: models.Ref{ID: 5}, Err: repository.ErrInRequest}, 400, `{"error":"locked","ref":{"id":5}}`},
+		{"not visible", "/x/5", ok, repository.ErrNotVisible, 403, `{"error":"access denied"}`},
+		{"changed", "/x/5", ok, repository.ErrFamilyChanged, 409, `{"error":"family changed"}`},
+		{"failure", "/x/5", ok, errors.New("pq: secret detail"), 500, `{"error":"failed to save family"}`},
+		{"bad id", "/x/99999999999", ok, nil, 400, `{"error":"invalid id"}`},
+		{"no body", "/x/5", "", nil, 400, ""},
+	} {
+		w := put(&familyRepo{err: tc.err}, "user", tc.path, tc.body)
+		if w.Code != tc.code || tc.want != "" && w.Body.String() != tc.want {
+			t.Errorf("%s: %d %s, want %d %s", tc.name, w.Code, w.Body, tc.code, tc.want)
+		}
+	}
+
+	for role, staff := range map[string]bool{"user": false, "staff": true, "admin": true} {
+		repo := &familyRepo{}
+		put(repo, role, "/x/5", ok)
+		if s := repo.save; s.By != (repository.Editor{UserID: 8, Staff: staff}) || s.ID != 5 || s.Base != "v" || s.Source == nil || *s.Source != "Book" {
+			t.Errorf("%s: %+v", role, s)
 		}
 	}
 }

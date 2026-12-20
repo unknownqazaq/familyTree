@@ -60,21 +60,27 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 				return err
 			}
 		}
-		if !by.Staff || old.Status != person.Status {
-			if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {
-				return err
-			}
-		}
-		if err := trackEdit(tx, &old, person, by); err != nil {
+		return updateTx(tx, &old, person, by)
+	})
+}
+
+// updateTx is Update once the row is locked. It does not ask about an open
+// request: saving and deciding one changes the people who are in it.
+func updateTx(tx *sqlx.Tx, old, person *models.Person, by Editor) error {
+	if !by.Staff || old.Status != person.Status {
+		if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {
 			return err
 		}
-		if isLive(&old) && !isLive(person) {
-			if _, err := tx.Exec("INSERT INTO person_once_public (person_id) VALUES ($1) ON CONFLICT DO NOTHING", person.ID); err != nil {
-				return err
-			}
+	}
+	if err := trackEdit(tx, old, person, by); err != nil {
+		return err
+	}
+	if isLive(old) && !isLive(person) {
+		if _, err := tx.Exec("INSERT INTO person_once_public (person_id) VALUES ($1) ON CONFLICT DO NOTHING", person.ID); err != nil {
+			return err
 		}
-		return updatePerson(tx, old.ParentID, person)
-	})
+	}
+	return updatePerson(tx, old.ParentID, person)
 }
 
 // moved: the save would change where the person stands or who sees it.
@@ -448,7 +454,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 		}
 		out[i] = item
 	}
-	parents, err := r.refs(parentIDs)
+	parents, err := personRefs(r.db, parentIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -463,13 +469,13 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 	return out, nil
 }
 
-func (r *PersonRepository) refs(ids []int) (map[int]*models.PersonRef, error) {
+func personRefs(q sqlx.Queryer, ids []int) (map[int]*models.PersonRef, error) {
 	var found []struct {
 		ID      int     `db:"id"`
 		Name    string  `db:"name"`
 		AltName *string `db:"alt_name"`
 	}
-	if err := r.db.Select(&found, "SELECT id, name, alt_name FROM persons WHERE id = ANY($1)", pq.Array(ids)); err != nil {
+	if err := sqlx.Select(q, &found, "SELECT id, name, alt_name FROM persons WHERE id = ANY($1)", pq.Array(ids)); err != nil {
 		return nil, err
 	}
 	out := make(map[int]*models.PersonRef, len(found))

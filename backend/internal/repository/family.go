@@ -96,6 +96,14 @@ func familyHead(q sqlx.Queryer, id int, v Viewer) (int, error) {
 // of the visible wives. A child of a hidden wife is left out, as in the counts:
 // it would tell of her.
 func familyMembers(q sqlx.Queryer, head int, v Viewer) ([]models.FamilyMember, error) {
+	wife, _ := v.VisibleCond("w", 2)
+	return membersWhere(q, v, fmt.Sprintf(`p.id = $1 OR p.parent_id = $1 OR p.parent_id = ANY(ARRAY(
+		SELECT w.id FROM persons w WHERE w.parent_id = $1 AND w.kind = 'wife' AND %s))`, wife), head)
+}
+
+// membersWhere returns the people v sees among those that match the condition
+// on p and $1.
+func membersWhere(q sqlx.Queryer, v Viewer, which string, arg any) ([]models.FamilyMember, error) {
 	cond := func(alias string) string {
 		c, _ := v.VisibleCond(alias, 2)
 		return c
@@ -113,17 +121,16 @@ func familyMembers(q sqlx.Queryer, head int, v Viewer) ([]models.FamilyMember, e
 			(SELECT COUNT(*) FROM persons c WHERE c.parent_id = p.id AND %[4]s) AS children_count,
 			COALESCE(p.created_by = $2, false) OR e.user_id IS NOT NULL AS mine,
 			COALESCE(p.created_by = $2, false) AS owner,
-			(%[6]s) AS in_request,
+			(%[5]s) AS in_request,
 			EXISTS (SELECT 1 FROM person_once_public o WHERE o.person_id = p.id) AS was_public,
 			n.note
 		FROM persons p
 		LEFT JOIN persons f ON f.id = p.parent_id AND %[2]s
 		LEFT JOIN person_editors e ON e.person_id = p.id AND e.user_id = $2
 		LEFT JOIN person_moderation_notes n ON n.person_id = p.id AND n.action = 'rejected'
-		WHERE %[1]s AND (p.id = $1 OR p.parent_id = $1 OR p.parent_id = ANY(ARRAY(
-			SELECT w.id FROM persons w WHERE w.parent_id = $1 AND w.kind = 'wife' AND %[5]s)))
+		WHERE %[1]s AND (%[6]s)
 		ORDER BY sort_order NULLS LAST, p.name, p.id`, // the place computed above, not the column
-		cond("p"), cond("f"), cond("s"), cond("c"), cond("w"), inRequest), head, v.UserID)
+		cond("p"), cond("f"), cond("s"), cond("c"), inRequest, which), arg, v.UserID)
 	if err != nil {
 		return nil, err
 	}
