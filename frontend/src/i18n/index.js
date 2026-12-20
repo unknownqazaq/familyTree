@@ -328,6 +328,10 @@ export const messages = {
       husbandFamily: "Open the husband's family",
       lockedStaff: 'This record is part of an open request: its father, access and deletion can be changed once it is decided.',
       lockedOther: 'This record is still in review: its father, access and deletion cannot be changed yet.',
+      lockedAdd: 'This record is part of your request: children are added to it in the family panel, into the same request.',
+      lockedAddStaff: 'This record is part of an open request: children can be added to it once it is decided.',
+      lockedAddOther: 'This record is still in review: children cannot be added to it yet.',
+      parentInRequest: 'Nobody can be added here under the chosen parent: the record is part of a request. What you typed is kept, choose another father or mother.',
       joinedRequest: 'While you were editing, the record became part of a request: its father and access cannot be changed here any more. The rest is still in the form, save again.',
       excel: {
         title: 'Excel Import / Export',
@@ -1151,6 +1155,10 @@ export const messages = {
       husbandFamily: 'Открыть семью мужа',
       lockedStaff: 'Эта запись входит в открытую заявку: отца, доступ и удаление можно изменить после её решения.',
       lockedOther: 'Эта запись ещё на проверке: отца, доступ и удаление пока изменить нельзя.',
+      lockedAdd: 'Эта запись входит в вашу заявку: детей ей добавляют в панели семьи, в ту же заявку.',
+      lockedAddStaff: 'Эта запись входит в открытую заявку: детей ей можно добавить после её решения.',
+      lockedAddOther: 'Эта запись ещё на проверке: детей ей пока добавить нельзя.',
+      parentInRequest: 'Под выбранного родителя здесь никого не добавить: запись входит в заявку. Введённое сохранено, выберите другого отца или мать.',
       joinedRequest: 'Пока вы правили, запись вошла в заявку: отца и доступ здесь больше не изменить. Остальное осталось в форме, сохраните ещё раз.',
       excel: {
         title: 'Импорт / экспорт Excel',
@@ -1974,6 +1982,10 @@ export const messages = {
       husbandFamily: 'Күйеуінің отбасын ашу',
       lockedStaff: 'Бұл жазба ашық өтінімге кіреді: әкесін, қолжетімділігін және жоюды өтінім шешілгеннен кейін өзгертуге болады.',
       lockedOther: 'Бұл жазба әлі тексерілуде: әкесін, қолжетімділігін және жоюды әзірге өзгертуге болмайды.',
+      lockedAdd: 'Бұл жазба сіздің өтініміңізге кіреді: оның балалары отбасы панелінде сол өтінімге қосылады.',
+      lockedAddStaff: 'Бұл жазба ашық өтінімге кіреді: оған балаларды өтінім шешілгеннен кейін қосуға болады.',
+      lockedAddOther: 'Бұл жазба әлі тексерілуде: оған әзірге бала қосуға болмайды.',
+      parentInRequest: 'Таңдалған ата-ананың астына мұнда ешкімді қосуға болмайды: жазба өтінімге кіреді. Енгізілгені сақталды, басқа әкені не ананы таңдаңыз.',
       joinedRequest: 'Сіз өңдеп жатқанда жазба өтінімге кірді: әкесі мен қолжетімділігін енді мұнда өзгертуге болмайды. Қалғаны формада қалды, қайта сақтаңыз.',
       excel: {
         title: 'Excel импорт / экспорт',

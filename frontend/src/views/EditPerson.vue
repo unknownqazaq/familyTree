@@ -49,6 +49,11 @@
       @cancel="router.back()"
     />
 
+    <!-- Create: nobody is added here under somebody new of an open request. -->
+    <div v-if="!isEdit && parentLock" class="card edit-person__locked" role="note">
+      <RequestLock :person="parentLock.person" :parent="parentLock.parent" adding />
+    </div>
+
     <!-- Instead of the deletion: it is done in the panel, or after the decision. -->
     <div v-if="isEdit && locked" ref="lockNote" class="card edit-person__locked" role="note" tabindex="-1">
       <RequestLock :person="personData" :parent="editParent" :husband="editHusband" />
@@ -101,13 +106,38 @@ const parentId = computed(() => {
 })
 const parentPerson = ref(null)
 
+/**
+ * Create mode: the chosen parent is somebody new of an open request, so that
+ * nobody is added under him here: `person`, and for a mother `parent`, her
+ * husband, as RequestLock wants them.
+ */
+const parentLock = ref(null)
+
+/** The lock of a parent whose record says he is in a request. */
+async function lockOf(person) {
+  const { parent } = isWife(person) ? await readParents(person.parent_id) : { parent: null }
+  return { person, parent }
+}
+
+/** The answer was the request's: read the parent again for the note, whatever the read says. */
+async function showParentLock(id) {
+  const { person } = await treeStore.fetchPersonResult(id)
+  const lock = await lockOf({ id, name: '', ...person, in_request: true })
+  if (!isEdit.value) parentLock.value = lock
+}
+
 watch(
   parentId,
   async (id) => {
     parentPerson.value = null
+    parentLock.value = null
     if (!id) return
     const parent = await treeStore.fetchPerson(id)
-    if (parentId.value === id) parentPerson.value = parent
+    if (parentId.value !== id) return
+    parentPerson.value = parent
+    if (!parent?.in_request) return
+    const lock = await lockOf(parent)
+    if (parentId.value === id) parentLock.value = lock
   },
   { immediate: true }
 )
@@ -471,6 +501,7 @@ async function downloadTemplate() {
 async function handleSubmit(formData) {
   loading.value = true
   error.value = null
+  parentLock.value = null
 
   try {
     if (isEdit.value) {
@@ -487,6 +518,9 @@ async function handleSubmit(formData) {
     if (isEdit.value && isInRequest(e)) {
       error.value = t('person.joinedRequest')
       await relock(parseInt(route.params.id))
+    } else if (isInRequest(e) && formData.parent_id != null) {
+      error.value = t('person.parentInRequest')
+      await showParentLock(formData.parent_id)
     } else if (status === 500 && msg === 'failed to create person') {
       error.value = t('person.saveFailed') + '. ' + t('person.saveFailedHint')
     } else if (status === 400 && SERVER_ERRORS[msg]) {
