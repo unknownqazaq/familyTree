@@ -451,12 +451,13 @@ const phoneMeta = computed(() => {
   if (generation.value) parts.push(t('tree.generation', { n: generation.value }))
   if (kinPerson.value) {
     const name = displayName(kinPerson.value)
-    parts.push(isMother.value ? t('profile.wifeOf', { name }) : t('profile.sonOfInline', { name }))
+    parts.push(isMother.value ? t('profile.wifeOfInline', { name }) : t('profile.sonOfInline', { name }))
   }
   if (kids.state === 'ready' && childCount.value > 0) {
     parts.push(t(isMother.value ? 'plural.sons' : 'plural.children', childCount.value))
   }
-  return parts.join(' · ')
+  const line = parts.join(' · ')
+  return line.charAt(0).toUpperCase() + line.slice(1)
 })
 const childrenTitle = computed(() => {
   const ready = kids.state === 'ready'
