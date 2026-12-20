@@ -172,3 +172,16 @@ func TestInRequest_PublishWaitingForASubmissionIsStopped(t *testing.T) {
 		t.Fatalf("status = %s, want pending", got.Status)
 	}
 }
+
+// Deleting a person sets family_id to NULL in both tables: without an index
+// each deletion would read them whole.
+func TestFamilyColumnsAreIndexed(t *testing.T) {
+	f := newModFx(t)
+	for _, table := range []string{"change_requests", "change_items"} {
+		var n int
+		if err := f.db.Get(&n, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema()
+			AND tablename = $1 AND indexdef LIKE '%(family_id)'`, table); err != nil || n != 1 {
+			t.Errorf("%s: %d indexes on family_id (%v)", table, n, err)
+		}
+	}
+}

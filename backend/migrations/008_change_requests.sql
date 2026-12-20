@@ -16,6 +16,8 @@ CREATE TABLE change_requests (
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX change_requests_one_open ON change_requests (author_id, family_id) WHERE status = 'open';
+-- Deleting a person sets family_id to NULL here and in change_items.
+CREATE INDEX change_requests_family ON change_requests (family_id);
 
 CREATE TABLE change_items (
     id SERIAL PRIMARY KEY,
@@ -30,3 +32,4 @@ CREATE TABLE change_items (
 );
 CREATE INDEX change_items_request ON change_items (request_id);
 CREATE INDEX change_items_person ON change_items (person_id);
+CREATE INDEX change_items_family ON change_items (family_id);
