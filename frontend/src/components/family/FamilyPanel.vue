@@ -58,7 +58,7 @@
                 <p>{{ t('family.declinedElsewhere') }}</p>
                 <ul class="family__skipped">
                   <li v-for="(s, i) in declinedElsewhere" :key="i">
-                    {{ s.name }} · <router-link :to="{ name: 'tree-family', params: { id: s.parent.id }, query: { from: route.query.from } }" replace>{{ t('family.openFamily', { name: s.parent.name }) }}</router-link>
+                    {{ s.name }}<template v-if="!['add', 'resubmit'].includes(s.action)">: {{ t(`family.skippedAction.${s.action}`) }}</template> · <router-link :to="{ name: 'tree-family', params: { id: s.parent.id }, query: { from: route.query.from } }" replace>{{ t('family.openFamily', { name: s.parent.name }) }}</router-link>
                   </li>
                 </ul>
               </template>

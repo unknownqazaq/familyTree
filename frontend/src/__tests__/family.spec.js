@@ -189,6 +189,18 @@ describe('buildDraft', () => {
     expect(d.skipped).toEqual([{ name: 'Жиен', action: 'add', parent: { id: 50, name: 'Ерболат' } }, { name: 'Жоқ', action: 'add' }])
   })
 
+  it('sends a declined change of another family of the request to that family', () => {
+    const there = { family_id: 50, family_name: 'Ерболат', result: 'declined' }
+    const declined = [
+      item('delete', person(51, 'Нәби', { parent_id: 50 }), null, there),
+      item('change', person(52, 'Риза', { parent_id: 50 }), { name: 'Риза Жаңа' }, there),
+    ]
+    expect(buildDraft(family(), { declined }).skipped).toEqual([
+      { name: 'Нәби', action: 'delete', parent: { id: 50, name: 'Ерболат' } },
+      { name: 'Риза', action: 'change', parent: { id: 50, name: 'Ерболат' } },
+    ])
+  })
+
   it('keeps people of the request who are not in the family', () => {
     const grandson = person(20, 'Немере', { parent_id: 11 })
     const changes = [

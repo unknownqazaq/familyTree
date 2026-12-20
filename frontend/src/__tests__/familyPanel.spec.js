@@ -536,6 +536,20 @@ describe('FamilyPanel: the open request and a decided one', () => {
     expect(note.find('a').attributes('href')).toBe('/tree/50/family?from=9')
   })
 
+  it('?from: a declined deletion in another family of the request is corrected there', async () => {
+    const state = { name: 'Нәби', gender: 'm', kind: 'person', parent_id: 50, parent_name: 'Ерболат' }
+    answers['/requests/9'] = {
+      id: 9,
+      status: 'partial',
+      items: [{ id: 1, action: 'delete', family_id: 50, family_name: 'Ерболат', person_id: 51, before: state, after: null, result: 'declined' }],
+    }
+    await open({ path: '/tree/1/family?from=9' })
+    const note = wrapper.find('[role="note"]')
+    expect(note.text()).not.toContain('сделайте заново')
+    expect(note.text()).toContain('Нәби: удалить')
+    expect(note.find('a').attributes('href')).toBe('/tree/50/family?from=9')
+  })
+
   it('the head submitted again is not told by his father', async () => {
     await open({ data: family({ head: person(1, 'Ерболат', { parent_id: 90, status: 'rejected', mine: true, owner: true }), children: [] }) })
     await addChild('Жиен')

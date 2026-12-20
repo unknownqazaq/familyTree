@@ -349,6 +349,9 @@ function layDeclined(draft, items) {
     // Nobody stands anywhere who is gone: they have to be added again.
     if (isBrought && item.person_id != null && after.parent_id != null && after.parent_name && !inFamily(draft, keyOf(after.parent_id))) {
       skipped.parent = { id: after.parent_id, name: after.parent_name }
+    } else if (!isBrought && item.family_id != null && item.family_id !== draft.head.id && !rows.has(keyOf(item.person_id))) {
+      // Asked in another family of the request: its panel puts it back.
+      skipped.parent = { id: item.family_id, name: item.family_name }
     }
     draft.skipped.push(skipped)
   }
