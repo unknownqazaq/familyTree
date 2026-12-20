@@ -28,6 +28,8 @@ type Person struct {
 	DeletionRequested bool `json:"deletion_requested,omitempty" db:"-"`
 	// InRequest: part of an open change request, so it cannot be moved or deleted.
 	InRequest bool `json:"in_request,omitempty" db:"-"`
+	// RequestMine: that request is the caller's own; nothing else is said of it.
+	RequestMine bool `json:"request_mine,omitempty" db:"-"`
 	// DeleteNeedsReview: the caller can only ask a moderator to delete it.
 	DeleteNeedsReview bool `json:"delete_needs_review,omitempty" db:"-"`
 }

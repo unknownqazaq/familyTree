@@ -56,6 +56,18 @@ func (r *PersonRepository) InOpenRequest(id int) (bool, error) {
 	return inOpenRequest(r.db, id)
 }
 
+// InOwnRequest reports whether the person is locked by an open request of the
+// user.
+func (r *PersonRepository) InOwnRequest(id, userID int) (bool, error) {
+	var mine bool
+	err := r.db.Get(&mine, "SELECT "+openItemSQL+` AND q.author_id = $2) AND p.status <> 'published'
+		FROM persons p WHERE p.id = $1`, id, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return mine, err
+}
+
 // lockedBy returns ErrInRequest when the person is locked; for the entry
 // points, after the person's row is locked.
 func lockedBy(tx *sqlx.Tx, id int) error {

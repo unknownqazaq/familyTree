@@ -324,10 +324,12 @@ describe('TreePage delete', () => {
   })
 
   it.each([
-    ['the author goes to the family where the person is a row', { id: 1, role: 'user' }, '/tree/4/family', 'in the family panel'],
-    ['an admin goes to the request', { id: 9, role: 'admin' }, '/moderation', 'once it is decided'],
-  ])('a 409 «person in request»: %s', async (_, user, href, text) => {
+    ['the author goes to the family where the person is a row', { id: 1, role: 'user' }, true, '/tree/4/family', 'in the family panel'],
+    ['an admin goes to the request', { id: 9, role: 'admin' }, false, '/moderation', 'once it is decided'],
+  ])('a 409 «person in request»: %s', async (_, user, mine, href, text) => {
     treeStore.deletePerson = vi.fn().mockRejectedValue({ response: { status: 409, data: { error: 'person in request' } } })
+    // Whose request it is comes with the record read again.
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { ...treeStore.persons.find((p) => p.id === id), in_request: true, request_mine: mine } }))
     useAuthStore().user = user
     // The family panel opens behind the link.
     const get = vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 404 } })
@@ -342,11 +344,44 @@ describe('TreePage delete', () => {
     const alert = wrapper.find('[role="dialog"] [role="alert"]')
     expect(alert.text()).toContain(text)
     expect(alert.find('a').attributes('href')).toBe(href)
+    // Asking again would get the same answer.
+    expect(wrapper.find('.confirm-actions .btn-danger').exists()).toBe(false)
+    expect(wrapper.findAll('.confirm-actions button').map((b) => b.text())).toEqual(['Cancel'])
     await alert.find('a').trigger('click')
     await flushPromises()
     expect(wrapper.find('.confirm-panel').exists()).toBe(false)
     expect(router.currentRoute.value.fullPath).toBe(href)
     expect(treeStore.persons.some((p) => p.id === 6)).toBe(true)
+  })
+
+  it('a 409 «person in request» of somebody else\'s request: the creator has no place to go to', async () => {
+    treeStore.deletePerson = vi.fn().mockRejectedValue({ response: { status: 409, data: { error: 'person in request' } } })
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { ...treeStore.persons.find((p) => p.id === id), in_request: true } }))
+    await openDeleteDialog('user', 'a moderator will decide')
+    await confirm().trigger('click')
+    await flushPromises()
+    const alert = wrapper.find('[role="dialog"] [role="alert"]')
+    expect(alert.text()).toBe(messages.en.person.lockedOther)
+    expect(alert.find('a').exists()).toBe(false)
+  })
+
+  it('after the link to another family, closing the panel gives the focus to the card', async () => {
+    treeStore.deletePerson = vi.fn().mockRejectedValue({ response: { status: 409, data: { error: 'person in request' } } })
+    treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: { ...treeStore.persons.find((p) => p.id === id), in_request: true, request_mine: true } }))
+    const get = vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 404 } })
+    onTestFinished(() => get.mockRestore())
+    await openDeleteDialog()
+    await confirm().trigger('click')
+    await flushPromises()
+    await wrapper.find('[role="dialog"] [role="alert"] a').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/tree/4/family')
+    await resolveFocus(4)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/tree/6'))
+    await resolveFocus(6)
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.find('.selected-card__more-btn').element)
   })
 
   it('another failure shows «Could not delete»', async () => {

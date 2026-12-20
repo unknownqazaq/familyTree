@@ -22,6 +22,7 @@ type PersonRepository interface {
 	CancelDelete(id int) error
 	HasDeleteRequest(id int) (bool, error)
 	InOpenRequest(id int) (bool, error)
+	InOwnRequest(id, userID int) (bool, error)
 	GetDeletions(limit int) ([]models.DeletionItem, error)
 	ApproveDelete(id int, version time.Time, children int) error
 	RefuseDelete(id int, version time.Time, note *string) error
@@ -108,6 +109,9 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		person.ModerationNote, _ = s.repo.GetModerationNote(person.ID)
 		person.DeletionRequested, _ = s.repo.HasDeleteRequest(person.ID)
 		person.InRequest, _ = s.repo.InOpenRequest(person.ID)
+		if person.InRequest {
+			person.RequestMine, _ = s.repo.InOwnRequest(person.ID, userID)
+		}
 		if !isStaff(role) {
 			person.DeleteNeedsReview, _ = s.repo.WasShown(person.ID)
 		}

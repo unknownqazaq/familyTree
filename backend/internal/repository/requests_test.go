@@ -46,6 +46,11 @@ func TestInRequest_PageCannotMoveHideOrDelete(t *testing.T) {
 	if in, err := f.r.InOpenRequest(kid); err != nil || !in {
 		t.Fatalf("InOpenRequest = %v, %v", in, err)
 	}
+	for user, want := range map[int]bool{7: true, 8: false, 0: false} {
+		if mine, err := f.r.InOwnRequest(kid, user); err != nil || mine != want {
+			t.Errorf("InOwnRequest(user %d) = %v, %v; want %v", user, mine, err, want)
+		}
+	}
 	for name, change := range map[string]func(*models.Person){
 		"parent":  func(p *models.Person) { p.ParentID = &other },
 		"private": func(p *models.Person) { p.Access = "private"; p.Status = "published" },
@@ -107,6 +112,9 @@ func TestInRequest_ClosedRequestAndPublishedAreFree(t *testing.T) {
 	f.item(f.request(7, head, "declined"), head, "add", kid)
 	if in, err := f.r.InOpenRequest(kid); err != nil || in {
 		t.Fatalf("declined request locks: %v, %v", in, err)
+	}
+	if mine, err := f.r.InOwnRequest(kid, 7); err != nil || mine {
+		t.Fatalf("declined request is the author's open one: %v, %v", mine, err)
 	}
 	if err := f.tryUpdate(kid, author, func(p *models.Person) { p.ParentID = &other }); err != nil {
 		t.Errorf("move after decline: %v", err)

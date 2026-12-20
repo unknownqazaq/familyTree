@@ -8,35 +8,40 @@
 <script setup>
 /**
  * Why a record of an open request cannot be moved, hidden or deleted here, and
- * where it can be: its author in the family panel, staff once they decide it.
- * The author of the request is the creator of the record: it was added or
- * submitted again by them.
+ * where it can be: the author of the request in the family panel, staff once
+ * they decide it. `person.request_mine` (GET /persons/:id) says whose it is:
+ * the creator and the editors of a record may each have sent it.
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../stores/auth'
-import { isCreator } from '../../utils/permissions'
+import { isWife } from '../../utils/lineage'
 
 const props = defineProps({
   person: { type: Object, required: true },
   /** The father (or mother) when the viewer sees them. */
   parent: { type: Object, default: null },
+  /** The husband of that mother, when the viewer sees him. */
+  husband: { type: Object, default: null },
 })
 /** `go`: the link was followed. */
 const emit = defineEmits(['go'])
 const { t } = useI18n()
 const auth = useAuthStore()
 
-const isAuthor = computed(() => isCreator(props.person, auth.user))
+const isMine = computed(() => !!props.person.request_mine)
 const textKey = computed(() => {
-  if (isAuthor.value) return 'person.locked'
+  if (isMine.value) return 'person.locked'
   return auth.isStaff ? 'person.lockedStaff' : 'person.lockedOther'
 })
 const link = computed(() => {
-  if (isAuthor.value) {
-    // The family in which the person is a row; a mother's opens at her block.
-    const head = props.parent ?? props.person
-    return { to: { name: 'tree-family', params: { id: head.id } }, text: t('family.openFamily', { name: head.name }) }
+  if (isMine.value) {
+    // The family in which the person is a row; a mother's opens her husband's at her block.
+    const { parent, husband, person } = props
+    const head = parent ?? person
+    let text = t('family.openFamily', { name: head.name })
+    if (isWife(parent)) text = husband ? t('family.openFamily', { name: husband.name }) : t('person.husbandFamily')
+    return { to: { name: 'tree-family', params: { id: head.id } }, text }
   }
   // The panel does not change people of somebody else's request.
   if (auth.isStaff) return { to: { name: 'moderation' }, text: t('family.lockedLink') }

@@ -205,7 +205,7 @@ describe('EditPerson of a record in a request', () => {
   const LOCKED = 'Эта запись входит в заявку: отца, доступ и удаление меняют в панели семьи.'
   const kid = {
     id: 6, name: 'Абай', parent_id: 4, kind: 'person', gender: 'm', access: 'public', status: 'pending',
-    created_by: 1, designation: 'би', reference: '', history: '', alt_name: null, in_request: true,
+    created_by: 1, designation: 'би', reference: '', history: '', alt_name: null, in_request: true, request_mine: true,
   }
   const inRequest = () => Object.assign(new Error('409'), { response: { status: 409, data: { error: 'person in request' } } })
   const note = () => wrapper.find('.edit-person__locked')
@@ -256,6 +256,7 @@ describe('EditPerson of a record in a request', () => {
 
   it('staff are sent to the request: the panel does not change people of others', async () => {
     useAuthStore().user = { id: 9, role: 'staff' }
+    treeStore.fetchPerson = vi.fn(async () => ({ ...kid, request_mine: false }))
     await open()
     expect(isOff('#person-access')).toBe(true)
     expect(wrapper.find('.danger-zone').exists()).toBe(false)
@@ -270,11 +271,43 @@ describe('EditPerson of a record in a request', () => {
     expect(note().find('a').attributes('href')).toBe('/tree/4/family')
   })
 
-  it('an editor who is neither has no place to go to', async () => {
+  it('an editor who sent the request goes to the family', async () => {
     useAuthStore().user = { id: 8, role: 'user' }
+    await open()
+    expect(note().text()).toContain(LOCKED)
+    expect(note().find('a').attributes('href')).toBe('/tree/4/family')
+  })
+
+  it.each([
+    ['the creator, whose editor sent the request', { id: 1, role: 'user' }],
+    ['an editor who did not send it', { id: 8, role: 'user' }],
+  ])('%s has no place to go to', async (_, user) => {
+    useAuthStore().user = user
+    treeStore.fetchPerson = vi.fn(async () => ({ ...kid, request_mine: false }))
     await open()
     expect(note().text()).toContain('ещё на проверке')
     expect(note().find('a').exists()).toBe(false)
+  })
+
+  describe('under a mother', () => {
+    const wife = { id: 40, name: 'Ұлжан', kind: 'wife', gender: 'f', parent_id: 4 }
+    beforeEach(() => {
+      treeStore.fetchPerson = vi.fn(async () => ({ ...kid, parent_id: 40 }))
+    })
+
+    it('the link opens her block and names her husband', async () => {
+      treeStore.fetchPersonResult = vi.fn(async (id) => ({ status: 'ok', person: id === 40 ? wife : { id, name: 'Құнанбай', kind: 'person' } }))
+      await open()
+      expect(note().find('a').attributes('href')).toBe('/tree/40/family')
+      expect(note().find('a').text()).toBe('Открыть семью: Құнанбай')
+    })
+
+    it('a husband who is not seen is «the husband»', async () => {
+      treeStore.fetchPersonResult = vi.fn(async (id) => (id === 40 ? { status: 'ok', person: wife } : { status: 'notFound', person: null }))
+      await open()
+      expect(note().find('a').attributes('href')).toBe('/tree/40/family')
+      expect(note().find('a').text()).toBe('Открыть семью мужа')
+    })
   })
 
   it('without a request nothing is closed', async () => {
@@ -289,7 +322,7 @@ describe('EditPerson of a record in a request', () => {
   describe('that joined one while the page was open', () => {
     const moved = { ...kid, name: 'Абай (жаңа)', parent_id: 5 }
     beforeEach(() => {
-      treeStore.fetchPerson = vi.fn(async () => ({ ...kid, gender: 'f', in_request: undefined }))
+      treeStore.fetchPerson = vi.fn(async () => ({ ...kid, gender: 'f', in_request: undefined, request_mine: undefined }))
       treeStore.fetchPersonResult = vi.fn(async (id) => ({
         status: 'ok',
         person: id === 6 ? { ...moved, gender: 'f' } : { id, name: id === 5 ? 'Ысқақ' : 'Құнанбай', kind: 'person' },
@@ -322,14 +355,25 @@ describe('EditPerson of a record in a request', () => {
       expect(router.currentRoute.value.fullPath).toBe('/tree/6')
     })
 
-    it('the record cannot be read again: it is closed all the same', async () => {
+    it('the father cannot be read again: the one shown stays', async () => {
+      treeStore.updatePerson = vi.fn().mockRejectedValue(inRequest())
+      await open()
+      treeStore.fetchPersonResult = vi.fn(async (id) => (id === 6 ? { status: 'ok', person: { ...kid, gender: 'f' } } : { status: 'error', person: null }))
+      await save()
+      expect(note().find('a').attributes('href')).toBe('/tree/4/family')
+      expect(note().find('a').text()).toBe('Открыть семью: Құнанбай')
+      expect(wrapper.find('.selected-parent').text()).toContain('Құнанбай')
+    })
+
+    it('the record cannot be read again: it is closed all the same, and whose request it is stays unsaid', async () => {
       treeStore.updatePerson = vi.fn().mockRejectedValue(inRequest())
       await open()
       treeStore.fetchPersonResult = vi.fn(async () => ({ status: 'error', person: null }))
       await wrapper.find('#person-history').setValue('Тарих')
       await wrapper.find('#person-access').setValue('private')
       await save()
-      expect(note().find('a').attributes('href')).toBe('/tree/4/family')
+      expect(note().text()).toContain('ещё на проверке')
+      expect(note().find('a').exists()).toBe(false)
       expect(wrapper.find('#person-history').element.value).toBe('Тарих')
       expect(wrapper.find('#person-access').element.value).toBe('public')
       expect(isOff('#person-access')).toBe(true)

@@ -28,6 +28,7 @@ type mockPersonRepo struct {
 	notes           map[int]*models.ModerationNote
 	deleteRequests  map[int]int
 	inRequest       map[int]bool
+	requestAuthor   map[int]int // person → author of the open request about them
 	onceShown       map[int]bool
 	beforeDelete    func()
 	snapshots       map[int]*models.PersonSnapshot
@@ -97,6 +98,10 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 
 func (m *mockPersonRepo) InOpenRequest(id int) (bool, error) { return m.inRequest[id], nil }
 
+func (m *mockPersonRepo) InOwnRequest(id, userID int) (bool, error) {
+	return m.inRequest[id] && m.requestAuthor[id] == userID, nil
+}
+
 func (m *mockPersonRepo) Update(p *models.Person, by repository.Editor) error {
 	m.updateCalls++
 	m.lastEditor = by
@@ -143,7 +148,7 @@ func (m *mockPersonRepo) HasDeleteRequest(id int) (bool, error) {
 	return has, nil
 }
 func (m *mockPersonRepo) GetDeletions(int) ([]models.DeletionItem, error)      { return nil, nil }
-func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time, _ int) error              { return m.Delete(id) }
+func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time, _ int) error       { return m.Delete(id) }
 func (m *mockPersonRepo) RefuseDelete(id int, _ time.Time, note *string) error { return nil }
 
 func (m *mockPersonRepo) CanAccess(personID, userID int) (bool, error) {
@@ -1179,5 +1184,45 @@ func TestUpdate_InRequestIsPassedThrough(t *testing.T) {
 	}
 	if p, err := svc.Get(1, 1, "user"); err != nil || !p.InRequest {
 		t.Fatalf("Get: in_request = %v (%v), want true", p != nil && p.InRequest, err)
+	}
+}
+
+// request_mine tells whose the open request is, only to those who may edit,
+// and never more than «yours» or «not yours».
+func TestGet_RequestMine(t *testing.T) {
+	// The mock hands out its own records, which Get fills in: a new one each time.
+	repoWith := func(status string, author int) *mockPersonRepo {
+		repo := newMockRepo()
+		repo.persons[1].Status = status
+		repo.inRequest = map[int]bool{1: true}
+		repo.requestAuthor = map[int]int{1: author}
+		repo.editors[[2]int{1, 3}] = true
+		return repo
+	}
+	cases := []struct {
+		name     string
+		author   int
+		user     int
+		role     string
+		in, mine bool
+	}{
+		{"author", 1, 1, "user", true, true},
+		{"editor who is the author", 3, 3, "user", true, true},
+		{"creator who is not the author", 3, 1, "user", true, false},
+		{"staff", 1, 9, "staff", true, false},
+	}
+	for _, c := range cases {
+		p, err := NewPersonService(repoWith("pending", c.author)).Get(1, c.user, c.role)
+		if err != nil || p.InRequest != c.in || p.RequestMine != c.mine {
+			t.Errorf("%s: in_request %v, request_mine %v (%v); want %v, %v", c.name, p != nil && p.InRequest, p != nil && p.RequestMine, err, c.in, c.mine)
+		}
+	}
+	// A stranger does not see a pending record at all, and learns nothing of a
+	// request about a record they see.
+	if _, err := NewPersonService(repoWith("pending", 5)).Get(1, 5, "user"); err == nil {
+		t.Error("stranger: got a pending record")
+	}
+	if p, err := NewPersonService(repoWith("published", 5)).Get(1, 5, "user"); err != nil || p.InRequest || p.RequestMine {
+		t.Errorf("stranger: in_request %v, request_mine %v (%v)", p != nil && p.InRequest, p != nil && p.RequestMine, err)
 	}
 }

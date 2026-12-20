@@ -31,6 +31,7 @@
 
     <SelectedCard
       v-if="cardVisible"
+      ref="cardRef"
       :person="person"
       :generation="generation"
       :child-count="selectedChildCount"
@@ -82,11 +83,12 @@
       :confirm-label="deleteReviewed ? t('tree.deleteRequest') : t('tree.actions.delete')"
       danger
       :busy="deleting"
+      :confirmable="!deleteLocked"
       @confirm="confirmDelete"
       @cancel="confirmOpen = false"
     >
       <p v-if="deleteLocked" class="error-msg" role="alert">
-        <RequestLock :person="deleteTarget" :parent="personById.get(deleteTarget.parent_id) ?? null" @go="confirmOpen = false" />
+        <RequestLock :person="deleteTarget" :parent="lockParent" :husband="lockHusband" @go="confirmOpen = false" />
       </p>
       <p v-else-if="deleteError" class="error-msg" role="alert">{{ deleteError }}</p>
     </ConfirmDialog>
@@ -202,6 +204,7 @@ async function select(id) {
   notFound.value = !loaded
   focusLoading.value = false
   showAllAncestors.value = false
+  nextTick(() => focusCardIfLost(true))
   if (!loaded) {
     showRoots(seq)
     return
@@ -505,6 +508,8 @@ const deleting = ref(false)
 const deleteError = ref('')
 /** Refused: the person has joined an open request. */
 const deleteLocked = ref(false)
+const lockParent = computed(() => personById.value.get(deleteTarget.value?.parent_id) ?? null)
+const lockHusband = computed(() => (isWife(lockParent.value) ? personById.value.get(lockParent.value.parent_id) ?? null : null))
 const deleteTarget = ref(null)
 const deleteReviewed = computed(() => deleteNeedsReview(deleteTarget.value, authStore.user))
 
@@ -527,7 +532,15 @@ async function confirmDelete() {
     requested = await treeStore.deletePerson(target.id)
   } catch (e) {
     const status = e?.response?.status
-    deleteLocked.value = status === 409 && e?.response?.data?.error === 'person in request'
+    if (status === 409 && e?.response?.data?.error === 'person in request') {
+      // Whose request it is: only the record read anew says so.
+      const { person: fresh } = await treeStore.fetchPersonResult(target.id)
+      if (!alive) return
+      deleteTarget.value = { ...target, ...fresh, in_request: true }
+      deleteLocked.value = true
+      deleting.value = false
+      return
+    }
     deleteError.value = status === 403 ? t('treeMap.forbidden')
       : status === 409 && e?.response?.data?.error === 'person has wives' ? t('errors.hasWives')
       : t('tree.deleteFailed')
@@ -598,6 +611,27 @@ function closeFamily(toTree = false) {
   const name = back == null ? null : router.resolve(back).name
   if (name != null && !NOT_BACK.has(name) && (!toTree || TREE_ROUTES.has(name))) router.back()
   else router.replace({ name: 'tree-person', params: { id: route.params.id } })
+}
+
+/**
+ * The panel is gone and the button that opened it may be too (another person
+ * was selected meanwhile): the card takes the focus, once its person is there.
+ */
+const cardRef = ref(null)
+let refocusCard = false
+const panelShown = computed(() => familyId.value != null && draftOf(route) !== closedDraft.value)
+watch(panelShown, (shown, was) => {
+  if (!was || shown) return
+  refocusCard = true
+  nextTick(() => focusCardIfLost(false))
+})
+/** `settled`: a selection has just loaded, nothing else is coming. */
+function focusCardIfLost(settled) {
+  if (!refocusCard || !alive) return
+  const el = document.activeElement
+  const isLost = !el || el === document.body || !el.isConnected
+  if (isLost && !focusLoading.value) cardRef.value?.focus()
+  if (settled || !isLost) refocusCard = false
 }
 
 /** Their children could not be read after a save: the next «Retry» asks again. */

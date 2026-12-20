@@ -1,5 +1,6 @@
 <template>
   <section
+    ref="root"
     class="selected-card"
     :class="{ 'selected-card--load-error': person && loadError, 'selected-card--menu': menuOpen }"
     :aria-busy="loading ? 'true' : undefined"
@@ -130,6 +131,10 @@ const menuId = `selected-card-menu-${useId()}`
 const menuOpen = ref(false)
 const moreRoot = ref(null)
 const moreBtn = ref(null)
+const root = ref(null)
+
+/** «⋯», or without it the first button of the card. */
+defineExpose({ focus: () => (moreBtn.value ?? root.value?.querySelector('.selected-card__actions a'))?.focus() })
 
 const wife = computed(() => isWife(props.person))
 /** «на проверке» / «отклонено» / «личное», as on the pill. */

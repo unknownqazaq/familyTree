@@ -51,7 +51,7 @@
 
     <!-- Instead of the deletion: it is done in the panel, or after the decision. -->
     <div v-if="isEdit && locked" ref="lockNote" class="card edit-person__locked" role="note" tabindex="-1">
-      <RequestLock :person="personData" :parent="editParent" />
+      <RequestLock :person="personData" :parent="editParent" :husband="editHusband" />
     </div>
     <div v-else-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
       <h3>{{ t('person.dangerTitle') }}</h3>
@@ -72,6 +72,7 @@ import ModerationNote from '../components/moderation/ModerationNote.vue'
 import DeletionNote from '../components/moderation/DeletionNote.vue'
 import RequestLock from '../components/requests/RequestLock.vue'
 import { deleteNeedsReview } from '../utils/permissions'
+import { isWife } from '../utils/lineage'
 import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()
@@ -114,6 +115,21 @@ watch(
 // Edit mode: the current parent, so the form shows it and knows whether it is
 // a wife («Жена — мать ветки» is off under a wife). A hidden parent stays null.
 const editParent = ref(null)
+/** Her husband when the parent is a wife (the panel of his family), if seen. */
+const editHusband = ref(null)
+
+/**
+ * The parent and, for a wife, her husband, as far as the viewer sees them.
+ * `known`: those shown now; a read that fails keeps them, it is no news.
+ */
+async function readParents(parentId, known = null) {
+  if (parentId == null) return { parent: null, husband: null }
+  const { status, person: parent } = await treeStore.fetchPersonResult(parentId)
+  if (status === 'error' && known?.parent?.id === parentId) return known
+  let husband = null
+  if (isWife(parent) && parent.parent_id != null) ({ person: husband } = await treeStore.fetchPersonResult(parent.parent_id))
+  return { parent, husband }
+}
 /** A record of an open request: not moved, hidden or deleted here, by anybody. */
 const locked = computed(() => isEdit.value && !!personData.value?.in_request)
 const lockNote = ref(null)
@@ -126,12 +142,12 @@ const isInRequest = (e) => e?.response?.status === 409 && e.response.data?.error
  */
 async function relock(id) {
   const { person: fresh } = await treeStore.fetchPersonResult(id)
-  let parent = null
-  if (fresh?.parent_id != null) ({ person: parent } = await treeStore.fetchPersonResult(fresh.parent_id))
+  const found = fresh && (await readParents(fresh.parent_id, { parent: editParent.value, husband: editHusband.value }))
   if (personData.value?.id !== id) return
   // The answer was the request's, whatever this read says.
   if (fresh) {
-    editParent.value = parent
+    editParent.value = found.parent
+    editHusband.value = found.husband
     personData.value = { ...fresh, in_request: true }
   } else {
     personData.value = { ...personData.value, in_request: true }
@@ -142,14 +158,16 @@ watch(
   () => route.params.id,
   async (newId) => {
     editParent.value = null
+    editHusband.value = null
     if (newId) {
       const person = await treeStore.fetchPerson(parseInt(newId))
       if (route.params.id !== newId) return
       if (person) {
         personData.value = person
-        if (person.parent_id != null) {
-          const { person: parent } = await treeStore.fetchPersonResult(person.parent_id)
-          if (route.params.id === newId && parent) editParent.value = parent
+        const { parent, husband } = await readParents(person.parent_id)
+        if (route.params.id === newId) {
+          editParent.value = parent
+          editHusband.value = husband
         }
       }
     } else {
