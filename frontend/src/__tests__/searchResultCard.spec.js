@@ -33,7 +33,7 @@ describe('SearchResultCard', () => {
   it('card shows son-of, generation, children and path', () => {
     const w = mountCard({ person: sakabaSon })
     expect(w.find('.person-name').text()).toBe('Құсайын')
-    expect(w.find('.meta').text()).toBe('сын Сақаба · 13 колено · 11 детей')
+    expect(w.find('.meta').text()).toBe('отец — Сақаба · 13 колено · 11 детей')
     expect(w.find('.path').text()).toBe('Орта жүз › Керей › Сақаба')
     expect(w.find('.dup-flag').exists()).toBe(false)
   })
@@ -42,7 +42,7 @@ describe('SearchResultCard', () => {
     const w = mountCard({
       person: { ...sakabaSon, children_count: 0, path: [{ id: 1, name: 'Милю', alt_name: 'Әлмембет' }] },
     })
-    expect(w.find('.meta').text()).toBe('сын Сақаба · 13 колено · нет детей')
+    expect(w.find('.meta').text()).toBe('отец — Сақаба · 13 колено · нет детей')
     expect(w.find('.path').text()).toBe('Милю (Әлмембет)')
   })
 
@@ -58,12 +58,12 @@ describe('SearchResultCard', () => {
         path: [{ id: 1030, name: 'Құсайын' }],
       },
     })
-    expect(w.find('.meta').text()).toBe('жена Құсайын · 2 ребёнка')
+    expect(w.find('.meta').text()).toBe('муж — Құсайын · 2 ребёнка')
   })
 
   it('omits the generation when the chain is hidden', () => {
     const w = mountCard({ person: { ...sakabaSon, generation: null } })
-    expect(w.find('.meta').text()).toBe('сын Сақаба · 11 детей')
+    expect(w.find('.meta').text()).toBe('отец — Сақаба · 11 детей')
   })
 
   it('card without path or father still renders the name', () => {

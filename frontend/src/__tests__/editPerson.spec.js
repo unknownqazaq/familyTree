@@ -60,6 +60,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   locale = 'en'
   wrapper?.unmount()
   wrapper = null
@@ -111,6 +112,21 @@ describe('EditPerson parent and server errors', () => {
     await mountAt('/person/6/edit')
     await submit()
     expect(form().props('error')).toBe(text)
+    expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
+  })
+})
+
+describe('EditPerson delete', () => {
+  it('a 409 «person has wives» is shown in words and stays on the page', async () => {
+    treeStore.deletePerson = vi.fn(async () => {
+      throw Object.assign(new Error('409'), { response: { status: 409, data: { error: 'person has wives' } } })
+    })
+    vi.stubGlobal('confirm', () => true)
+    locale = 'ru'
+    await mountAt('/person/6/edit')
+    await wrapper.find('.btn-danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(PersonFormStub).props('error')).toBe('Сначала удалите или перенесите его жён')
     expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
   })
 })

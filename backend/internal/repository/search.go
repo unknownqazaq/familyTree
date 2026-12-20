@@ -41,7 +41,10 @@ func fatherMatchSQL(a string) string {
 }
 
 // searchCandidatesSQL selects the name/father matches in a stable order; n is
-// the placeholder index of the viewer's user id. The name shortcut compares $1
+// the placeholder index of the viewer's user id. $3/$4 are the optional zhuz/ru
+// filter ids: a candidate must then be a strict descendant of that id through
+// rows visible to the viewer (the filter record itself must be visible too),
+// so the cap below only ever counts people who pass the filters. The name shortcut compares $1
 // with likeContains("") = '%%' (a father-only search) so the name LIKE is
 // skipped; this text goes through one Sprintf, hence the doubled-doubled
 // percent signs.
@@ -49,13 +52,23 @@ func searchCandidatesSQL(v Viewer, n, limit int) string {
 	vm, _ := v.VisibleCond("m", n)
 	vp, _ := v.VisibleCond("p", n)
 	vg, _ := v.VisibleCond("g", n)
+	vz, _ := v.VisibleCond("z", n)
+	vc, _ := v.VisibleCond("c", n)
+	under := func(ph string) string {
+		return fmt.Sprintf(`($%[1]s::int IS NULL OR m.id IN (WITH RECURSIVE dsc AS (
+			SELECT z.id, 0 AS d FROM persons z WHERE z.id = $%[1]s::int AND %[2]s
+			UNION ALL
+			SELECT c.id, dsc.d + 1 FROM dsc JOIN persons c ON c.parent_id = dsc.id WHERE %[3]s AND dsc.d < 200
+		) SELECT id FROM dsc WHERE d >= 1))`, ph, vz, vc)
+	}
 	return fmt.Sprintf(`SELECT m.* FROM persons m
 		WHERE %[1]s
 		AND ($1::text = '%%%%' OR LOWER(m.name) LIKE LOWER($1::text) ESCAPE '\' OR LOWER(COALESCE(m.alt_name, '')) LIKE LOWER($1::text) ESCAPE '\')
 		AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM persons p WHERE p.id = m.parent_id AND %[2]s AND (
 			(p.kind = 'person' AND %[4]s)
 			OR (p.kind = 'wife' AND EXISTS (SELECT 1 FROM persons g WHERE g.id = p.parent_id AND %[3]s AND g.kind = 'person' AND %[5]s)))))
-		ORDER BY m.name, m.id LIMIT %[6]d`, vm, vp, vg, fatherMatchSQL("p"), fatherMatchSQL("g"), limit)
+		AND %[7]s AND %[8]s
+		ORDER BY m.name, m.id LIMIT %[6]d`, vm, vp, vg, fatherMatchSQL("p"), fatherMatchSQL("g"), limit, under("3"), under("4"))
 }
 
 // SearchV2 finds persons visible to v. All ancestor information (father,
@@ -63,9 +76,13 @@ func searchCandidatesSQL(v Viewer, n, limit int) string {
 // through records visible to v, so a hidden ancestor's name never appears and
 // generation is nil when the chain to the root is broken.
 //
+// The zhuz/ru filters are applied inside the candidate query (before the cap),
+// so the outer in_zhuz/in_ru checks became redundant and were dropped: a
+// candidate already descends from the filter id through visible rows, which is
+// exactly the chain the outer recursion would walk.
+//
 // The second result reports whether more than maxSearchCandidates records
-// matched the name/father terms: the zhuz/ru filters run after that cap, so
-// when it is true some matches may have been dropped.
+// matched the name/father terms AND the filters, i.e. some were dropped.
 func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchResult, bool, error) {
 	limit := p.Limit
 	if limit <= 0 {
@@ -91,9 +108,7 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 			COALESCE(BOOL_OR(parent_id IS NULL), false) AS complete,
 			(ARRAY_AGG(id ORDER BY depth) FILTER (WHERE depth >= 1 AND kind = 'person'))[1] AS father_id,
 			COALESCE(JSON_AGG(JSON_BUILD_OBJECT('id', id, 'name', name, 'alt_name', alt_name) ORDER BY depth DESC)
-				FILTER (WHERE depth >= 1 AND kind = 'person' AND parent_id IS NOT NULL), '[]'::json) AS path,
-			COALESCE(BOOL_OR(depth >= 1 AND id = $3::int), false) AS in_zhuz,
-			COALESCE(BOOL_OR(depth >= 1 AND id = $4::int), false) AS in_ru
+				FILTER (WHERE depth >= 1 AND kind = 'person' AND parent_id IS NOT NULL), '[]'::json) AS path
 		FROM chain GROUP BY rid
 	)
 	SELECT m.*, f.id AS father_id, f.name AS father_name, f.alt_name AS father_alt,
@@ -102,8 +117,6 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 	JOIN persons m ON m.id = i.rid
 	LEFT JOIN persons f ON f.id = i.father_id
 	WHERE ($2::text IS NULL OR %[3]s)
-		AND ($3::int IS NULL OR i.in_zhuz)
-		AND ($4::int IS NULL OR i.in_ru)
 	ORDER BY generation NULLS LAST, m.name, m.id
 	LIMIT $5`, va, cand(6, maxSearchCandidates), fatherMatchSQL("f"))
 	args := []any{likeContains(p.Q), father, p.ZhuzID, p.RuID, limit}
@@ -124,12 +137,12 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 		return nil, false, err
 	}
 	// One extra candidate row tells whether the cap cut matches off.
-	capArgs := []any{likeContains(p.Q), father}
+	capArgs := []any{likeContains(p.Q), father, p.ZhuzID, p.RuID}
 	if uses {
 		capArgs = append(capArgs, v.UserID)
 	}
 	var found int
-	if err := tx.Get(&found, "SELECT COUNT(*) FROM ("+cand(3, maxSearchCandidates+1)+") x", capArgs...); err != nil {
+	if err := tx.Get(&found, "SELECT COUNT(*) FROM ("+cand(5, maxSearchCandidates+1)+") x", capArgs...); err != nil {
 		return nil, false, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -447,7 +447,9 @@ async function handleDelete() {
     await treeStore.deletePerson(parseInt(route.params.id))
     router.push('/tree')
   } catch (e) {
-    error.value = e.response?.data?.error || t('person.deleteFailed')
+    error.value = e.response?.status === 409 && e.response?.data?.error === 'person has wives'
+      ? t('errors.hasWives')
+      : e.response?.data?.error || t('person.deleteFailed')
   }
 }
 </script>

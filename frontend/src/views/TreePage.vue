@@ -398,7 +398,10 @@ async function confirmDelete() {
   try {
     await treeStore.deletePerson(target.id)
   } catch (e) {
-    deleteError.value = e?.response?.status === 403 ? t('treeMap.forbidden') : t('tree.deleteFailed')
+    const status = e?.response?.status
+    deleteError.value = status === 403 ? t('treeMap.forbidden')
+      : status === 409 && e?.response?.data?.error === 'person has wives' ? t('errors.hasWives')
+      : t('tree.deleteFailed')
     deleting.value = false
     return
   }

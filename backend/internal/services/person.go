@@ -278,7 +278,12 @@ func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 	return nil
 }
 
-// Delete removes a person, enforcing ownership check.
+// ErrHasWives is returned by Delete when the person still has wife records
+// visible to the caller.
+var ErrHasWives = errors.New("person has wives")
+
+// Delete removes a person, enforcing ownership check. A husband (kind
+// 'person') with any wife child visible to the caller cannot be deleted.
 func (s *PersonService) Delete(id, userID int, role string) error {
 	person, err := s.repo.GetByID(id)
 	if err != nil {
@@ -287,6 +292,21 @@ func (s *PersonService) Delete(id, userID int, role string) error {
 
 	if person.CreatedBy == nil || (*person.CreatedBy != userID && role != "admin") {
 		return errors.New("not authorized to delete this person")
+	}
+
+	if person.Kind == KindPerson {
+		// Only wives the caller can see block the delete: a wife hidden from
+		// them (someone else's private record) must neither block it nor
+		// reveal that she exists. She is detached like any other child.
+		children, err := s.GetChildren(id, userID, role)
+		if err != nil {
+			return errors.New("failed to delete person")
+		}
+		for _, c := range children {
+			if c.Kind == KindWife {
+				return ErrHasWives
+			}
+		}
 	}
 
 	if err := s.repo.Delete(id); err != nil {

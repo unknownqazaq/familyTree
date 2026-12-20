@@ -322,3 +322,73 @@ func TestSearchCandidatesSQL_FatherOnlyShortcut(t *testing.T) {
 		t.Fatal("a real term must not equal the empty pattern")
 	}
 }
+
+// Filters apply before the 200-candidate cap: >200 same-name people outside the
+// zhuz must not crowd out the few inside it.
+func TestSearch_FilterBeforeCap(t *testing.T) {
+	f := newSearchFx(t)
+	// Same-name decoys under Алаш, outside Орта жүз. They have lower ids, so the
+	// ORDER BY m.name, m.id tie-break puts them first and would cut the 200-candidate
+	// window before the targets if filters ran after the cap.
+	for i := 0; i < maxSearchCandidates+20; i++ {
+		p := &models.Person{Name: "Бекзат", ParentID: &f.alash, Access: "public", Status: "published", Kind: "person"}
+		if err := f.r.Create(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var inside [3]int
+	for i := range inside {
+		p := &models.Person{Name: "Бекзат", ParentID: &f.nayman, Access: "public", Status: "published", Kind: "person"}
+		if err := f.r.Create(p); err != nil {
+			t.Fatal(err)
+		}
+		inside[i] = p.ID
+	}
+	zhuz := f.orta
+	res, capped, err := f.r.SearchV2(SearchParams{Q: "бекзат", ZhuzID: &zhuz, Limit: 20}, PublicViewer())
+	if err != nil || capped || len(res) != 3 {
+		t.Fatalf("zhuz filter: n=%d capped=%v err=%v", len(res), capped, err)
+	}
+	for i, p := range res {
+		if p.ID != inside[i] {
+			t.Fatalf("zhuz filter: result %d is %d, want %d", i, p.ID, inside[i])
+		}
+	}
+	// ru filter likewise, for an authenticated viewer (placeholder numbering)
+	ru := f.nayman
+	for _, v := range []Viewer{UserViewer(9), AllViewer()} {
+		res, capped, err = f.r.SearchV2(SearchParams{Q: "бекзат", RuID: &ru, Limit: 20}, v)
+		if err != nil || capped || len(res) != 3 {
+			t.Fatalf("ru filter %+v: n=%d capped=%v err=%v", v, len(res), capped, err)
+		}
+	}
+	// no filter: capped
+	_, capped, _ = f.r.SearchV2(SearchParams{Q: "бекзат", Limit: 20}, PublicViewer())
+	if !capped {
+		t.Fatal("unfiltered search should be capped")
+	}
+	// a hidden zhuz yields nothing for the public
+	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.orta); err != nil {
+		t.Fatal(err)
+	}
+	res, _, err = f.r.SearchV2(SearchParams{Q: "бекзат", ZhuzID: &zhuz, Limit: 20}, PublicViewer())
+	if err != nil || len(res) != 0 {
+		t.Fatalf("hidden zhuz: n=%d err=%v", len(res), err)
+	}
+}
+
+func TestSearch_FilterHiddenIntermediateAncestor(t *testing.T) {
+	f := newSearchFx(t)
+	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.burkit); err != nil {
+		t.Fatal(err)
+	}
+	zhuz := f.orta
+	res, _, err := f.r.SearchV2(SearchParams{Q: "құсайын", ZhuzID: &zhuz, Limit: 20}, PublicViewer())
+	if err != nil || len(res) != 2 {
+		t.Fatalf("public: n=%d err=%v", len(res), err)
+	}
+	res, _, _ = f.r.SearchV2(SearchParams{Q: "құсайын", ZhuzID: &zhuz, Limit: 20}, UserViewer(9))
+	if len(res) != 3 {
+		t.Fatalf("owner: n=%d", len(res))
+	}
+}

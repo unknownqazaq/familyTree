@@ -242,23 +242,23 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
     await mountAt('/person/1012')
     // With an alt name the path goes on the «также» line; the son-of line is the father only.
     expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия · Орта жүз › Керей › Абақ')
-    expect(wrapper.find('.profile__kin').text()).toBe('Сын Сеңге')
+    expect(wrapper.find('.profile__kin').text()).toBe('Отец — Сеңге')
     wrapper.unmount()
-    // Without an alt name: «Сын {отец} · путь», as on ProfileB.
+    // Without an alt name: «Отец — {отец} · путь», as on ProfileB.
     await mountAt('/person/125')
     expect(wrapper.find('.profile__alt').exists()).toBe(false)
-    expect(wrapper.find('.profile__kin').text()).toBe('Сын Абақ · Орта жүз › Керей › Абақ')
+    expect(wrapper.find('.profile__kin').text()).toBe('Отец — Абақ · Орта жүз › Керей › Абақ')
     expect(wrapper.find('.profile__clan').text()).toBe('Орта жүз › Керей › Абақ')
   })
 
   it('the son of a wife is the son of her husband', async () => {
     await mountAt('/person/131')
-    expect(wrapper.find('.profile__kin').text()).toMatch(/^Сын ЕСЕНТАЙ/)
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^Отец — ЕСЕНТАЙ/)
   })
 
   it('shows wife-of for a wife', async () => {
     await mountAt('/person/130')
-    expect(wrapper.find('.profile__kin').text()).toMatch(/^жена ЕСЕНТАЙ/)
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^Муж — ЕСЕНТАЙ/)
     expect(wrapper.find('.profile__kin').text()).not.toContain('Сын')
   })
 
@@ -306,20 +306,27 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
   it('phone: one meta line «N колено · сын X · N детей», no path; «также» without path', async () => {
     children.set(1012, [P(2001, 'Абдрахман', 1012), P(2002, 'Бабышан', 1012)])
     await mountAsPhone('/person/1012')
-    expect(wrapper.find('.profile__meta').text()).toBe('7 колено · сын Сеңге · 2 ребёнка')
+    expect(wrapper.find('.profile__meta').text()).toBe('7 колено · отец — Сеңге · 2 ребёнка')
     expect(wrapper.find('.profile__alt').text()).toBe('также: Шаңия')
     expect(wrapper.find('.profile__gen').exists()).toBe(false)
     expect(wrapper.find('.profile__kin').exists()).toBe(false)
     expect(wrapper.find('.profile__clan').exists()).toBe(false)
   })
 
-  it('phone: a wife gets «жена X · N сын»; no count without children', async () => {
+  it('phone: a wife gets «Муж — X · N сын»; no count without children', async () => {
     children.set(130, [P(131, 'Байғазы', 130)])
     await mountAsPhone('/person/130')
-    expect(wrapper.find('.profile__meta').text()).toBe('жена ЕСЕНТАЙ · 1 сын')
+    expect(wrapper.find('.profile__meta').text()).toBe('Муж — ЕСЕНТАЙ · 1 сын')
     wrapper.unmount()
     await mountAsPhone('/person/131')
-    expect(wrapper.find('.profile__meta').text()).toBe('6 колено · сын ЕСЕНТАЙ')
+    expect(wrapper.find('.profile__meta').text()).toBe('6 колено · отец — ЕСЕНТАЙ')
+  })
+
+  it('phone (kk): a name leading the line is left as is, not capitalised', async () => {
+    i18n.global.locale.value = 'kk'
+    await mountAsPhone('/person/130')
+    expect(wrapper.find('.profile__meta').text()).toMatch(/^ЕСЕНТАЙ әйелі/)
+    i18n.global.locale.value = 'ru'
   })
 
   it('desktop has no meta line', async () => {
