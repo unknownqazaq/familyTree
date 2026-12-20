@@ -57,9 +57,10 @@ import { compareSiblings } from './treeUtils'
  * @property {boolean} onlyPrivate
  * @property {Map<string, string[]|null>} orders  by the parent whose rows were
  *   moved by hand: the order that the open request asks for, if it does
- * @property {{ name: string, action: string }[]} skipped  declined changes that
- *   could not be put back, and waiting moves to somebody who is not seen any
- *   more, with the actions of Line
+ * @property {{ name: string, action: string, parent?: { id: number, name: string } }[]} skipped
+ *   declined changes that could not be put back, and waiting moves to somebody
+ *   who is not seen any more, with the actions of Line. `parent`: a new person
+ *   who stands under somebody outside this family and is to be corrected there
  * @property {object} family  the answer of the server it was made of
  * @property {number} lastNew
  *
@@ -69,6 +70,7 @@ import { compareSiblings } from './treeUtils'
  * @property {'add'|'change'|'move'|'delete'|'order'|'resubmit'} action  'move'
  *   may change the name and the gender as well
  * @property {string} name  as everyone knows the person; of a new one, the new
+ * @property {boolean} [isHead]  about the head of the family
  * @property {LineState|null} was  null for 'add'
  * @property {LineState|null} now  null for 'delete'
  * @property {string[]} notes  'duplicate': a namesake in the family;
@@ -337,7 +339,12 @@ function layDeclined(draft, items) {
     const { before, after } = item
     const isMove = asksForUnseen(item) || (before && askedParent(item))
     const names = { add: 'add', readd: 'resubmit', change: isMove ? 'move' : 'change' }
-    draft.skipped.push({ name: (before ?? after).name, action: names[item.action] ?? item.action })
+    const skipped = { name: (before ?? after).name, action: names[item.action] ?? item.action }
+    const isBrought = item.action === 'add' || item.action === 'readd'
+    if (isBrought && after.parent_id != null && after.parent_name && !inFamily(draft, keyOf(after.parent_id))) {
+      skipped.parent = { id: after.parent_id, name: after.parent_name }
+    }
+    draft.skipped.push(skipped)
   }
   const deleted = []
   for (const item of items) {
@@ -996,6 +1003,7 @@ export function summary(draft, { staff = false } = {}) {
       key: p.key,
       action,
       name: p.was ? p.was.name : p.name,
+      isHead: p.key === draft.head.key || undefined,
       was: p.was ? stateOf(p, p.was) : null,
       now: p.gone ? null : stateOf(p, p),
       notes: notesOf(p, action),

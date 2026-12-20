@@ -61,12 +61,17 @@
           <p v-if="card.family_id == null" class="request__gone">{{ t('requests.familyGone') }}</p>
           <p v-if="errors[card.id]" class="error-msg request__error" role="alert">{{ errors[card.id] }}</p>
 
-          <div v-if="card.isOpen || card.family_id != null" class="request__actions">
+          <div v-if="card.isOpen || card.family_id != null || card.toCorrect.length" class="request__actions">
             <template v-if="card.family_id != null">
-              <router-link v-if="card.isOpen" class="btn btn-ghost" :to="familyOf(card)">{{ t('family.edit') }}</router-link>
+              <router-link v-if="card.isOpen" class="btn btn-ghost" :to="{ name: 'tree-family', params: { id: card.family_id } }">{{ t('family.edit') }}</router-link>
               <router-link v-else class="btn btn-ghost" :to="{ name: 'tree-person', params: { id: card.family_id } }">{{ t('requests.showInTree') }}</router-link>
-              <router-link v-if="card.hasDeclined" class="btn btn-ghost" :to="{ ...familyOf(card), query: { from: card.id } }">{{ t('requests.fix') }}</router-link>
             </template>
+            <router-link
+              v-for="family in card.toCorrect"
+              :key="family.id"
+              class="btn btn-ghost"
+              :to="{ name: 'tree-family', params: { id: family.id }, query: { from: card.id } }"
+            >{{ card.toCorrect.length > 1 ? t('requests.fixFamily', { name: family.name }) : t('requests.fix') }}</router-link>
             <button v-if="card.isOpen" type="button" class="btn btn-ghost request__withdraw" @click="ask(card)">{{ t('requests.withdraw') }}</button>
           </div>
         </article>
@@ -92,12 +97,12 @@
  * the ways on: change or withdraw an open request, correct and send again what
  * was declined.
  */
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
 import { useRequestsStore } from '../stores/requests'
 import { useTreeStore } from '../stores/tree'
-import { byFamily, newPeople, requestLines, requestStatus, sentAt } from '../utils/requests'
+import { byFamily, familiesToCorrect, newPeople, requestLines, requestStatus, sentAt } from '../utils/requests'
 import ChangeLine from '../components/requests/ChangeLine.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
@@ -141,13 +146,20 @@ async function load() {
   } finally {
     if (mine === seq) loading.value = false
   }
-  const unseen = requests.value.filter((r) => !r.seen)
-  unseen.forEach((r) => fresh.value.add(r.id))
-  await nextTick()
-  if (mine !== seq) return false
-  if (unseen.length) store.markSeen()
-  return true
+  requests.value.filter((r) => !r.seen).forEach((r) => fresh.value.add(r.id))
+  await tellSeen()
+  return mine === seq
 }
+
+/** The server marks all the answers at once: told only when none of them is hidden by the filter. */
+async function tellSeen() {
+  await nextTick()
+  const unseen = requests.value.filter((r) => !r.seen)
+  if (!alive || !unseen.length || !unseen.every(FILTERS[filter.value])) return
+  unseen.forEach((r) => { r.seen = true })
+  store.markSeen()
+}
+watch(filter, tellSeen)
 load()
 onBeforeUnmount(() => {
   alive = false
@@ -184,11 +196,9 @@ function cardOf(request) {
     total: lines.length,
     isLong: parts.some((part) => part.size > FOLD_AT),
     isWide: byFamily(lines).length > 1,
-    hasDeclined: declined.length > 0,
+    toCorrect: familiesToCorrect(lines),
   }
 }
-
-const familyOf = (request) => ({ name: 'tree-family', params: { id: request.family_id } })
 
 function toggle(id) {
   if (!unfolded.value.delete(id)) unfolded.value.add(id)
@@ -250,14 +260,20 @@ async function withdraw() {
     notice.value = t('requests.withdrawn', { name: request.family_name })
   } else {
     if (refusal.isStale) await load()
-    if (requests.value.some((r) => r.id === request.id)) errors.value = { [request.id]: refusal.text }
-    else notice.value = refusal.text
+    if (!alive) return
+    const now = requests.value.find((r) => r.id === request.id)
+    if (now) {
+      errors.value = { [now.id]: refusal.text }
+      // Decided by now: hidden by the filter it would look withdrawn.
+      if (!FILTERS[filter.value](now)) filter.value = 'all'
+    } else notice.value = refusal.text
   }
   await nextTick()
   // The card may have taken the focus with it.
   if (document.activeElement !== document.body) return
   const names = list.value?.querySelectorAll('.request__name') ?? []
-  ;(names[Math.min(Math.max(at, 0), names.length - 1)] ?? title.value)?.focus()
+  const own = [...names].find((el) => el.id === `request-${request.id}`)
+  ;(own ?? names[Math.min(Math.max(at, 0), names.length - 1)] ?? title.value)?.focus()
 }
 
 /** The new people are gone from the tree that is kept in memory, the others are back in their places. */
@@ -324,7 +340,7 @@ function refreshTree(request) {
 .request__gone { font-size: 14px; color: var(--text-2); }
 .request__error { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .request__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.request__actions .btn { min-height: 44px; }
+.request__actions .btn { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }
 .request__withdraw, .request__withdraw:hover { color: var(--mark-delete-text); border-color: var(--mark-delete-line); }
 
 @media (max-width: 640px) {

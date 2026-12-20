@@ -48,10 +48,20 @@
               <button v-if="topError.drop" type="button" class="family__pill" @click="dropChange(topError.drop)">{{ t('family.dropChange') }}</button>
             </div>
             <div v-if="draft.skipped.length" class="family__note family__note--warn" role="note">
-              <p>{{ t('family.skipped') }}</p>
-              <ul class="family__skipped">
-                <li v-for="(s, i) in draft.skipped" :key="i">{{ s.name }}: {{ t(`family.skippedAction.${s.action}`) }}</li>
-              </ul>
+              <template v-if="skippedHere.length">
+                <p>{{ t('family.skipped') }}</p>
+                <ul class="family__skipped">
+                  <li v-for="(s, i) in skippedHere" :key="i">{{ s.name }}: {{ t(`family.skippedAction.${s.action}`) }}</li>
+                </ul>
+              </template>
+              <template v-if="declinedElsewhere.length">
+                <p>{{ t('family.declinedElsewhere') }}</p>
+                <ul class="family__skipped">
+                  <li v-for="(s, i) in declinedElsewhere" :key="i">
+                    {{ s.name }} · <router-link :to="{ name: 'tree-family', params: { id: s.parent.id }, query: { from: route.query.from } }" replace>{{ t('family.openFamily', { name: s.parent.name }) }}</router-link>
+                  </li>
+                </ul>
+              </template>
             </div>
             <router-link v-if="draft.family.can_edit_head" class="family__link" :to="{ name: 'edit-person', params: { id: draft.head.id } }">
               {{ t('family.headLink', { name: headName }) }} →
@@ -323,6 +333,10 @@ const childrenOf = (parentKey) => draft.value.rows.filter((r) => !isWife(r) && r
 
 const canAdd = computed(() => !draft.value.head.locked && !draft.value.head.deleted)
 const canAddWife = computed(() => canAdd.value && !isWife(draft.value.head) && draft.value.head.gender !== 'f')
+
+/** Those who stand in another family are there already: doing it again would make a second record. */
+const declinedElsewhere = computed(() => draft.value.skipped.filter((s) => s.parent))
+const skippedHere = computed(() => draft.value.skipped.filter((s) => !s.parent))
 
 const headNotes = computed(() => {
   const { head, onlyPrivate } = draft.value

@@ -560,6 +560,7 @@ export const messages = {
       conflictHead: 'The record «{name}» or the order of the children changed while you were editing. Please check.',
       gone: 'These people are not in the family any more, the edits about them were dropped: {names}.',
       skipped: 'These could not be put back into the list. If you still need them, do them again:',
+      declinedElsewhere: 'These people were declined too, but they stand in another family. Correct them there, do not add them again:',
       skippedAction: {
         add: 'add',
         resubmit: 'submit again',
@@ -686,6 +687,7 @@ export const messages = {
       familyGone: 'This family is gone or you cannot see it any more.',
       showInTree: 'Open in the tree',
       fix: 'Correct and send again',
+      fixFamily: 'Correct the family: {name}',
       withdraw: 'Withdraw',
       withdrawTitle: 'Withdraw the request?',
       withdrawPeople: 'The new people of this request will be deleted: {names}.',
@@ -1331,6 +1333,7 @@ export const messages = {
       conflictHead: 'Порядок или запись «{name}» изменились, пока вы правили. Проверьте.',
       gone: 'Этих людей больше нет в семье, правки о них убраны: {names}.',
       skipped: 'Не удалось вернуть в список. Если это ещё нужно, сделайте заново:',
+      declinedElsewhere: 'Эти люди тоже не приняты, но стоят в другой семье. Исправьте их там, добавлять заново не нужно:',
       skippedAction: {
         add: 'добавить',
         resubmit: 'подать снова',
@@ -1457,6 +1460,7 @@ export const messages = {
       familyGone: 'Этой семьи больше нет или к ней нет доступа.',
       showInTree: 'Открыть в дереве',
       fix: 'Исправить и отправить снова',
+      fixFamily: 'Исправить семью: {name}',
       withdraw: 'Отозвать',
       withdrawTitle: 'Отозвать заявку?',
       withdrawPeople: 'Новые люди из этой заявки будут удалены: {names}.',
@@ -2102,6 +2106,7 @@ export const messages = {
       conflictHead: 'Сіз өзгертіп жатқанда «{name}» жазбасы немесе балалардың реті өзгерді. Тексеріңіз.',
       gone: 'Бұл адамдар енді отбасында жоқ, олар туралы түзетулер алынды: {names}.',
       skipped: 'Тізімге қайтару мүмкін болмады. Әлі керек болса, қайта жасаңыз:',
+      declinedElsewhere: 'Бұл адамдар да қабылданбады, бірақ олар басқа отбасында тұр. Оларды сонда түзетіңіз, қайта қосудың қажеті жоқ:',
       skippedAction: {
         add: 'қосу',
         resubmit: 'қайта жіберу',
@@ -2228,6 +2233,7 @@ export const messages = {
       familyGone: 'Бұл отбасы енді жоқ немесе оны көруге рұқсат жоқ.',
       showInTree: 'Шежіреден ашу',
       fix: 'Түзетіп, қайта жіберу',
+      fixFamily: 'Отбасын түзету: {name}',
       withdraw: 'Қайтарып алу',
       withdrawTitle: 'Өтінімді қайтарып алу керек пе?',
       withdrawPeople: 'Осы өтінімдегі жаңа адамдар жойылады: {names}.',

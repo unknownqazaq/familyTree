@@ -525,6 +525,24 @@ describe('FamilyPanel: the open request and a decided one', () => {
     expect(wrapper.find('.family__main').text()).toBe('Проверить и отправить · 1')
   })
 
+  it('?from: somebody declined in another family is not to be added again, the link leads there', async () => {
+    const state = { name: 'Жиен', gender: 'm', kind: 'person', parent_id: 50, parent_name: 'Ерболат' }
+    answers['/requests/9'] = { id: 9, status: 'partial', items: [{ id: 1, action: 'add', person_id: 51, before: null, after: state, result: 'declined' }] }
+    await open({ path: '/tree/1/family?from=9' })
+    const note = wrapper.find('[role="note"]')
+    expect(note.text()).toContain('Жиен')
+    expect(note.text()).not.toContain('сделайте заново')
+    expect(note.find('a').text()).toBe('Открыть семью: Ерболат')
+    expect(note.find('a').attributes('href')).toBe('/tree/50/family?from=9')
+  })
+
+  it('the head submitted again is not told by his father', async () => {
+    await open({ data: family({ head: person(1, 'Ерболат', { parent_id: 90, status: 'rejected', mine: true, owner: true }), children: [] }) })
+    await addChild('Жиен')
+    await toReview()
+    expect(wrapper.findAll('.change').map((c) => c.find('.change__parent').exists())).toEqual([false, false])
+  })
+
   it('a request that cannot be read: the family opens and it is said', async () => {
     await open({ path: '/tree/1/family?from=9' })
     expect(rows()).toHaveLength(3)

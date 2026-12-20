@@ -55,8 +55,8 @@ const label = computed(() => {
 })
 /** The title names the head of the family; anybody else has to be named here. */
 const namesParent = computed(() => {
-  const { action, now } = props.line
-  return (action === 'add' || action === 'resubmit') && !now.ofHead && !!now.parentName
+  const { action, now, isHead } = props.line
+  return !isHead && (action === 'add' || action === 'resubmit') && !now.ofHead && !!now.parentName
 })
 const TONES = { add: 'add', resubmit: 'add', delete: 'delete' }
 const tone = computed(() => TONES[props.line.action] ?? 'edit')

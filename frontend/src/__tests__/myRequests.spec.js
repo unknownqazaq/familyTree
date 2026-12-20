@@ -15,7 +15,8 @@ import { useAuthStore } from '../stores/auth'
 import { useRequestsStore } from '../stores/requests'
 import { useTreeStore } from '../stores/tree'
 import { useUiStore } from '../stores/ui'
-import { byFamily, newPeople, requestLines, requestStatus, sentAt } from '../utils/requests'
+import { byFamily, familiesToCorrect, newPeople, requestLines, requestStatus, sentAt } from '../utils/requests'
+import { buildDraft } from '../utils/family'
 import ChangeLine from '../components/requests/ChangeLine.vue'
 import AppDrawer from '../components/shell/AppDrawer.vue'
 import MyRequestsView from '../views/MyRequestsView.vue'
@@ -83,6 +84,19 @@ describe('requestLines', () => {
     expect(again({}).notes).toEqual(['Раньше эту запись не приняли.'])
   })
 
+  it('a father who is not given any more is no move; two hidden ones of one name are', () => {
+    const line = (action, before, after) => lines(request(1, { items: [item(action, 12, state('Абай', before), state('Абай', after))] }))[0].action
+    expect(line('readd', {}, { parent_id: null, parent_name: null })).toBe('resubmit')
+    expect(line('readd', {}, { parent_id: null, parent_name: null, name: 'Абайхан' })).toBe('change')
+    expect(line('readd', { parent_id: null }, { parent_id: null })).toBe('resubmit')
+    expect(line('change', { parent_id: null }, { parent_id: null })).toBe('move')
+  })
+
+  it('a line about the head of the family says so', () => {
+    const r = request(1, { items: [item('readd', 1, state('Сақаба', { parent_id: 9, parent_name: 'Сеңге' }), state('Сақаба', { parent_id: 9, parent_name: 'Сеңге' })), add(50, 'Ерболат')] })
+    expect(lines(r).map((l) => !!l.isHead)).toEqual([true, false])
+  })
+
   it('knows a mother who is in the request herself', () => {
     const [, child, other] = lines(request(1, {
       items: [
@@ -123,6 +137,71 @@ describe('requestLines', () => {
   it('is grouped by families in the order they were asked for', () => {
     const r = request(1, { items: [add(50, 'Ерболат'), add(51, 'Жиен', { parent_id: 50 }, { family_id: 50, family_name: 'Ерболат' }), add(52, 'Рахым')] })
     expect(byFamily(lines(r)).map((g) => [g.name, g.lines.map((l) => l.name)])).toEqual([['Сақаба', ['Ерболат', 'Рахым']], ['Ерболат', ['Жиен']]])
+  })
+
+  describe('familiesToCorrect', () => {
+    const member = (id, name, extra = {}) => ({
+      id, name, alt_name: null, parent_id: 1, kind: 'person', gender: 'm', sort_order: null, access: 'public', status: 'published',
+      children_count: 0, mine: false, owner: false, locked: false, in_request: false, was_public: false, note: null, ...extra,
+    })
+    const familyOf = (head, children, wives = []) =>
+      ({ head, wives, children, generation: 3, path: [], only_private: false, can_edit_head: false, request: null, changes: [], version: 'v1' })
+    const rejected = { status: 'rejected', mine: true, owner: true }
+    const ids = (r) => familiesToCorrect(lines(r)).map((f) => [f.id, f.name])
+
+    it('the son of somebody accepted is corrected in the family of his father', () => {
+      const viaRoot = { family_id: 1, family_name: 'Сақаба' }
+      const viaFather = { family_id: 50, family_name: 'Ерболат' }
+      const son = { parent_id: 50, parent_name: 'Ерболат' }
+      for (const family of [viaRoot, viaFather]) {
+        const r = request(3, { status: 'partial', items: [add(50, 'Ерболат', {}, accepted), add(51, 'Жиен', son, { ...family, ...declined })] })
+        expect(ids(r)).toEqual([[50, 'Ерболат']])
+        // The panel of that family really puts him back, that of the root does not.
+        const draft = buildDraft(familyOf(member(50, 'Ерболат'), [member(51, 'Жиен', { parent_id: 50, ...rejected })]), { declined: r.items })
+        expect([draft.rows[0].resubmit, draft.skipped]).toEqual([true, []])
+        expect(buildDraft(familyOf(member(1, 'Сақаба'), [member(50, 'Ерболат')]), { declined: r.items }).skipped).toEqual([
+          { name: 'Жиен', action: 'add', parent: { id: 50, name: 'Ерболат' } },
+        ])
+      }
+    })
+
+    it('one for each family with something declined, in the order of the request', () => {
+      const r = request(3, {
+        status: 'partial',
+        items: [
+          add(50, 'Ерболат', {}, accepted),
+          item('change', 12, state('Абай'), state('Абайхан'), declined),
+          add(51, 'Жиен', { parent_id: 50, parent_name: 'Ерболат' }, declined),
+          add(52, 'Дос', {}, declined),
+        ],
+      })
+      expect(ids(r)).toEqual([[1, 'Сақаба'], [50, 'Ерболат']])
+    })
+
+    it('a new wife has no family of her own: that of her husband', () => {
+      const bride = add(60, 'Айша', { kind: 'wife', gender: 'f' }, declined)
+      const child = add(61, 'Бала', { parent_id: 60, parent_name: 'Айша' }, declined)
+      expect(ids(request(3, { status: 'declined', items: [bride, child] }))).toEqual([[1, 'Сақаба']])
+      const far = { parent_id: 50, parent_name: 'Ерболат' }
+      expect(ids(request(3, { status: 'partial', items: [add(60, 'Айша', { kind: 'wife', gender: 'f', ...far }, accepted), child] }))).toEqual([[50, 'Ерболат']])
+      // Not in the request: most often a wife of this family.
+      expect(ids(request(3, { status: 'declined', items: [add(61, 'Бала', { parent_id: 2, parent_name: 'Бану' }, declined)] }))).toEqual([[1, 'Сақаба']])
+    })
+
+    it('a head who was declined is corrected together with his children', () => {
+      const father = { parent_id: 9, parent_name: 'Сеңге' }
+      const r = request(3, { status: 'declined', items: [item('readd', 1, state('Сақаба', father), state('Сақаба', father), declined), add(50, 'Ерболат', {}, declined)] })
+      expect(ids(r)).toEqual([[1, 'Сақаба']])
+      const draft = buildDraft(familyOf(member(1, 'Сақаба', { parent_id: 9, ...rejected }), [member(50, 'Ерболат', rejected)]), { declined: r.items })
+      expect([draft.head.resubmit, draft.rows[0].resubmit, draft.skipped]).toEqual([true, true, []])
+    })
+
+    it('none where nothing can be opened', () => {
+      const gone = { parent_id: null, parent_name: 'Ерболат' }
+      expect(ids(request(3, { status: 'declined', items: [add(51, 'Жиен', gone, { family_id: null, ...declined })] }))).toEqual([])
+      expect(ids(request(3, { status: 'declined', items: [add(51, 'Жиен', gone, declined)] }))).toEqual([])
+      expect(ids(request(3, { status: 'declined', family_id: null, items: [item('change', 12, state('А'), state('Ә'), { family_id: null, ...declined })] }))).toEqual([])
+    })
   })
 
   it('names the new people who go with the request', () => {
@@ -171,6 +250,11 @@ describe('ChangeLine', () => {
     expect(added(at('Айша'))).toBe('Добавить Жиен, сын родитель — Айша')
     expect(added({ ...at('Берік', 'person'), kind: 'wife', gender: 'f' })).toBe('Добавить Жиен, жена муж — Берік')
     expect(added(at(null))).toBe('Добавить Жиен, сын')
+  })
+
+  it('the head is named by the title: their father is left out', () => {
+    expect(text({ action: 'resubmit', isHead: true, was: null, now: { name: 'Ерболат', ...at('Сақаба') } })).toBe('Подать снова Ерболат, сын')
+    expect(text({ action: 'resubmit', was: null, now: { name: 'Ерболат', ...at('Сақаба') } })).toBe('Подать снова Ерболат, сын родитель — Сақаба')
   })
 
   it('several differences: all are named and shown', () => {
@@ -353,11 +437,27 @@ describe('MyRequestsView', () => {
   })
 
   it('a family that is gone: no way to the tree, but the request can be withdrawn', async () => {
-    server = [{ ...OPEN(), family_id: null }, { ...PARTIAL(), family_id: null }]
+    const hide = (r) => ({
+      ...r, family_id: null, items: r.items.map((i) => ({ ...i, family_id: null, after: i.after && { ...i.after, parent_id: null } })),
+    })
+    server = [OPEN(), PARTIAL()].map(hide)
     await open()
     expect(wrapper.findAll('article a')).toHaveLength(0)
     expect(card('Қасен').text()).toContain('Этой семьи больше нет или к ней нет доступа.')
     expect(button('Отозвать', card('Сақаба'))).toBeDefined()
+  })
+
+  it('several families to correct: a named link for each', async () => {
+    const son = { parent_id: 50, parent_name: 'Ерболат' }
+    server = [request(3, { status: 'partial', items: [add(50, 'Ерболат', {}, accepted), add(51, 'Жиен', son, declined)] })]
+    await open()
+    expect(links(cards()[0])).toEqual([['Открыть в дереве', '/tree/1'], ['Исправить и отправить снова', '/tree/50/family?from=3']])
+    wrapper.unmount()
+    server[0].items.push(add(52, 'Дос', {}, declined))
+    await open()
+    expect(links(cards()[0])).toEqual([
+      ['Открыть в дереве', '/tree/1'], ['Исправить семью: Ерболат', '/tree/50/family?from=3'], ['Исправить семью: Сақаба', '/tree/1/family?from=3'],
+    ])
   })
 
   it('several families in one request are told apart', async () => {
@@ -518,6 +618,62 @@ describe('MyRequestsView', () => {
       answer({ response: { status: 409, data: { error: 'request closed' } } })
       await flushPromises()
       expect([api.get.mock.calls, api.put.mock.calls]).toEqual([[], []])
+    })
+
+    describe('with the filter «На проверке»', () => {
+      const filtered = async () => {
+        await open()
+        await button('На проверке 1').trigger('click')
+      }
+
+      it('decided meanwhile: the card with its answer is shown, not a seeming success', async () => {
+        server = [OPEN(), ACCEPTED()]
+        await filtered()
+        let pressed
+        api.put.mockImplementation(async () => {
+          pressed = [wrapper.find('[aria-pressed="true"]').text(), card('Сақаба')?.find('.request__status').text()]
+          return { data: {} }
+        })
+        api.delete.mockImplementation(() => {
+          server[0] = { ...server[0], status: 'declined', seen: false, note: 'Нет' }
+          return refuse(409, { error: 'request closed' })
+        })
+        await withdraw('Сақаба')
+        expect(wrapper.find('[aria-pressed="true"]').text()).toBe('Все 2')
+        expect(card('Сақаба').find('.request__answer').text()).toContain('Нет')
+        expect(card('Сақаба').find('[role="alert"]').text()).toContain('уже решили')
+        expect(document.activeElement).toBe(card('Сақаба').find('h2').element)
+        expect(api.put).toHaveBeenCalledTimes(1)
+        expect(pressed).toEqual(['Все 2', 'Отклонено'])
+      })
+
+      it('the family has changed: the card and the filter stay', async () => {
+        await filtered()
+        api.delete.mockImplementation(() => refuse(409, { error: 'family changed' }))
+        await withdraw('Сақаба')
+        expect(wrapper.find('[aria-pressed="true"]').text()).toBe('На проверке 1')
+        expect(card('Сақаба').find('[role="alert"]').text()).toContain('заявка не отозвана')
+      })
+
+      it('no such request: it is said above the list; an answer that is hidden is not seen yet', async () => {
+        server = [OPEN(), ACCEPTED()]
+        await filtered()
+        api.delete.mockImplementation(() => {
+          server = [{ ...ACCEPTED(), seen: false }]
+          return refuse(404, { error: 'request not found' })
+        })
+        await withdraw('Сақаба')
+        expect(wrapper.find('[role="status"]').text()).toBe('Такой заявки больше нет.')
+        expect(document.activeElement).toBe(wrapper.find('h1').element)
+        expect(api.put).not.toHaveBeenCalled()
+        await button('Решённые 1').trigger('click')
+        await flushPromises()
+        expect(api.put.mock.calls).toEqual([['/requests/seen']])
+        expect(cards()[0].find('.request__fresh').exists()).toBe(true)
+        await button('Все 1').trigger('click')
+        await flushPromises()
+        expect(api.put).toHaveBeenCalledTimes(1)
+      })
     })
 
     it('a failure can be tried again', async () => {

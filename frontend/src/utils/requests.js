@@ -6,20 +6,25 @@ import { motherOrFather } from './family'
 
 /**
  * @typedef {import('./family').Line & {
- *   result: 'accepted'|'declined'|null, familyId: number|null, familyName: string, itemIds: number[]
- * }} RequestLine  its notes are in words; `itemIds`: one line may stand for two items
+ *   result: 'accepted'|'declined'|null, familyId: number|null, familyName: string, itemIds: number[],
+ *   correctIn: { id: number, name: string }|null
+ * }} RequestLine  its notes are in words; `itemIds`: one line may stand for two
+ *   items; `correctIn`: the family whose panel puts the line back (`?from`)
  */
 
 /** An id is not given for somebody who is not seen, so the names count then. */
-const isSameParent = (a, b) =>
-  a.parent_id === b.parent_id && (a.parent_id != null || a.parent_name === b.parent_name)
+function isMoved(before, after) {
+  if (before.parent_id !== after.parent_id) return after.parent_id != null || !!after.parent_name // else he is just not seen any more
+  return after.parent_id == null && !!after.parent_name && before.parent_name !== after.parent_name
+}
 
 const ACTIONS = { add: 'add', delete: 'delete', order: 'order' }
 function actionOf({ action, before, after }) {
   if (ACTIONS[action]) return ACTIONS[action]
-  if (!isSameParent(before, after)) return 'move'
+  if (isMoved(before, after)) return 'move'
   if (before.name !== after.name || before.gender !== after.gender) return 'change'
-  return action === 'readd' ? 'resubmit' : 'change'
+  // A change always asks for something: here for another hidden father of the same name.
+  return action === 'readd' ? 'resubmit' : 'move'
 }
 
 /**
@@ -28,9 +33,8 @@ function actionOf({ action, before, after }) {
  */
 export function requestLines(t, request) {
   const { items } = request
-  const people = new Map(
-    items.filter((i) => i.person_id != null && i.action !== 'order').map((i) => [i.person_id, i.after ?? i.before]),
-  )
+  const standsAs = (i) => (i.action === 'change' && i.result === 'declined' ? i.before : (i.after ?? i.before))
+  const people = new Map(items.filter((i) => i.person_id != null && i.action !== 'order').map((i) => [i.person_id, standsAs(i)]))
   const isHead = (state) =>
     state.parent_id != null || request.family_id != null
       ? state.parent_id === request.family_id
@@ -44,12 +48,33 @@ export function requestLines(t, request) {
     ofHead: isHead(state),
     childrenCount: 0,
   }
+  /**
+   * The panel puts back only its own rows, and somebody new stands where their
+   * father is, whichever panel they were added in. A parent who is not in the
+   * request may be a wife of this family: then it is this one.
+   */
+  const familyOf = (item, { kind, parent_id: id, parent_name: name }) => {
+    if (id == null) return null
+    const own = item.family_id == null ? null : { id: item.family_id, name: item.family_name }
+    if (id === own?.id) return own
+    const parent = people.get(id)
+    if (parent?.kind === 'wife') return familyOf(item, parent)
+    const isFather = !!parent || kind === 'wife' // a wife stands under her husband
+    return isFather || !own ? { id, name } : own
+  }
+  const correctIn = (item) => {
+    const isBrought = item.action === 'add' || item.action === 'readd'
+    const isOfHead = item.person_id != null && item.person_id === item.family_id
+    if (isBrought && !isOfHead) return familyOf(item, item.after)
+    return item.family_id == null ? null : { id: item.family_id, name: item.family_name }
+  }
   const lineOf = (item) => {
     const isOrder = item.action === 'order'
     return {
       key: String(item.id),
       action: actionOf(item),
       name: (item.before ?? item.after).name,
+      isHead: !isOrder && item.person_id != null && item.person_id === item.family_id,
       // The old order is that of the database: next to the tree it would mislead.
       was: isOrder ? null : stateOf(item.before),
       now: isOrder ? { order: (item.after.order ?? []).map((p) => p.name) } : stateOf(item.after),
@@ -58,6 +83,7 @@ export function requestLines(t, request) {
       familyId: item.family_id,
       familyName: item.family_name,
       itemIds: [item.id],
+      correctIn: correctIn(item),
     }
   }
 
@@ -91,6 +117,12 @@ export function byFamily(lines) {
     else groups.push({ id: line.familyId, name: line.familyName, lines: [line] })
   }
   return groups
+}
+
+/** The families to open with `?from` so that all that was declined is there again, each once. */
+export function familiesToCorrect(lines) {
+  const families = lines.filter((l) => l.result === 'declined' && l.correctIn).map((l) => l.correctIn)
+  return families.filter((f, i) => families.findIndex((g) => g.id === f.id) === i)
 }
 
 /** Names of those whom a withdrawal of the request deletes. */
