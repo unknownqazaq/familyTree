@@ -15,8 +15,7 @@ type PersonRepository interface {
 	GetByID(id int) (*models.Person, error)
 	Update(person *models.Person) error
 	Delete(id int) error
-	Search(query string, limit int) ([]models.Person, error)
-	SearchForUser(query string, userID int, limit int) ([]models.Person, error)
+	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, error)
 	GetChildren(parentID int) ([]models.Person, error)
 	GetChildrenForUser(parentID, userID int) ([]models.Person, error)
 	SetChildOrder(parentID int, ordered []int, cleared []int) error
@@ -297,12 +296,9 @@ func (s *PersonService) Delete(id, userID int, role string) error {
 	return nil
 }
 
-// Search finds persons matching a query, respecting access control.
-func (s *PersonService) Search(query string, userID int, limit int) ([]models.Person, error) {
-	if userID > 0 {
-		return s.repo.SearchForUser(query, userID, limit)
-	}
-	return s.repo.Search(query, limit)
+// Search finds persons matching the params, respecting access control.
+func (s *PersonService) Search(p repository.SearchParams, userID int, role string) ([]models.SearchResult, error) {
+	return s.repo.SearchV2(p, repository.ViewerFor(userID, role))
 }
 
 // GetChildren returns children of a person, enforcing access control for non-admins.

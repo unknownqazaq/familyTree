@@ -3,9 +3,11 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"family-tree/internal/middleware"
 	"family-tree/internal/models"
+	"family-tree/internal/repository"
 	"family-tree/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -138,19 +140,38 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 }
 
 func (h *PersonHandler) SearchPersons(c *gin.Context) {
-	query := c.Query("q")
-	if query == "" {
+	params := repository.SearchParams{
+		Q:      strings.TrimSpace(c.Query("q")),
+		Father: strings.TrimSpace(c.Query("father")),
+		Limit:  20,
+	}
+	if params.Q == "" && params.Father == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "search query required"})
 		return
 	}
+	for key, dst := range map[string]**int{"zhuz_id": &params.ZhuzID, "ru_id": &params.RuID} {
+		raw := c.Query(key)
+		if raw == "" {
+			continue
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid filter"})
+			return
+		}
+		*dst = &n
+	}
 
-	persons, err := h.personService.Search(query, middleware.GetUserID(c), 10)
+	results, err := h.personService.Search(params, middleware.GetUserID(c), middleware.GetRole(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "search failed"})
 		return
 	}
+	if results == nil {
+		results = []models.SearchResult{}
+	}
 
-	c.JSON(http.StatusOK, persons)
+	c.JSON(http.StatusOK, results)
 }
 
 func (h *PersonHandler) GetChildren(c *gin.Context) {

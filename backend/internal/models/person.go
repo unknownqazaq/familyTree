@@ -54,6 +54,23 @@ type TreeNode struct {
 	Children []*TreeNode `json:"children"`
 }
 
+// PersonRef is a minimal reference to a (visible) person.
+type PersonRef struct {
+	ID      int     `json:"id"`
+	Name    string  `json:"name"`
+	AltName *string `json:"alt_name"`
+}
+
+// SearchResult is a search hit with its father, generation (колено) and the
+// visible ancestor path. Generation is nil when the chain to the root is
+// broken by a record the caller cannot see.
+type SearchResult struct {
+	Person
+	Father     *PersonRef  `json:"father"`
+	Generation *int        `json:"generation"`
+	Path       []PersonRef `json:"path"`
+}
+
 type PathNode struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`

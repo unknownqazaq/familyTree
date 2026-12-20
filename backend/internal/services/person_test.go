@@ -110,8 +110,8 @@ func (m *mockPersonRepo) IsEditor(personID, userID int) (bool, error) {
 	return m.editors[[2]int{personID, userID}], nil
 }
 
-func (m *mockPersonRepo) Search(q string, limit int) ([]models.Person, error) { return nil, nil }
-func (m *mockPersonRepo) SearchForUser(q string, uid int, limit int) ([]models.Person, error) {
+func (m *mockPersonRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, error) {
+	m.lastViewer = v
 	return nil, nil
 }
 func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
@@ -441,19 +441,25 @@ func TestDelete_NotFound(t *testing.T) {
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 
-func TestSearch_AnonymousUsesPublicSearch(t *testing.T) {
-	svc := NewPersonService(newMockRepo())
-	_, err := svc.Search("test", 0, 10)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestSearch_AuthenticatedUsesUserSearch(t *testing.T) {
-	svc := NewPersonService(newMockRepo())
-	_, err := svc.Search("test", 1, 10)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+func TestSearch_ViewerMapping(t *testing.T) {
+	for _, c := range []struct {
+		uid  int
+		role string
+		want repository.Viewer
+	}{
+		{0, "", repository.PublicViewer()},
+		{1, "user", repository.UserViewer(1)},
+		{2, "admin", repository.AllViewer()},
+		{3, "staff", repository.AllViewer()},
+	} {
+		repo := newMockRepo()
+		svc := NewPersonService(repo)
+		if _, err := svc.Search(repository.SearchParams{Q: "x"}, c.uid, c.role); err != nil {
+			t.Fatal(err)
+		}
+		if repo.lastViewer != c.want {
+			t.Fatalf("uid=%d role=%q: viewer %+v, want %+v", c.uid, c.role, repo.lastViewer, c.want)
+		}
 	}
 }
 

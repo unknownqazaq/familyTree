@@ -1,0 +1,67 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"family-tree/internal/models"
+	"family-tree/internal/repository"
+	"family-tree/internal/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// searchRepo implements only SearchV2; embedding the interface leaves the
+// rest nil (any other call would panic, which these tests must never reach).
+type searchRepo struct {
+	services.PersonRepository
+	got   repository.SearchParams
+	calls int
+}
+
+func (m *searchRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, error) {
+	m.got = p
+	m.calls++
+	return nil, nil
+}
+
+func doSearch(t *testing.T, query string) (*httptest.ResponseRecorder, *searchRepo) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	repo := &searchRepo{}
+	h := NewPersonHandler(services.NewPersonService(repo))
+	r := gin.New()
+	r.GET("/search", h.SearchPersons)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/search"+query, nil))
+	return w, repo
+}
+
+func TestSearchPersons_RequiresQueryOrFather(t *testing.T) {
+	w, repo := doSearch(t, "?q=&father=")
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "search query required") || repo.calls != 0 {
+		t.Fatalf("code=%d body=%s calls=%d", w.Code, w.Body, repo.calls)
+	}
+}
+
+func TestSearchPersons_InvalidFilter(t *testing.T) {
+	for _, q := range []string{"?q=a&zhuz_id=x", "?q=a&ru_id=1.5"} {
+		w, repo := doSearch(t, q)
+		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid filter") || repo.calls != 0 {
+			t.Fatalf("%s: code=%d body=%s", q, w.Code, w.Body)
+		}
+	}
+}
+
+func TestSearchPersons_PassesParams(t *testing.T) {
+	w, repo := doSearch(t, "?father=abc&zhuz_id=3&ru_id=4")
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("code=%d body=%s", w.Code, w.Body)
+	}
+	g := repo.got
+	if g.Father != "abc" || g.Q != "" || g.Limit != 20 || g.ZhuzID == nil || *g.ZhuzID != 3 || g.RuID == nil || *g.RuID != 4 {
+		t.Fatalf("params = %+v", g)
+	}
+}
