@@ -138,6 +138,15 @@ describe('TreeCanvas clicks', () => {
     expect(w.emitted('expand-collapsed')).toBeUndefined()
   })
 
+  it('gives the collapsed column no generation label', () => {
+    const layout = layoutFor(6, 2)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    const labels = w.findAll('.tree-canvas__generation').map((l) => l.text())
+    expect(labels).toHaveLength(layout.columns.length)
+    expect(labels[0]).toBe('')
+    expect(labels.slice(1).every((t) => t !== '')).toBe(true)
+  })
+
   it('emits expand-collapsed with collapsedIds for the collapsed node', async () => {
     const w = mountCanvas({ layout: layoutFor(6, 2), selectedId: 6 })
     await pill(w, 'collapsed').trigger('click')

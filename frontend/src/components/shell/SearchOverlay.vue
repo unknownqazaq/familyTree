@@ -72,7 +72,7 @@
           </div>
 
           <div v-if="shown && results.length" class="summary">
-            <span class="found">{{ t('search.found', { n: results.length }) }}</span>
+            <span class="found">{{ store.truncated ? t('search.foundMore', { n: results.length }) : t('search.found', { n: results.length }) }}</span>
             <span v-if="tally.length" class="tally">
               {{ t('search.fatherTally') }}
               <template v-for="(f, i) in tally" :key="f.name">
@@ -83,6 +83,7 @@
                   @click="pickFather(f.name)"
                 >{{ f.name }}<template v-if="f.count > 1"> ×{{ f.count }}</template></button>
               </template>
+              <span v-if="store.truncated" class="sep" aria-hidden="true"> …</span>
             </span>
           </div>
 

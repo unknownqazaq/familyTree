@@ -140,11 +140,15 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "person deleted"})
 }
 
+// searchLimit is how many results a search returns; the body stays a bare
+// array, and X-Search-Truncated: true says more matches existed.
+const searchLimit = 20
+
 func (h *PersonHandler) SearchPersons(c *gin.Context) {
 	params := repository.SearchParams{
 		Q:      strings.TrimSpace(c.Query("q")),
 		Father: strings.TrimSpace(c.Query("father")),
-		Limit:  20,
+		Limit:  searchLimit + 1, // one extra row tells whether more matched
 	}
 	if params.Q == "" && params.Father == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "search query required"})
@@ -176,6 +180,11 @@ func (h *PersonHandler) SearchPersons(c *gin.Context) {
 	}
 	if results == nil {
 		results = []models.SearchResult{}
+	}
+
+	if len(results) > searchLimit {
+		results = results[:searchLimit]
+		c.Header("X-Search-Truncated", "true")
 	}
 
 	c.JSON(http.StatusOK, results)

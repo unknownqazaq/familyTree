@@ -71,6 +71,17 @@ describe('search store', () => {
     })
   })
 
+  it('records the truncation header of the answer', async () => {
+    const search = useSearchStore()
+    search.query = 'Құсайын'
+    api.get.mockResolvedValueOnce({ data: [{ id: 1 }], headers: { 'x-search-truncated': 'true' } })
+    await search.search()
+    expect(search.truncated).toBe(true)
+    api.get.mockResolvedValueOnce({ data: [{ id: 1 }], headers: {} })
+    await search.search()
+    expect(search.truncated).toBe(false)
+  })
+
   it('searches by father alone', async () => {
     const search = useSearchStore()
     api.get.mockResolvedValue({ data: [{ id: 1, name: 'Құсайын' }] })

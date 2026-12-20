@@ -25,6 +25,7 @@ let outside
 let ui
 /** Answers of /persons/search, by the params it was called with. */
 let searchAnswer
+let searchHeaders = {}
 
 const ZHUZ = [{ id: 85, name: 'Ұлы жүз' }, { id: 86, name: 'Орта жүз' }]
 const RU = [{ id: 3, name: 'Керей' }, { id: 4, name: 'Найман' }]
@@ -34,7 +35,7 @@ function routeApi() {
     if (url === '/tree/roots') return { data: [{ id: 84, name: 'Алаш' }] }
     if (url === '/persons/84/children') return { data: ZHUZ }
     if (url === '/persons/86/children') return { data: RU }
-    if (url === '/persons/search') return { data: await searchAnswer(opts.params) }
+    if (url === '/persons/search') return { data: await searchAnswer(opts.params), headers: searchHeaders }
     throw new Error('unexpected ' + url)
   })
 }
@@ -88,6 +89,7 @@ beforeEach(() => {
   ui = useUiStore()
   appI18n.global.locale.value = 'ru'
   // results carry the query so a test can tell which query they belong to
+  searchHeaders = {}
   searchAnswer = (params) => [{ id: (params.q || '').length, name: params.q }]
   routeApi()
   outside = document.createElement('button')
@@ -115,6 +117,15 @@ describe('SearchOverlay window', () => {
     expect(wrapper.find('.hint').text()).toBe(
       'Клик по результату раскрывает дерево до этого человека и выделяет его линию.',
     )
+  })
+
+  it('says «20+» and marks the tally partial when the server truncated', async () => {
+    searchAnswer = () => Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: `Құсайын${i}`, father: sakaba, generation: 13, path: [] }))
+    searchHeaders = { 'x-search-truncated': 'true' }
+    const input = await open()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('.found').text()).toBe('Найдено 20+ · уточните поиск')
+    expect(wrapper.find('.tally').text()).toMatch(/…$/)
   })
 
   it('shows the alternative name in results', async () => {

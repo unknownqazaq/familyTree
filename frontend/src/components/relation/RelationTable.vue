@@ -145,7 +145,7 @@ function isHit(person) {
 
 thead th {
   padding: 12px 20px 12px 10px;
-  background: var(--bg-2);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
   font-size: 13px;
   font-weight: 400;

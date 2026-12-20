@@ -49,6 +49,15 @@ describe('AppHeader', () => {
       expect(inline.find('[aria-current="page"]').text()).toBe('P10')
     })
   })
+  it('folds the phone crumb strip to first, «…N…», last two', async () => {
+    const { w, ui } = mountHeader()
+    ui.setBreadcrumb(Array.from({ length: 12 }, (_, i) => ({ id: i + 1, name: `P${i + 1}` })))
+    await w.vm.$nextTick()
+    const strip = w.find('.crumbs-strip .crumbs')
+    expect(strip.text().replace(/[\s›]+/g, ' ').trim()).toBe('P1 …9… P11 P12')
+    expect(strip.find('.crumb-collapsed').text()).toBe('…9…')
+    expect(strip.find('[aria-current="page"]').text()).toBe('P12')
+  })
   it('shows generation in the phone crumb strip', async () => {
     const { w, ui } = mountHeader()
     ui.setBreadcrumb([{ id: 1, name: 'A' }, { id: 2, name: 'B' }])

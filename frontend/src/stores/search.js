@@ -20,6 +20,8 @@ export const useSearchStore = defineStore('search', () => {
   const zhuzId  = ref(null)
   const ruId    = ref(null)
   const results = ref([])
+  /** The server cut the list at its limit (X-Search-Truncated). */
+  const truncated = ref(false)
   const loading = ref(false)
   const error   = ref(null)
   const zhuzList = ref([])
@@ -58,6 +60,7 @@ export const useSearchStore = defineStore('search', () => {
     const key = paramsKey.value
     if (!p) {
       results.value = []
+      truncated.value = false
       resultsFor.value = ''
       error.value = null
       loading.value = false
@@ -68,14 +71,16 @@ export const useSearchStore = defineStore('search', () => {
     error.value   = null
 
     try {
-      const { data } = await api.get('/persons/search', { params: p })
+      const { data, headers } = await api.get('/persons/search', { params: p })
       if (mine !== seq) return
       results.value = Array.isArray(data) ? data : []
+      truncated.value = headers?.['x-search-truncated'] === 'true'
       resultsFor.value = key
     } catch (e) {
       if (mine !== seq) return
       error.value   = e.response?.data?.error || 'Search failed'
       results.value = []
+      truncated.value = false
       resultsFor.value = ''
     } finally {
       if (mine === seq) loading.value = false
@@ -127,6 +132,7 @@ export const useSearchStore = defineStore('search', () => {
     ruId.value    = null
     ruList.value  = []
     results.value = []
+    truncated.value = false
     resultsFor.value = ''
     error.value   = null
     loading.value = false
@@ -144,7 +150,7 @@ export const useSearchStore = defineStore('search', () => {
   watch(() => auth.token, reset, { flush: 'sync' })
 
   return {
-    query, father, zhuzId, ruId, results, loading, error, zhuzList, ruList,
+    query, father, zhuzId, ruId, results, truncated, loading, error, zhuzList, ruList,
     resultsFor, params, paramsKey,
     search, loadZhuz, selectZhuz, selectRu, setFather, clear, reset,
   }

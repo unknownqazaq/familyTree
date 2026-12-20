@@ -45,6 +45,13 @@ describe('TreePill', () => {
     expect(w.find('.pill__chevron').exists()).toBe(true)
   })
 
+  it('omits a zero child count from the aria-label when the node is expandable', () => {
+    const w = mountPill(node({ childCount: 0, hasChildren: true }))
+    expect(w.find('button').attributes('aria-label')).not.toMatch(/Children/)
+    const leaf = mountPill(node({ childCount: 0, hasChildren: false }))
+    expect(leaf.find('button').attributes('aria-label')).toMatch(/Children: 0/)
+  })
+
   it('shows a chevron when children exist but are not loaded', () => {
     const w = mountPill(node({ childCount: null, hasChildren: true }))
     expect(w.find('.pill__count').exists()).toBe(false)

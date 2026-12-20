@@ -59,7 +59,7 @@
 
     <div v-if="crumbs.length" class="crumbs-strip">
       <nav class="crumbs" :aria-label="t('nav.breadcrumb')">
-        <BreadcrumbItems :crumbs="crumbs" />
+        <BreadcrumbItems :crumbs="phoneCrumbs" show-count />
       </nav>
       <span v-if="ui.generation > 0" class="strip-gen">{{ t('tree.generation', { n: ui.generation }) }}</span>
     </div>
@@ -98,14 +98,23 @@ const crumbs = computed(() =>
   compactCrumbs(ui.breadcrumb.map((c) => ({ id: c.id, label: c.name }))),
 )
 
+// Phone strip (board TumPhone): first, «…N…», last two.
+const phoneCrumbs = computed(() =>
+  compactCrumbs(ui.breadcrumb.map((c) => ({ id: c.id, label: c.name })), 1, 2),
+)
+
 const BreadcrumbItems = defineComponent({
-  props: { crumbs: { type: Array, required: true } },
+  props: {
+    crumbs: { type: Array, required: true },
+    /** Show «…N…» for a gap (phone) instead of a bare «…». */
+    showCount: { type: Boolean, default: false },
+  },
   setup(props) {
     return () => props.crumbs.flatMap((c, i) => {
       const last = i === props.crumbs.length - 1
       const nodes = []
       if (i > 0) nodes.push(h('span', { class: 'sep', 'aria-hidden': 'true' }, '›'))
-      if (c.gap) nodes.push(h('span', { class: 'crumb crumb-collapsed' }, '…'))
+      if (c.gap) nodes.push(h('span', { class: 'crumb crumb-collapsed' }, props.showCount ? `…${c.hidden}…` : '…'))
       else if (last) nodes.push(h('span', { class: 'crumb crumb-current', 'aria-current': 'page' }, c.label))
       else nodes.push(h(RouterLink, { to: `/tree/${c.id}`, class: 'crumb' }, () => c.label))
       return nodes
@@ -166,9 +175,9 @@ const BreadcrumbItems = defineComponent({
 .crumbs-inline { flex: 1; overflow: hidden; white-space: nowrap; }
 .crumbs-strip { display: none; }
 .strip-gen { flex-shrink: 0; font-size: 12px; color: var(--text-2); }
-.crumbs :deep(.crumb) { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.crumbs :deep(.crumb) { color: var(--text-2); flex-shrink: 0; }
 .crumbs :deep(a.crumb:hover) { color: var(--accent); }
-.crumbs :deep(.crumb-current) { color: var(--accent); font-weight: 600; }
+.crumbs :deep(.crumb-current) { color: var(--accent); font-weight: 600; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumbs :deep(.sep) { color: var(--text-2); }
 
 @media (max-width: 640px) {

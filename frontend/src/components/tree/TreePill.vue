@@ -64,7 +64,7 @@ const ariaLabel = computed(() => {
   const parts = [n.label]
   if (badge.value) parts.push(t(`tree.badge.${badge.value}`))
   parts.push(t('tree.generation', { n: n.depth + 1 }))
-  if (n.childCount != null) parts.push(t('tree.childrenCount', { n: n.childCount }))
+  if (n.childCount != null && !(n.childCount === 0 && n.hasChildren)) parts.push(t('tree.childrenCount', { n: n.childCount }))
   return parts.join(', ')
 })
 </script>

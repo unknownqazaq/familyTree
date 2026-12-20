@@ -67,7 +67,7 @@
         :class="{ 'tree-canvas__generation--fill': c.band }"
         :style="{ ...c.style, height: `${LAYOUT.labelStripH}px`, '--strip-bg': c.band ? BAND_STRIP_BG : PLAIN_STRIP_BG }"
       >
-        {{ t('tree.generation', { n: c.depth + 1 }) }}
+        {{ c.collapsed ? '' : t('tree.generation', { n: c.depth + 1 }) }}
       </div>
     </div>
   </div>
@@ -150,8 +150,11 @@ const sceneStyle = computed(() => ({
  */
 const columnStrips = computed(() => {
   const s = zoomScale.value
+  const nodes = props.layout?.nodes ?? []
   return (props.layout?.columns ?? []).map((c) => ({
     depth: c.depth,
+    // «Алаш › … › X» stands for generations 1–k: it gets no «N колено» label.
+    collapsed: nodes.some((n) => n.kind === 'collapsed' && n.depth === c.depth),
     band: c.band,
     style: { left: `${(c.x - LAYOUT.colGap / 2) * s + panX.value}px`, width: `${(c.w + LAYOUT.colGap) * s}px` },
   }))
