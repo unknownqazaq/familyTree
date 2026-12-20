@@ -56,7 +56,8 @@
  * @property {Map<string, string[]|null>} orders  by the parent whose rows were
  *   moved by hand: the order that the open request asks for, if it does
  * @property {{ name: string, action: string }[]} skipped  declined changes that
- *   could not be put back, with the actions of Line
+ *   could not be put back, and waiting moves to somebody who is not seen any
+ *   more, with the actions of Line
  * @property {object} family  the answer of the server it was made of
  * @property {number} lastNew
  *
@@ -154,6 +155,7 @@ function layOpen(draft, changes) {
   const rows = rowsByKey(draft)
   for (const item of changes) {
     if (item.person_id == null || item.action === 'order') continue
+    if (asksForUnseen(item)) draft.skipped.push({ name: item.before.name, action: 'move' })
     const row = rows.get(keyOf(item.person_id))
     if (!row) draft.outside.set(item.person_id, outsiderOf(item))
     else if (item.action === 'delete') row.deleted = true
@@ -487,7 +489,7 @@ export function moveKids(draft, key, kids, parent) {
     }
     const { name, gender, kind, access, status, in_request, was_public, children_count } = kid
     const old = draft.outside.get(kid.id)
-    const parentId = kid.parent_id ?? old?.parentId ?? from.id
+    const parentId = kid.parent_id ?? (old ? old.parentId : from.id) // null: the author does not see the father
     draft.outside.set(kid.id, {
       ...old,
       ...{ name, gender, kind, access, status, in_request, was_public, children_count },
@@ -909,7 +911,8 @@ export function rebase(draft, freshFamily) {
   const base = buildDraft(draft.family) // what the author began with
   const conflicts = new Set()
   fresh.lastNew = draft.lastNew
-  fresh.skipped = draft.skipped
+  const isListed = (s) => draft.skipped.some((x) => x.name === s.name && x.action === s.action)
+  fresh.skipped = [...draft.skipped, ...fresh.skipped.filter((s) => !isListed(s))]
   fresh.rows.push(...draft.rows.filter((r) => !r.id && !r.deleted).map((r) => ({ ...r })))
   const rows = rowsByKey(fresh)
   const oldRows = rowsByKey(draft)

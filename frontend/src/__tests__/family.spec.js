@@ -209,6 +209,28 @@ describe('buildDraft', () => {
   })
 })
 
+describe('a waiting move to a father who is not seen any more', () => {
+  const gone = { parent_id: null, parent_name: 'Құмар' }
+  const open = (...changes) => family({ request: { id: 5 }, changes })
+
+  it('is listed for the author, the rename of the same item stays', () => {
+    const d = buildDraft(open(item('change', kid(10), { ...gone, name: 'Абайхан' })))
+    expect(d.skipped).toEqual([{ name: 'Абай', action: 'move' }])
+    expect(toChanges(d)).toEqual([{ op: 'change', id: 10, name: 'Абайхан' }])
+    const left = buildDraft(open(item('change', person(20, 'Немере', { parent_id: 14 }), gone)))
+    expect(left.skipped).toEqual([{ name: 'Немере', action: 'move' }])
+    expect(buildDraft(open(item('change', kid(10), { name: 'Абайхан' }), item('delete', kid(14), null))).skipped).toEqual([])
+  })
+
+  it('is listed after a rebase as well, once', () => {
+    const d = buildDraft(open(item('change', kid(10), { parent_id: 70, parent_name: 'Құмар' })))
+    const fresh = open(item('change', kid(10), gone))
+    const again = rebase(d, fresh).draft
+    expect(again.skipped).toEqual([{ name: 'Абай', action: 'move' }])
+    expect(rebase(again, fresh).draft.skipped).toHaveLength(1)
+  })
+})
+
 describe('declined changes', () => {
   it('puts them back only where nothing has changed since', () => {
     const declined = [
@@ -932,6 +954,20 @@ describe('setParent', () => {
 })
 
 describe('moveKids and restoreRow', () => {
+  it('leaves the waiting move of someone whose father is not seen as it was', () => {
+    const grandson = person(20, 'Немере', { parent_id: null })
+    const d = buildDraft(family({ request: { id: 5 }, changes: [item('change', grandson, { parent_id: 14, parent_name: 'Дос' })] }))
+    const before = toChanges(d)
+    expect(moveKids(d, 'p14', [], 'p13')).toBe(true)
+    expect(d.outside.get(20)).toMatchObject({ parentId: null, toRef: { id: 13 } })
+    row(d, 'p14').deleted = true
+    expect(deleteBlock(d, 'p14')).toBe(0)
+    restoreRow(d, 'p14')
+    expect(toChanges(d)).toEqual(before)
+    expect(d.outside.get(20)).toMatchObject({ parentId: null, toRef: { id: 14 }, movedFor: [] })
+    expect(isDirty(d)).toBe(false)
+  })
+
   const grandsons = [
     person(20, 'Немере', { parent_id: 11 }),
     person(21, 'Құпия', { ...hidden, parent_id: 11 }),
