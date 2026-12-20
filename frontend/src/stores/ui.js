@@ -9,11 +9,14 @@ export const useUiStore = defineStore('ui', () => {
   /** Generation of the selected person (0 = unknown, e.g. a wife); shown in the phone crumb strip. */
   const generation = ref(0)
 
-  /** Said on the page the user has just come to, about what was done on the one before. */
+  /**
+   * Said on the page the user has just come to, about what was done on the one
+   * before: a text, or { keypath } of one with a link to «Мои заявки» (RequestsHint).
+   */
   const toast = ref('')
   let toastTimer = null
-  function showToast(text, ms) {
-    toast.value = text
+  function showToast(content, ms) {
+    toast.value = content
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => { toast.value = '' }, ms)
   }

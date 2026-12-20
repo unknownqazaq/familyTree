@@ -129,7 +129,7 @@
           <div role="status" aria-live="polite">
             <p v-if="sending" class="family__note">{{ t('family.sendingWait') }}</p>
           </div>
-          <p v-if="goesToModerator && !sending" class="family__note">{{ t('family.treeLater') }}</p>
+          <p v-if="goesToModerator && !sending" class="family__note"><RequestsHint keypath="family.treeLater" /></p>
           <div v-if="sendError" class="family__note family__note--error" role="alert">
             {{ sendError.text }}
             <a v-if="sendError.signIn" href="/login" target="_blank" rel="noopener">{{ t('family.signIn') }}</a>
@@ -188,6 +188,7 @@ import {
 import { compactCrumbs } from '../../utils/crumbs'
 import { displayName, isWife } from '../../utils/lineage'
 import { parseId } from '../../utils/treeNav'
+import RequestsHint from '../requests/RequestsHint.vue'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import FamilyReview from './FamilyReview.vue'
 import FamilyRow from './FamilyRow.vue'

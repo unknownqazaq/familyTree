@@ -12,7 +12,10 @@
     </main>
     <AppFooter v-if="!route.meta.fullscreen" />
     <div class="app-toast" role="status" aria-live="polite">
-      <p v-if="ui.toast">{{ ui.toast }}</p>
+      <p v-if="ui.toast">
+        <RequestsHint v-if="ui.toast.keypath" :keypath="ui.toast.keypath" />
+        <template v-else>{{ ui.toast }}</template>
+      </p>
     </div>
   </div>
 </template>
@@ -24,6 +27,7 @@ import { useUiStore } from './stores/ui'
 import AppHeader from './components/shell/AppHeader.vue'
 import AppDrawer from './components/shell/AppDrawer.vue'
 import SearchOverlay from './components/shell/SearchOverlay.vue'
+import RequestsHint from './components/requests/RequestsHint.vue'
 import AppFooter from './components/AppFooter.vue'
 
 const route = useRoute()

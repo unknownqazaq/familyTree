@@ -59,7 +59,10 @@
     />
 
     <div class="tree-page__toast-region" role="status" aria-live="polite">
-      <p v-if="toast" class="tree-page__toast">{{ toast }}</p>
+      <p v-if="toast" class="tree-page__toast">
+        <RequestsHint v-if="toast.keypath" :keypath="toast.keypath" />
+        <template v-else>{{ toast }}</template>
+      </p>
     </div>
 
     <FamilyPanel
@@ -112,6 +115,7 @@ import SelectedCard from '../components/tree/SelectedCard.vue'
 import TreeFab from '../components/tree/TreeFab.vue'
 import TreeLegend from '../components/tree/TreeLegend.vue'
 import FamilyPanel from '../components/family/FamilyPanel.vue'
+import RequestsHint from '../components/requests/RequestsHint.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
@@ -539,12 +543,13 @@ async function confirmDelete() {
 }
 
 // ─── Share toast ─────────────────────────────────────────────────────────────
+/** A text, or { keypath } as in stores/ui.js. */
 const toast = ref('')
 let toastTimer = null
 
-function showToast(text, ms = TOAST_MS) {
+function showToast(content, ms = TOAST_MS) {
   clearTimeout(toastTimer)
-  toast.value = text
+  toast.value = content
   toastTimer = setTimeout(() => {
     toast.value = ''
   }, ms)
@@ -603,12 +608,12 @@ async function refreshFamilies(parentIds) {
 }
 
 async function onFamilySaved({ requestId, parentIds, waits = true }) {
-  const text = t(requestId != null && waits ? 'family.sent' : 'family.saved')
+  const content = requestId != null && waits ? { keypath: 'family.sent' } : t('family.saved')
   // Somebody on the way out goes on to where they were going.
   if (heldFor) closedDraft.value = draftOf(route)
   else closeFamily(true)
-  if (heldFor && !TREE_ROUTES.has(heldFor.name)) ui.showToast(text, LONG_TOAST_MS)
-  else showToast(text, LONG_TOAST_MS)
+  if (heldFor && !TREE_ROUTES.has(heldFor.name)) ui.showToast(content, LONG_TOAST_MS)
+  else showToast(content, LONG_TOAST_MS)
   await refreshFamilies(parentIds)
   const shown = person.value
   if (!alive || !shown) return

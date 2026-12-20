@@ -21,6 +21,7 @@ import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } 
 import * as wives from './fixtures/wivesTree.js'
 
 const Blank = { template: '<div />' }
+const SENT = 'The request was sent. The answer will be in «My requests».'
 
 let wrapper
 let router
@@ -49,6 +50,7 @@ async function mountAt(path) {
       { path: '/tree/:id', name: 'tree-person', component: Blank },
       { path: '/tree/:id/family', name: 'tree-family', component: Blank },
       { path: '/login', name: 'login', component: Blank },
+      { path: '/requests', name: 'my-requests', component: Blank },
       { path: '/broken', name: 'broken', component: () => Promise.reject(new Error('chunk is gone')) },
       { path: '/person/new', name: 'new-person', component: Blank },
       { path: '/person/:id', name: 'person-profile', component: Blank },
@@ -987,7 +989,8 @@ describe('TreePage with the family panel', () => {
     await vi.waitFor(() => expect(path()).toBe('/tree/6'))
     await flushPromises()
     expect(treeStore.refreshChildren.mock.calls).toEqual([[[6, 4]]])
-    expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.sent)
+    expect(wrapper.find('.tree-page__toast').text()).toBe(SENT)
+    expect(wrapper.find('.tree-page__toast a').attributes('href')).toBe('/requests')
     expect(treeStore.loadFocus).toHaveBeenCalledTimes(1)
 
     await go('/tree/6/family')
@@ -1046,6 +1049,17 @@ describe('TreePage with the family panel', () => {
     await question().findAll('button').find((b) => b.text() === messages.en.family.close).trigger('click')
     await vi.waitFor(() => expect(path()).toBe('/tree/100/family'))
     expect(panel().props('personId')).toBe(100)
+  })
+
+  it('the link to the requests in the panel asks about the edits too', async () => {
+    await mountAt('/tree/6/family')
+    await type()
+    await wrapper.find('.family__main').trigger('click')
+    await wrapper.find('.family__foot a[href="/requests"]').trigger('click')
+    await vi.waitFor(() => expect(question().exists()).toBe(true))
+    expect(path()).toBe('/tree/6/family')
+    await question().findAll('button').find((b) => b.text() === messages.en.family.close).trigger('click')
+    await vi.waitFor(() => expect(path()).toBe('/requests'))
   })
 
   it('«Back» asks, «Forward» takes the question away and keeps the edits', async () => {
@@ -1125,7 +1139,7 @@ describe('TreePage with the family panel', () => {
       await vi.waitFor(() => expect(panel().exists()).toBe(false))
       await new Promise((resolve) => setTimeout(resolve, 20)) // a second step back would show by now
       expect(path()).toBe('/tree/6')
-      expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.sent)
+      expect(wrapper.find('.tree-page__toast').text()).toBe(SENT)
       expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)
     })
 
@@ -1137,7 +1151,7 @@ describe('TreePage with the family panel', () => {
       expect(path()).toBe('/tree/6/family')
       answer(saved)
       await vi.waitFor(() => expect(path()).toBe('/person/100'))
-      expect(useUiStore().toast).toBe(messages.en.family.sent)
+      expect(useUiStore().toast).toEqual({ keypath: 'family.sent' })
       expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)
     })
 
@@ -1145,7 +1159,7 @@ describe('TreePage with the family panel', () => {
       await vi.waitFor(() => expect(panel().exists()).toBe(false))
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(path()).toBe('/tree/6')
-      expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.sent)
+      expect(wrapper.find('.tree-page__toast').text()).toBe(SENT)
       expect(useUiStore().toast).toBe('')
     }
 

@@ -60,6 +60,7 @@ async function open({ path = '/tree/1/family', id = 1, role = 'user', data = fam
       { path: '/person/:id', name: 'person-profile', component: Blank },
       { path: '/person/:id/edit', name: 'edit-person', component: Blank },
       { path: '/moderation', name: 'moderation', component: Blank },
+      { path: '/requests', name: 'my-requests', component: Blank },
     ],
   })
   router.push(path)
@@ -558,6 +559,7 @@ describe('FamilyPanel: sending', () => {
     expect(document.activeElement).toBe(wrapper.find('.family__title').element)
     expect(wrapper.find('.review__title').text()).toBe('Уйдёт модератору · 2')
     expect(wrapper.text()).toContain('Ответ придёт в «Мои заявки».')
+    expect(wrapper.find('.family__foot a[href="/requests"]').text()).toBe('Мои заявки')
     await wrapper.find('.review__source input').setValue(' Шежіре деда ')
     await send()
     expect(api.put.mock.calls.map(([url, sent]) => [url, sent])).toEqual([['/families/1', {
@@ -569,6 +571,15 @@ describe('FamilyPanel: sending', () => {
       ],
     }]])
     expect(wrapper.emitted('saved')).toEqual([[{ requestId: 7, waits: true, parentIds: [1] }]])
+  })
+
+  it('a new one under another father: the list says under whom', async () => {
+    await open()
+    await addChild('Жиен')
+    await button('Перенести к другому отцу', await menuOf('Жиен')).trigger('click')
+    await moveTo(QUMAR)
+    await toReview()
+    expect(wrapper.find('.change').text()).toContain('отец — Құмар')
   })
 
   it('splits what is saved at once from what a moderator decides', async () => {

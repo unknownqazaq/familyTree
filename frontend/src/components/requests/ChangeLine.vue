@@ -1,6 +1,6 @@
 <template>
   <div :class="['change', `change--${tone}`]">
-    <p class="change__action">{{ t(`change.action.${label}`) }}</p>
+    <p class="change__action">{{ label }}</p>
     <div class="change__body">
       <p v-if="line.action === 'add'" class="change__main"><ins>{{ person(line.now) }}</ins></p>
       <p v-else-if="line.action === 'delete'" class="change__main"><del>{{ person(line.was) }}</del></p>
@@ -12,15 +12,17 @@
       <p v-else class="change__main">{{ line.action === 'order' ? line.name : person(line.now) }}</p>
 
       <template v-if="line.action === 'order'">
-        <p class="change__order"><span class="change__tag">{{ t('moderation.was') }}:</span> {{ line.was.order.join(', ') }}</p>
-        <p class="change__order"><span class="change__tag">{{ t('moderation.now') }}:</span> {{ line.now.order.join(', ') }}</p>
+        <p v-if="line.was" class="change__order"><span class="change__tag">{{ t('moderation.was') }}:</span> {{ line.was.order.join(', ') }}</p>
+        <p v-if="line.now.order.length" class="change__order">
+          <span class="change__tag">{{ t(line.was ? 'moderation.now' : 'change.newOrder') }}:</span> {{ line.now.order.join(', ') }}
+        </p>
       </template>
       <p v-else-if="line.action === 'move'" class="change__parent">
         <del>{{ parent(line.was) }}</del>
         <span class="change__arrow" aria-hidden="true">→</span>
         <ins>{{ parent(line.now) }}</ins>
       </p>
-      <p v-else-if="line.action === 'add' && line.now.parentKind === 'wife'" class="change__parent">{{ parent(line.now) }}</p>
+      <p v-else-if="namesParent" class="change__parent">{{ line.now.parentKind || isWife(line.now) ? parent(line.now) : t('change.parent', { name: line.now.parentName }) }}</p>
     </div>
     <p v-for="note in line.notes" :key="note" class="change__note">{{ note }}</p>
   </div>
@@ -44,9 +46,17 @@ const { t } = useI18n()
 const differs = (field) => !!props.line.was && !!props.line.now && props.line.was[field] !== props.line.now[field]
 const isEdited = computed(() => differs('name') || differs('gender'))
 
+/** «Переименовать · Перенести»: one change may do both. */
 const label = computed(() => {
-  if (props.line.action !== 'change') return props.line.action
-  return differs('gender') ? 'change' : 'rename'
+  const { action } = props.line
+  const isEdit = action === 'change' || (action === 'move' && isEdited.value)
+  const parts = [isEdit && (differs('gender') ? 'change' : 'rename'), action !== 'change' && action]
+  return parts.filter(Boolean).map((part) => t(`change.action.${part}`)).join(' · ')
+})
+/** The title names the head of the family; anybody else has to be named here. */
+const namesParent = computed(() => {
+  const { action, now } = props.line
+  return (action === 'add' || action === 'resubmit') && !now.ofHead && !!now.parentName
 })
 const TONES = { add: 'add', resubmit: 'add', delete: 'delete' }
 const tone = computed(() => TONES[props.line.action] ?? 'edit')

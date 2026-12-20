@@ -76,9 +76,10 @@ import { compareSiblings } from './treeUtils'
  *   renamed person has people below, now.childrenCount of them; 'resubmit': the
  *   edit submits a rejected person again
  *
- * @typedef {{ name: string, gender: string, kind: string, parentName: string|null, parentKind?: 'wife'|'person', childrenCount: number }
+ * @typedef {{ name: string, gender: string, kind: string, parentName: string|null, parentKind?: 'wife'|'person', ofHead: boolean, childrenCount: number }
  *   | { order: string[] }} LineState  the second form is for 'order': names.
  *   parentKind: 'wife' when the parent is the mother, if it is known.
+ *   ofHead: the parent is the head of the family, whom the title names.
  *   childrenCount: visible people right below, wives as well as children
  */
 
@@ -100,6 +101,8 @@ const rowsByKey = (draft) => new Map(allRows(draft).map((r) => [r.key, r]))
 /** Key of the parent the row is to have. */
 const parentOf = (row) => (row.movedTo ? refKey(row.movedTo) : row.parentKey)
 const isWife = (p) => p.kind === 'wife'
+/** parentKind of a LineState: what the person is to their children; undefined if it is not known. */
+export const motherOrFather = (p) => (p?.kind ? (isWife(p) || p.gender === 'f' ? 'wife' : 'person') : undefined)
 const wivesFirst = (list) => [...list.filter(isWife), ...list.filter((p) => !isWife(p))]
 /** The children of the parent in the order of the server, which a state of an item keeps as well. */
 const sentUnder = (family, parentKey) => [...family.wives, ...family.children].filter((m) => keyOf(m.parent_id) === parentKey)
@@ -689,6 +692,7 @@ function peopleOf(draft, staff = false) {
       kind: row.kind,
       parent: parentOf(row),
       parentName: row.movedTo?.name,
+      parentKind: motherOrFather(row.movedTo),
       gone: row.deleted,
       resubmit: row.resubmit && isRejected(was),
       was: row.id && { name: clean(was.name), gender: was.gender, parent: was.parentKey },
@@ -715,6 +719,7 @@ function peopleOf(draft, staff = false) {
       kind: o.kind ?? 'person',
       parent: o.toRef ? refKey(o.toRef) : parent,
       parentName: o.toRef ? o.toRef.name : parentName,
+      parentKind: motherOrFather(o.toRef),
       gone: !!o.deleted,
       resubmit: false,
       was: { name: clean(o.name), gender, parent, parentName },
@@ -963,7 +968,8 @@ export function summary(draft, { staff = false } = {}) {
     gender: at.gender,
     kind: p.kind,
     parentName: shownName(at.parent, at.parentName),
-    parentKind: people.get(at.parent)?.kind,
+    parentKind: motherOrFather(people.get(at.parent)) ?? at.parentKind,
+    ofHead: at.parent === draft.head.key,
     childrenCount: p.childrenCount,
   })
   const actionOf = (p) => {

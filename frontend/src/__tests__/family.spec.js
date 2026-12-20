@@ -853,8 +853,8 @@ describe('summary', () => {
     expect(review).toEqual([
       {
         key: 'p11', action: 'change', name: 'Берік', notes: ['children_stay'],
-        was: { name: 'Берік', gender: 'm', kind: 'person', parentName: 'Айша', parentKind: 'wife', childrenCount: 2 },
-        now: { name: 'Берікбол', gender: 'm', kind: 'person', parentName: 'Айша', parentKind: 'wife', childrenCount: 2 },
+        was: { name: 'Берік', gender: 'm', kind: 'person', parentName: 'Айша', parentKind: 'wife', ofHead: false, childrenCount: 2 },
+        now: { name: 'Берікбол', gender: 'm', kind: 'person', parentName: 'Айша', parentKind: 'wife', ofHead: false, childrenCount: 2 },
       },
       expect.objectContaining({ key: 'p12', action: 'move', was: expect.objectContaining({ parentName: 'Бану' }), now: expect.objectContaining({ parentName: 'Айша' }) }),
       expect.objectContaining({ key: 'p13', action: 'move', now: expect.objectContaining({ parentName: 'Құмар' }) }),
@@ -862,7 +862,7 @@ describe('summary', () => {
     expect(direct).toEqual([
       {
         key, action: 'add', name: 'абай', was: null, notes: ['duplicate', 'private'],
-        now: { name: 'абай', gender: 'm', kind: 'person', parentName: 'Сақаба', parentKind: 'person', childrenCount: 0 },
+        now: { name: 'абай', gender: 'm', kind: 'person', parentName: 'Сақаба', parentKind: 'person', ofHead: true, childrenCount: 0 },
       },
     ])
   })
@@ -1516,5 +1516,22 @@ describe('helpers of the panel', () => {
     setParent(d, 'p10', 'p1')
     const [line] = summary(d).review
     expect([line.was.parentKind, line.now.parentKind]).toEqual(['wife', 'person'])
+  })
+
+  it('a new one under somebody else is told from those of the head', () => {
+    const d = buildDraft(family())
+    const parentOf = (key) => {
+      const { parentName, parentKind, ofHead } = summary(d).review.find((l) => l.key === key).now
+      return [parentName, parentKind, ofHead]
+    }
+    const [own, far, child, girls] = ['А', 'Ә', 'Б', 'В'].map((name) => named(d, name))
+    setParent(d, far, { id: 70, name: 'Құмар', kind: 'person', gender: 'm' })
+    setParent(d, child, 'p13')
+    const girl = named(d, 'Қыз')
+    row(d, girl).gender = 'f'
+    setParent(d, girls, girl)
+    expect([own, far, child, girls].map(parentOf)).toEqual([
+      ['Сақаба', 'person', true], ['Құмар', 'person', false], ['Ғани', 'person', false], ['Қыз', 'wife', false],
+    ])
   })
 })

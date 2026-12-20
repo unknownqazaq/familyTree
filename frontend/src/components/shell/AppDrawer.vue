@@ -18,7 +18,7 @@
           <nav class="drawer-nav">
             <router-link v-for="item in items" :key="item.key" :to="item.to" class="drawer-link">
               {{ t(item.labelKey) }}
-              <span v-if="item.key === 'moderation' && moderation.total" class="drawer-count">{{ moderation.total }}</span>
+              <span v-if="counts[item.key]" class="drawer-count">{{ counts[item.key] }}</span>
             </router-link>
           </nav>
 
@@ -48,6 +48,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useUiStore } from '../../stores/ui'
 import { useModerationStore } from '../../stores/moderation'
+import { useRequestsStore } from '../../stores/requests'
 import { useTheme } from '../../composables/useTheme'
 import { useModalKeys } from '../../composables/useModalKeys'
 import { buildMenuItems } from '../../utils/menu'
@@ -55,6 +56,7 @@ import { buildMenuItems } from '../../utils/menu'
 const authStore = useAuthStore()
 const ui = useUiStore()
 const moderation = useModerationStore()
+const requests = useRequestsStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
@@ -66,6 +68,8 @@ const items = computed(() => buildMenuItems({
   isStaff: authStore.isStaff,
   isAdmin: authStore.isAdmin,
 }))
+/** What waits for the user, by menu item. */
+const counts = computed(() => ({ moderation: moderation.total, requests: requests.unseen }))
 
 function close() { ui.drawerOpen = false }
 
@@ -95,6 +99,7 @@ watch(() => route.fullPath, close)
 
 // Also when the role becomes known while the menu is already open.
 watch(() => ui.drawerOpen && authStore.isStaff, (show) => { if (show) moderation.loadCounts() })
+watch(() => ui.drawerOpen && authStore.isAuthenticated, (show) => { if (show) requests.loadUnseen() })
 </script>
 
 <style scoped>

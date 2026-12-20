@@ -20,6 +20,7 @@ export const routes = [
   { path: '/person/new', name: 'new-person', component: () => import('../views/EditPerson.vue'), meta: { requiresAuth: true } },
   { path: '/person/:id', name: 'person-profile', component: () => import('../views/PersonProfile.vue'), meta: { paper: true } },
   { path: '/person/:id/edit', name: 'edit-person', component: () => import('../views/EditPerson.vue'), meta: { requiresAuth: true } },
+  { path: '/requests', name: 'my-requests', component: () => import('../views/MyRequestsView.vue'), meta: { requiresAuth: true, paper: true } },
   { path: '/settings', name: 'settings', component: () => import('../views/SettingsView.vue'), meta: { requiresAuth: true } },
   { path: '/admin', name: 'admin', component: () => import('../views/AdminPanel.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/moderation', name: 'moderation', component: () => import('../views/ModerationView.vue'), meta: { requiresAuth: true, requiresStaff: true } },
