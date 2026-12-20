@@ -30,8 +30,9 @@ type PersonRepository interface {
 	GetEditSnapshot(id int) (*models.PersonSnapshot, error)
 	GetModerationNote(id int) (*models.ModerationNote, error)
 	ModerationCounts() (models.ModerationCounts, error)
-	Publish(id int, version *time.Time) error
-	Reject(id int, version *time.Time, note *string) error
+	Publish(id int, version time.Time) error
+	Reject(id int, version time.Time, note *string) error
+	Ancestries(ids []int) (map[int][]int, error)
 	AcceptEdit(id int, version time.Time) error
 	RevertEdit(person *models.Person, version time.Time, note *string) error
 	IsEditor(personID, userID int) (bool, error)
@@ -154,7 +155,7 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 // Update applies a partial update, enforcing ownership/editor checks.
 // When a non-admin changes visibility, moderation status is re-derived so
 // public content is always (re)reviewed and private content is auto-published.
-// A rejected record goes back to the queue when its author saves it. An edit of
+// A rejected record goes back to the queue when it is saved. An edit of
 // a published record is visible at once; the repository keeps the old version
 // for the moderators.
 func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID int, role string) (*models.Person, error) {
@@ -249,15 +250,13 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 		person.SortOrder = nil
 	}
 
-	if !isStaff(role) {
-		switch {
-		case person.Access != oldAccess && person.Access == AccessPublic:
-			person.Status = StatusPending
-		case person.Access != oldAccess:
-			person.Status = StatusPublished
-		case person.Access == AccessPublic && person.Status == StatusRejected:
-			person.Status = StatusPending // the author fixed it: back to the queue
-		}
+	switch {
+	case person.Access != AccessPublic:
+		person.Status = StatusPublished // only its own people see it: nothing to review
+	case person.Status == StatusRejected:
+		person.Status = StatusPending // corrected: back to the queue
+	case person.Access != oldAccess && !isStaff(role):
+		person.Status = StatusPending
 	}
 
 	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {

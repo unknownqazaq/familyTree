@@ -51,9 +51,9 @@ func (h *AdminHandler) GetEdits(c *gin.Context) {
 	c.JSON(http.StatusOK, edits)
 }
 
-// bindDecision reads the person id and the optional body of a decision. On
-// failure it has already answered.
-func bindDecision(c *gin.Context, needVersion bool) (id int, req DecisionRequest, ok bool) {
+// bindDecision reads the person id and the body of a decision. On failure it
+// has already answered.
+func bindDecision(c *gin.Context) (id int, req DecisionRequest, ok bool) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
@@ -63,7 +63,7 @@ func bindDecision(c *gin.Context, needVersion bool) (id int, req DecisionRequest
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return 0, req, false
 	}
-	if needVersion && req.Version == nil {
+	if req.Version == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "version required"})
 		return 0, req, false
 	}
@@ -87,23 +87,23 @@ func answerDecision(c *gin.Context, err error, message, failure string) {
 }
 
 func (h *AdminHandler) Publish(c *gin.Context) {
-	id, req, ok := bindDecision(c, false)
+	id, req, ok := bindDecision(c)
 	if !ok {
 		return
 	}
-	answerDecision(c, h.personService.Publish(id, req.Version), "person published", "failed to publish person")
+	answerDecision(c, h.personService.Publish(id, *req.Version), "person published", "failed to publish person")
 }
 
 func (h *AdminHandler) Reject(c *gin.Context) {
-	id, req, ok := bindDecision(c, false)
+	id, req, ok := bindDecision(c)
 	if !ok {
 		return
 	}
-	answerDecision(c, h.personService.Reject(id, req.Version, req.Note), "person rejected", "failed to reject person")
+	answerDecision(c, h.personService.Reject(id, *req.Version, req.Note), "person rejected", "failed to reject person")
 }
 
 func (h *AdminHandler) AcceptEdit(c *gin.Context) {
-	id, req, ok := bindDecision(c, true)
+	id, req, ok := bindDecision(c)
 	if !ok {
 		return
 	}
@@ -111,7 +111,7 @@ func (h *AdminHandler) AcceptEdit(c *gin.Context) {
 }
 
 func (h *AdminHandler) RevertEdit(c *gin.Context) {
-	id, req, ok := bindDecision(c, true)
+	id, req, ok := bindDecision(c)
 	if !ok {
 		return
 	}

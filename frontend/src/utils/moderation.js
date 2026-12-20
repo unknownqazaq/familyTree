@@ -30,7 +30,8 @@ export function splitDiff(before, after) {
   }
 }
 
-const roleKey = (p) => (isWife(p) ? 'moderation.role.wife' : genderOf(p) === 'f' ? 'moderation.role.daughter' : 'moderation.role.son')
+/** «сын», «дочь» or «жена» (an i18n key). */
+export const roleKey = (p) => (isWife(p) ? 'moderation.role.wife' : genderOf(p) === 'f' ? 'moderation.role.daughter' : 'moderation.role.son')
 
 /** Long texts are compared inside; short values are shown whole. */
 const TEXT_FIELDS = { designation: 'labels.designation', reference: 'labels.reference', history: 'labels.history' }

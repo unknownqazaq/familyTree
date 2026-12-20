@@ -52,63 +52,80 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		if !old.UpdatedAt.Equal(person.UpdatedAt) {
 			return ErrPersonChanged
 		}
-		if !by.Staff {
+		if !by.Staff || old.Status != person.Status {
 			if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {
 				return err
 			}
-			if err := keepBefore(tx, &old, person, by.UserID); err != nil {
-				return err
-			}
 		}
-		if err := updatePerson(tx, person); err != nil {
+		if err := trackEdit(tx, &old, person, by); err != nil {
 			return err
 		}
-		return dropSettledReview(tx, person)
+		return updatePerson(tx, person)
 	})
 }
 
-func keepBefore(tx *sqlx.Tx, old, person *models.Person, userID int) error {
-	before := models.SnapshotOf(old)
-	if !isLive(old) || !isLive(person) || len(before.Changed(person)) == 0 {
-		return nil
+// trackEdit keeps the review of a live record in step with this save: an
+// author's first edit opens it, a moderator's own changes are taken as agreed,
+// and it closes when nothing is left to review or the record stops being live.
+func trackEdit(tx *sqlx.Tx, old, person *models.Person, by Editor) error {
+	if !isLive(old) || !isLive(person) {
+		return dropReview(tx, person.ID)
 	}
-	if old.ParentID != nil {
-		var name string
-		if err := tx.Get(&name, "SELECT name FROM persons WHERE id = $1", *old.ParentID); err != nil {
+	var raw []byte
+	err := tx.Get(&raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", person.ID)
+	open := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	before := models.SnapshotOf(old)
+	if open {
+		if err := json.Unmarshal(raw, &before); err != nil {
 			return err
 		}
-		before.ParentName = &name
 	}
-	raw, err := json.Marshal(before)
-	if err != nil {
+	switch {
+	case by.Staff && !open:
+		return nil
+	case by.Staff:
+		name, err := personName(tx, person.ParentID)
+		if err != nil {
+			return err
+		}
+		before.Rebase(old, person, name)
+	case !open:
+		if before.ParentName, err = personName(tx, old.ParentID); err != nil {
+			return err
+		}
+	}
+	if len(before.Changed(person)) == 0 {
+		return dropReview(tx, person.ID)
+	}
+	if raw, err = json.Marshal(before); err != nil {
+		return err
+	}
+	if by.Staff {
+		_, err = tx.Exec("UPDATE person_edit_reviews SET before = $2 WHERE person_id = $1", person.ID, string(raw))
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO person_edit_reviews (person_id, before, edited_by) VALUES ($1, $2, $3)
 		ON CONFLICT (person_id) DO UPDATE SET edited_by = EXCLUDED.edited_by, updated_at = NOW()`,
-		person.ID, string(raw), userID)
+		person.ID, string(raw), by.UserID)
 	return err
 }
 
-func dropSettledReview(tx *sqlx.Tx, person *models.Person) error {
-	if isLive(person) {
-		var raw []byte
-		err := tx.Get(&raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", person.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var before models.PersonSnapshot
-		if err := json.Unmarshal(raw, &before); err != nil {
-			return err
-		}
-		if len(before.Changed(person)) > 0 {
-			return nil
-		}
-	}
-	_, err := tx.Exec("DELETE FROM person_edit_reviews WHERE person_id = $1", person.ID)
+func dropReview(tx *sqlx.Tx, id int) error {
+	_, err := tx.Exec("DELETE FROM person_edit_reviews WHERE person_id = $1", id)
 	return err
+}
+
+// personName returns nil for no person.
+func personName(tx *sqlx.Tx, id *int) (*string, error) {
+	if id == nil {
+		return nil, nil
+	}
+	var name string
+	err := tx.Get(&name, "SELECT name FROM persons WHERE id = $1", *id)
+	return &name, err
 }
 
 func updatePerson(tx *sqlx.Tx, person *models.Person) error {
@@ -124,11 +141,33 @@ func updatePerson(tx *sqlx.Tx, person *models.Person) error {
 		person.Kind, person.AltName, person.SortOrder, person.Gender, person.ID).Scan(&person.UpdatedAt)
 }
 
-// Publish makes a person public. With a version the record must still be the
-// pending one the moderator saw.
-func (r *PersonRepository) Publish(id int, version *time.Time) error {
+// Delete removes a person. The children lose their parent, so their version
+// moves on: a moderator who saw «son of X» must look again.
+func (r *PersonRepository) Delete(id int) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := decide(tx, "status = 'published', access = 'public'", id, version); err != nil {
+		// The parent first, then the children in id order, as in SetChildOrder.
+		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("SELECT 1 FROM persons WHERE parent_id = $1 ORDER BY id FOR NO KEY UPDATE", id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE persons SET parent_id = NULL, updated_at = NOW() WHERE parent_id = $1", id); err != nil {
+			return err
+		}
+		_, err := tx.Exec("DELETE FROM persons WHERE id = $1", id)
+		return err
+	})
+}
+
+// Publish shows a pending record to everyone. version is the updated_at the
+// moderator saw; if the record moved on, ErrPersonChanged is returned.
+func (r *PersonRepository) Publish(id int, version time.Time) error {
+	return r.inTx(func(tx *sqlx.Tx) error {
+		if err := decide(tx, "published", id, version); err != nil {
+			return err
+		}
+		if err := dropReview(tx, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", id)
@@ -137,24 +176,20 @@ func (r *PersonRepository) Publish(id int, version *time.Time) error {
 }
 
 // Reject declines a pending person; the note (may be nil) is for its author.
-func (r *PersonRepository) Reject(id int, version *time.Time, note *string) error {
+func (r *PersonRepository) Reject(id int, version time.Time, note *string) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := decide(tx, "status = 'rejected'", id, version); err != nil {
+		if err := decide(tx, "rejected", id, version); err != nil {
 			return err
 		}
 		return saveNote(tx, id, "rejected", note)
 	})
 }
 
-// decide applies a moderation status; set is a constant from this file.
-func decide(tx *sqlx.Tx, set string, id int, version *time.Time) error {
-	q := "UPDATE persons SET " + set + ", updated_at = NOW() WHERE id = $1"
-	args := []any{id}
-	if version != nil {
-		q += " AND status = 'pending' AND updated_at = $2"
-		args = append(args, *version)
-	}
-	res, err := tx.Exec(q, args...)
+// decide never touches access: a record made private meanwhile is not pending
+// for anyone and must not become public by a click in the queue.
+func decide(tx *sqlx.Tx, status string, id int, version time.Time) error {
+	res, err := tx.Exec(`UPDATE persons SET status = $2, updated_at = NOW()
+		WHERE id = $1 AND status = 'pending' AND access = 'public' AND updated_at = $3`, id, status, version)
 	if err != nil {
 		return err
 	}
@@ -226,8 +261,9 @@ func (r *PersonRepository) RevertEdit(person *models.Person, version time.Time, 
 func (r *PersonRepository) ModerationCounts() (models.ModerationCounts, error) {
 	var c models.ModerationCounts
 	err := r.db.Get(&c, `SELECT
-		(SELECT COUNT(*) FROM persons WHERE status = 'pending') AS pending,
-		(SELECT COUNT(*) FROM person_edit_reviews) AS edits`)
+		(SELECT COUNT(*) FROM persons WHERE status = 'pending' AND access = 'public') AS pending,
+		(SELECT COUNT(*) FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id
+			WHERE p.status = 'published' AND p.access = 'public') AS edits`)
 	return c, err
 }
 
@@ -304,7 +340,7 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 	rows := []moderationRow{}
 	if err := r.db.Select(&rows, `SELECT p.*, u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM persons p LEFT JOIN users u ON u.id = p.created_by
-		WHERE p.status = 'pending' ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
+		WHERE p.status = 'pending' AND p.access = 'public' ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
 	r.setRowCounts(rows)
@@ -322,6 +358,7 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 		out[i] = models.PendingItem{
 			SearchResult:   models.SearchResult{Person: row.Person, Father: pl.father, Generation: pl.generation, Path: pl.path},
 			HiddenAncestor: pl.hidden,
+			Mother:         pl.mother,
 			Namesakes:      namesakes[row.ID],
 			Creator:        row.user(),
 		}
@@ -338,6 +375,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 	if err := r.db.Select(&rows, `SELECT p.*, e.before, e.updated_at AS edited_at,
 			u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id LEFT JOIN users u ON u.id = e.edited_by
+		WHERE p.status = 'published' AND p.access = 'public'
 		ORDER BY e.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
@@ -352,6 +390,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 		pl := places[row.ID]
 		item := models.EditItem{
 			SearchResult: models.SearchResult{Person: row.Person, Father: pl.father, Generation: pl.generation, Path: pl.path},
+			Mother:       pl.mother,
 			Editor:       row.user(),
 			EditedAt:     *row.EditedAt,
 		}
@@ -400,6 +439,7 @@ func (r *PersonRepository) refs(ids []int) (map[int]*models.PersonRef, error) {
 // place is where a record stands in the whole tree, hidden records included.
 type place struct {
 	father     *models.PersonRef
+	mother     *models.PersonRef
 	generation *int
 	path       []models.PersonRef
 	hidden     *models.HiddenRef
@@ -450,6 +490,10 @@ func (r *PersonRepository) places(rows []moderationRow) (map[int]place, error) {
 				pl.hidden = &models.HiddenRef{PersonRef: ref, Kind: c.Kind, Access: c.Access, Status: c.Status}
 			}
 			if c.Kind != "person" {
+				if c.Depth == 1 {
+					m := ref
+					pl.mother = &m
+				}
 				continue
 			}
 			if pl.father == nil {
@@ -466,6 +510,27 @@ func (r *PersonRepository) places(rows []moderationRow) (map[int]place, error) {
 		}
 		out[chain[start].RID] = pl
 		start = end
+	}
+	return out, nil
+}
+
+// Ancestries returns, for every existing id, that id and its ancestors upwards.
+func (r *PersonRepository) Ancestries(ids []int) (map[int][]int, error) {
+	var rows []struct {
+		RID int `db:"rid"`
+		ID  int `db:"id"`
+	}
+	if err := r.db.Select(&rows, `WITH RECURSIVE chain AS (
+			SELECT id AS rid, id, parent_id, 0 AS depth FROM persons WHERE id = ANY($1)
+			UNION ALL
+			SELECT c.rid, a.id, a.parent_id, c.depth + 1
+			FROM chain c JOIN persons a ON a.id = c.parent_id WHERE c.depth < 200
+		) SELECT rid, id FROM chain ORDER BY rid, depth`, pq.Array(ids)); err != nil {
+		return nil, err
+	}
+	out := map[int][]int{}
+	for _, row := range rows {
+		out[row.RID] = append(out[row.RID], row.ID)
 	}
 	return out, nil
 }

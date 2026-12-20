@@ -419,6 +419,7 @@ export const messages = {
       now: 'Now',
       empty_value: 'empty',
       deletedParent: '{name} (deleted)',
+      mother: 'mother: {name}',
       field: {
         name: 'Name',
         altName: 'Other name',
@@ -933,6 +934,7 @@ export const messages = {
       now: 'Стало',
       empty_value: 'пусто',
       deletedParent: '{name} (запись удалена)',
+      mother: 'мать — {name}',
       field: {
         name: 'Имя',
         altName: 'Второе имя',
@@ -1447,6 +1449,7 @@ export const messages = {
       now: 'Қазір',
       empty_value: 'бос',
       deletedParent: '{name} (жазба жойылған)',
+      mother: 'анасы — {name}',
       field: {
         name: 'Аты',
         altName: 'Екінші аты',

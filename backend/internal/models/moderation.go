@@ -71,6 +71,31 @@ func (s PersonSnapshot) Changed(p *Person) []string {
 	return out
 }
 
+// Rebase takes over what a moderator changed between old and now: their own
+// changes are not part of the edit under review and survive a revert.
+func (s *PersonSnapshot) Rebase(old, now *Person, parentName *string) {
+	for _, field := range SnapshotOf(old).Changed(now) {
+		switch field {
+		case "name":
+			s.Name = now.Name
+		case "alt_name":
+			s.AltName = now.AltName
+		case "parent_id":
+			s.ParentID, s.SortOrder, s.ParentName = now.ParentID, now.SortOrder, parentName
+		case "kind":
+			s.Kind = now.Kind
+		case "gender":
+			s.Gender = now.Gender
+		case "designation":
+			s.Designation = now.Designation
+		case "reference":
+			s.Reference = now.Reference
+		case "history":
+			s.History = now.History
+		}
+	}
+}
+
 // ApplyTo puts the snapshot's content back into p.
 func (s PersonSnapshot) ApplyTo(p *Person) {
 	if !sameID(s.ParentID, p.ParentID) {
@@ -101,9 +126,11 @@ type PendingItem struct {
 	SearchResult
 	// HiddenAncestor is the nearest one: while it is hidden the record stays
 	// out of the public tree even when published.
-	HiddenAncestor *HiddenRef  `json:"hidden_ancestor"`
-	Namesakes      []PersonRef `json:"namesakes"`
-	Creator        *UserRef    `json:"creator"`
+	HiddenAncestor *HiddenRef `json:"hidden_ancestor"`
+	// Mother is set when the record hangs under a wife.
+	Mother    *PersonRef  `json:"mother"`
+	Namesakes []PersonRef `json:"namesakes"`
+	Creator   *UserRef    `json:"creator"`
 }
 
 // EditItem is an unreviewed edit: the record as it is now plus what it was.
@@ -112,6 +139,7 @@ type EditItem struct {
 	Before       PersonSnapshot `json:"before"`
 	BeforeParent *PersonRef     `json:"before_parent"`
 	Parent       *PersonRef     `json:"parent"`
+	Mother       *PersonRef     `json:"mother"`
 	Changed      []string       `json:"changed"`
 	Editor       *UserRef       `json:"editor"`
 	EditedAt     time.Time      `json:"edited_at"`

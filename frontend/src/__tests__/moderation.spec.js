@@ -200,6 +200,74 @@ describe('moderation page', () => {
   })
 })
 
+const later = () => { let done; const p = new Promise((r) => { done = r }); return { p, done } }
+
+describe('moderation page under load', () => {
+  it('names the role and the mother', async () => {
+    server.pending = [{ ...PENDING, gender: 'f', mother: { id: 8, name: 'Күн' } }]
+    const w = await page()
+    expect(w.find('.mod-card__role').text()).toBe('daughter')
+    expect(w.find('.mod-card__meta').text()).toMatch(/^mother: Күн · daughter of Сеңге/)
+  })
+
+  it('does not pull the focus out of a reason being typed', async () => {
+    const other = { ...PENDING, id: 11, name: 'Бір' }
+    server.pending = [PENDING, other]
+    const w = await page()
+    const gate = later()
+    api.put.mockResolvedValue({ data: {} })
+    api.get.mockImplementation(async (url) => { if (url === '/admin/pending') { await gate.p; return { data: [other] } } return { data: { pending: 1, edits: 0 } } })
+    await btn(w, 'Publish').trigger('click')
+    await flushPromises()
+    await btn(w, 'Reject').trigger('click')
+    const area = w.find('textarea').element
+    expect(document.activeElement).toBe(area)
+    gate.done()
+    await flushPromises()
+    expect(document.activeElement).toBe(area)
+  })
+
+  it('does not say «gone» when the list could not be read again', async () => {
+    const w = await page()
+    api.put.mockRejectedValue({ response: { status: 409 } })
+    api.get.mockRejectedValue(new Error('net'))
+    await btn(w, 'Publish').trigger('click')
+    await flushPromises()
+    expect(w.find('[role=status]').text()).toBe('')
+    expect(w.find('[role=alert]').text()).toBe('Could not load the queue')
+  })
+
+  it('a late answer does not bring an accepted card back', async () => {
+    const second = { ...EDIT, id: 21, name: 'Second' }
+    server.edits = [EDIT, second]
+    const w = await page('/moderation?tab=edits')
+    const slow = later()
+    const lists = [async () => { await slow.p; return { data: [EDIT, second] } }, async () => ({ data: [EDIT] })]
+    api.get.mockImplementation(async (url) => (url === '/admin/edits' ? lists.shift()() : { data: { pending: 0, edits: 1 } }))
+    api.put.mockRejectedValueOnce({ response: { status: 409 } }).mockResolvedValue({ data: {} })
+    await btn(w, 'Accept').trigger('click')
+    await flushPromises()
+    await w.findAll('.mod-card')[1].findAll('button').find((b) => b.text() === 'Accept').trigger('click')
+    await flushPromises()
+    slow.done()
+    await flushPromises()
+    expect(w.findAll('.mod-card__name').map((x) => x.text())).toEqual(['New'])
+  })
+
+  it('closes the reason form when restoring has become impossible', async () => {
+    const w = await page('/moderation?tab=edits')
+    await btn(w, 'Restore as it was').trigger('click')
+    api.put.mockImplementation(async () => {
+      server.edits = [{ ...EDIT, revert_blocked: 'parent_deleted' }]
+      throw { response: { status: 409, data: { error: 'cannot revert', reason: 'parent_deleted' } } }
+    })
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('textarea').exists()).toBe(false)
+    expect(btn(w, 'Accept').exists()).toBe(true)
+  })
+})
+
 describe('moderation counts', () => {
   it('are asked only for staff and dropped on logout', async () => {
     const auth = useAuthStore()

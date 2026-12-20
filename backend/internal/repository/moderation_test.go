@@ -181,7 +181,7 @@ func TestDecision_Version(t *testing.T) {
 	id := f.add("P", 0, "person", "public", "pending")
 	seen := f.get(id).UpdatedAt
 	f.edit(id, author, rename("P2"))
-	for name, err := range map[string]error{"publish": f.r.Publish(id, &seen), "reject": f.r.Reject(id, &seen, nil)} {
+	for name, err := range map[string]error{"publish": f.r.Publish(id, seen), "reject": f.r.Reject(id, seen, nil)} {
 		if !errors.Is(err, ErrPersonChanged) {
 			t.Fatalf("stale %s: %v", name, err)
 		}
@@ -190,7 +190,7 @@ func TestDecision_Version(t *testing.T) {
 		t.Fatalf("status = %s", p.Status)
 	}
 	now := f.get(id).UpdatedAt
-	if err := f.r.Reject(id, &now, nil); err != nil {
+	if err := f.r.Reject(id, now, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := f.r.GetModerationNote(id); n == nil || n.Action != "rejected" || n.Note != nil {
@@ -198,12 +198,12 @@ func TestDecision_Version(t *testing.T) {
 	}
 	// Already decided: the second moderator gets a conflict, not a silent win.
 	now = f.get(id).UpdatedAt
-	if err := f.r.Publish(id, &now); !errors.Is(err, ErrPersonChanged) {
+	if err := f.r.Publish(id, now); !errors.Is(err, ErrPersonChanged) {
 		t.Fatalf("publish after reject: %v", err)
 	}
-	// Without a version (an old open page) it works as before.
-	if err := f.r.Publish(id, nil); err != nil || f.get(id).Status != "published" {
-		t.Fatalf("plain publish: %v", err)
+	f.edit(id, author, func(p *models.Person) { p.Status = "pending" })
+	if err := f.r.Publish(id, f.get(id).UpdatedAt); err != nil || f.get(id).Status != "published" {
+		t.Fatalf("publish: %v", err)
 	}
 	if n, _ := f.r.GetModerationNote(id); n != nil {
 		t.Fatal("publishing must clear the note")
@@ -240,6 +240,9 @@ func TestPending_Place(t *testing.T) {
 	}
 	if len(x.Namesakes) != 1 || x.Namesakes[0].ID != twin {
 		t.Fatalf("namesakes = %+v", x.Namesakes)
+	}
+	if x.Mother == nil || x.Mother.ID != mother || items[0].Mother != nil {
+		t.Fatalf("mother = %+v / %+v", x.Mother, items[0].Mother)
 	}
 	if x.Creator == nil || x.Creator.Name != "Асан Сәрсен" {
 		t.Fatalf("creator = %+v", x.Creator)
@@ -287,7 +290,7 @@ func TestVersion_SurvivesJSON(t *testing.T) {
 	if err := v.UnmarshalJSON(raw); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.r.Publish(id, &v); err != nil {
+	if err := f.r.Publish(id, v); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -304,5 +307,76 @@ func TestUpdate_StaleReadCannotPublish(t *testing.T) {
 	}
 	if p := f.get(id); p.Status != "pending" || p.Name != "Old" {
 		t.Fatalf("got %s %s", p.Status, p.Name)
+	}
+}
+
+func TestPrivateRecordIsNotInTheQueue(t *testing.T) {
+	f := newModFx(t)
+	id := f.add("P", 0, "person", "private", "pending") // left by an older version
+	f.counts(0, 0)
+	if items, _ := f.r.GetPending(10); len(items) != 0 {
+		t.Fatalf("items = %+v", items)
+	}
+	if err := f.r.Publish(id, f.get(id).UpdatedAt); !errors.Is(err, ErrPersonChanged) {
+		t.Fatalf("publish: %v", err)
+	}
+	if p := f.get(id); p.Access != "private" || p.Status != "pending" {
+		t.Fatalf("got %s %s", p.Access, p.Status)
+	}
+}
+
+func TestEdit_StaffChangesAreNotUnderReview(t *testing.T) {
+	f := newModFx(t)
+	father, next := f.live("Father", 0), f.live("Next", 0)
+	id := f.live("Old", father)
+	history := "added by staff"
+	f.edit(id, author, rename("New"))
+	f.edit(id, staffer, func(p *models.Person) { p.History = &history; p.ParentID = &next })
+	e := f.edits()
+	if len(e) != 1 || !reflect.DeepEqual(e[0].Changed, []string{"name"}) || e[0].Editor.ID != 7 {
+		t.Fatalf("edits = %+v", e)
+	}
+	if b := e[0].Before; b.Name != "Old" || *b.History != history || *b.ParentID != next || *b.ParentName != "Next" {
+		t.Fatalf("before = %+v", b)
+	}
+	// Staff settles the last open field themselves.
+	f.edit(id, staffer, rename("Right"))
+	f.counts(0, 0)
+}
+
+func TestEdits_OnlyLiveRecords(t *testing.T) {
+	f := newModFx(t)
+	id := f.live("Old", 0)
+	f.edit(id, author, rename("New"))
+	mustExec(t, f.db, "UPDATE persons SET access = 'private' WHERE id = $1", id) // an older image
+	f.counts(0, 0)
+	if e := f.edits(); len(e) != 0 {
+		t.Fatalf("edits = %+v", e)
+	}
+}
+
+func TestDelete_MovesTheChildrensVersion(t *testing.T) {
+	f := newModFx(t)
+	father := f.live("F", 0)
+	id := f.add("S", father, "person", "public", "pending")
+	seen := f.get(id).UpdatedAt
+	if err := f.r.Delete(father); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.get(id); p.ParentID != nil {
+		t.Fatalf("parent = %v", *p.ParentID)
+	}
+	if err := f.r.Publish(id, seen); !errors.Is(err, ErrPersonChanged) {
+		t.Fatalf("publish «son of F» after F is gone: %v", err)
+	}
+}
+
+func TestAncestries(t *testing.T) {
+	f := newModFx(t)
+	a := f.live("A", 0)
+	b := f.live("B", a)
+	got, err := f.r.Ancestries([]int{b, 999})
+	if err != nil || !reflect.DeepEqual(got, map[int][]int{b: {b, a}}) {
+		t.Fatalf("%v %v", got, err)
 	}
 }

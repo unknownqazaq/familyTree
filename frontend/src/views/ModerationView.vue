@@ -27,7 +27,7 @@
           <component
             :is="tab === 'edits' ? EditCard : PendingCard"
             :item="item"
-            :busy="busyId === item.id"
+            :busy="busyId != null"
             :error="errors[item.id] || ''"
             @approve="decide(item, true)"
             @refuse="(note) => decide(item, false, note)"
@@ -82,18 +82,22 @@ const title = ref(null)
 const list = ref(null)
 let seq = 0
 
+/** Resolves to true when this load's answer is the one on the page. */
 async function load() {
   const mine = ++seq
   loading.value = true
   failed.value = false
   try {
     const [{ data }] = await Promise.all([api.get(tab.value === 'edits' ? '/admin/edits' : '/admin/pending'), store.loadCounts()])
-    if (mine === seq) items.value = Array.isArray(data) ? data : []
+    if (mine !== seq) return false
+    items.value = Array.isArray(data) ? data : []
+    return true
   } catch {
     if (mine === seq) {
       items.value = []
       failed.value = true
     }
+    return false
   } finally {
     if (mine === seq) loading.value = false
   }
@@ -136,7 +140,7 @@ async function decide(item, ok, note = '') {
     busyId.value = null
     if (tab.value !== from) return
     if (e.response?.status === 409) {
-      await load()
+      if (!await load()) return // an error or another tab is on the page now
       const still = items.value.some((p) => p.id === item.id)
       if (still) errors.value = { [item.id]: t('moderation.changed') }
       else notice.value = t('moderation.gone', { name })
@@ -153,10 +157,13 @@ async function decide(item, ok, note = '') {
   const at = items.value.findIndex((p) => p.id === item.id)
   notice.value = act.done(ok, name)
   items.value = items.value.filter((p) => p.id !== item.id)
-  // Publishing a father changes his sons' cards, and a full page may hide more.
-  if (items.value.length && from === 'edits') store.loadCounts()
-  else await load()
+  // A decision can change other cards (a father was published), and a full
+  // page may hide more. An older load still on its way is dropped.
+  if (!await load()) return
   await nextTick()
+  // The decided card is gone and took the focus with it; a moderator who is
+  // already typing elsewhere is left alone.
+  if (document.activeElement !== document.body) return
   const cards = list.value?.querySelectorAll('.mod-card__name') || []
   ;(cards[Math.min(Math.max(at, 0), cards.length - 1)] || title.value)?.focus()
 }
@@ -179,8 +186,9 @@ async function decide(item, ok, note = '') {
   border-radius: 999px; background: var(--node-branch-bg); color: var(--node-branch-text);
   font-size: 12px; text-align: center;
 }
-.notice:empty { display: none; }
 .notice { margin: 0 0 16px; font-size: 14px; color: var(--accent); }
+/* kept on the page while empty, or screen readers miss the first message */
+.notice:empty { margin: 0; }
 .part { margin: 0 0 12px; font-size: 13px; color: var(--text-3); }
 .cards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px; }
 .state { padding: 40px 20px; text-align: center; color: var(--text-2); }

@@ -1,7 +1,10 @@
 <template>
   <article class="card mod-card" :aria-labelledby="titleId" :aria-busy="busy ? 'true' : undefined">
     <header>
-      <h2 :id="titleId" class="mod-card__name" tabindex="-1">{{ displayName(item) }}</h2>
+      <div class="mod-card__title">
+        <h2 :id="titleId" ref="heading" class="mod-card__name" tabindex="-1">{{ displayName(item) }}</h2>
+        <span class="badge mod-card__role">{{ t(roleKey(item)) }}</span>
+      </div>
       <p v-if="meta" class="mod-card__meta">{{ meta }}</p>
       <p v-if="path" class="mod-card__path">{{ path }}</p>
     </header>
@@ -15,7 +18,7 @@
     <p v-if="byline" class="mod-card__by">{{ byline }}</p>
     <p v-if="error" class="error-msg" role="alert">{{ error }}</p>
 
-    <DecisionNote v-if="asking" :confirm-label="refuseLabel" :busy="busy" @confirm="(note) => emit('refuse', note)" @cancel="cancel" />
+    <DecisionNote v-if="asking && canRefuse" :confirm-label="refuseLabel" :busy="busy" @confirm="(note) => emit('refuse', note)" @cancel="cancel" />
     <div v-else class="mod-card__actions">
       <button type="button" class="btn btn-primary" :disabled="busy" @click="emit('approve')">{{ approveLabel }}</button>
       <button ref="refuseBtn" type="button" class="btn btn-ghost mod-card__refuse" :disabled="busy || !canRefuse" @click="asking = true">
@@ -31,10 +34,11 @@
 
 <script setup>
 /** The frame shared by a new record and an edit: who it is, warnings, decision. */
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayName } from '../../utils/lineage'
 import { ancestorPath, personMeta } from '../../utils/personMeta'
+import { roleKey } from '../../utils/moderation'
 import DecisionNote from './DecisionNote.vue'
 
 const props = defineProps({
@@ -53,8 +57,19 @@ const { t } = useI18n()
 const titleId = `mod-${useId()}`
 const asking = ref(false)
 const refuseBtn = ref(null)
-const meta = computed(() => personMeta(t, props.item))
+const heading = ref(null)
+const meta = computed(() => [
+  props.item.mother && t('moderation.mother', { name: displayName(props.item.mother) }),
+  personMeta(t, props.item),
+].filter(Boolean).join(' · '))
 const path = computed(() => ancestorPath(props.item.path))
+
+// A disabled button drops the focus: after a failure bring it back to the card.
+watch(() => props.error, async (error) => {
+  if (!error) return
+  await nextTick()
+  if (document.activeElement === document.body) heading.value?.focus()
+})
 
 async function cancel() {
   asking.value = false
@@ -66,6 +81,7 @@ async function cancel() {
 <style scoped>
 .mod-card { display: flex; flex-direction: column; gap: 14px; margin-bottom: 0; }
 .mod-card p { margin: 0; }
+.mod-card__title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .mod-card__name { margin: 0; font-size: 20px; overflow-wrap: anywhere; outline: none; }
 .mod-card__meta { margin-top: 4px !important; font-size: 14px; color: var(--text-2); }
 .mod-card__path { margin-top: 4px !important; font-size: 13px; line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }

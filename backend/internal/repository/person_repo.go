@@ -55,11 +55,6 @@ func (r *PersonRepository) GetByID(id int) (*models.Person, error) {
 	return person, nil
 }
 
-func (r *PersonRepository) Delete(id int) error {
-	_, err := r.db.Exec("DELETE FROM persons WHERE id = $1", id)
-	return err
-}
-
 func (r *PersonRepository) GetChildren(parentID int) ([]models.Person, error) {
 	children := []models.Person{}
 	err := r.db.Select(&children, childrenSQL, parentID)

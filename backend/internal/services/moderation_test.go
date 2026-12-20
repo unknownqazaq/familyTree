@@ -11,7 +11,7 @@ import (
 )
 
 func TestUpdate_RejectedGoesBackToTheQueue(t *testing.T) {
-	for role, want := range map[string]string{"user": StatusPending, "staff": StatusRejected} {
+	for role, want := range map[string]string{"user": StatusPending, "staff": StatusPending} {
 		repo := newMockRepo()
 		repo.persons[1].Status = StatusRejected
 		name := "Fixed"
@@ -47,13 +47,13 @@ func TestReject_Note(t *testing.T) {
 	repo := newMockRepo()
 	svc := NewPersonService(repo)
 	ok, long, blank := " "+strings.Repeat("қ", 500)+" ", strings.Repeat("қ", 501), "  "
-	if err := svc.Reject(1, nil, &ok); err != nil || len([]rune(*repo.savedNote)) != 500 {
+	if err := svc.Reject(1, time.Now(), &ok); err != nil || len([]rune(*repo.savedNote)) != 500 {
 		t.Fatalf("500 letters: %v", err)
 	}
-	if err := svc.Reject(1, nil, &long); !errors.Is(err, ErrNoteTooLong) {
+	if err := svc.Reject(1, time.Now(), &long); !errors.Is(err, ErrNoteTooLong) {
 		t.Fatalf("501 letters: %v", err)
 	}
-	if err := svc.Reject(1, nil, &blank); err != nil || repo.savedNote != nil {
+	if err := svc.Reject(1, time.Now(), &blank); err != nil || repo.savedNote != nil {
 		t.Fatalf("blank: %v %v", err, repo.savedNote)
 	}
 }
@@ -155,5 +155,19 @@ func TestUpdate_RereadsWhenTheRecordMovedOn(t *testing.T) {
 	repo.conflicts = 99
 	if _, err := NewPersonService(repo).Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user"); err == nil || err.Error() != "failed to update person" || repo.updateCalls != 3 {
 		t.Fatalf("%v after %d calls", err, repo.updateCalls)
+	}
+}
+
+func TestUpdate_PrivateIsNeverQueued(t *testing.T) {
+	for _, role := range []string{"user", "staff"} {
+		for _, status := range []string{StatusPending, StatusRejected} {
+			repo := newMockRepo()
+			repo.persons[1].Status = status
+			access := AccessPrivate
+			p, err := NewPersonService(repo).Update(1, &models.UpdatePersonParams{Access: &access}, 1, role)
+			if err != nil || p.Status != StatusPublished || p.Access != AccessPrivate {
+				t.Fatalf("%s/%s: %+v %v", role, status, p, err)
+			}
+		}
 	}
 }

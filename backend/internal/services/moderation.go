@@ -14,8 +14,6 @@ const (
 	maxModerationNote = 500
 	// moderationLimit is how many cards one load of the queue brings.
 	moderationLimit = 100
-	// maxAncestorSteps bounds the walk up the tree (same as the SQL chains).
-	maxAncestorSteps = 200
 )
 
 // Why an old version cannot be restored.
@@ -67,22 +65,32 @@ func (s *PersonService) GetEdits() ([]models.EditItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	parents := []int{}
+	for i := range items {
+		if id := items[i].Before.ParentID; id != nil {
+			parents = append(parents, *id)
+		}
+	}
+	lines, err := s.repo.Ancestries(parents)
+	if err != nil {
+		return nil, err
+	}
 	for i := range items {
 		old := items[i].Person
 		items[i].Before.ApplyTo(&old)
-		items[i].RevertBlocked = s.revertBlocker(&items[i].Person, &old)
+		items[i].RevertBlocked = s.revertBlocker(&items[i].Person, &old, lines)
 	}
 	return items, nil
 }
 
-// Publish makes a person public. version (optional) is the updated_at the
+// Publish shows a pending record to everyone. version is the updated_at the
 // moderator saw: if the record moved on, ErrPersonChanged is returned.
-func (s *PersonService) Publish(id int, version *time.Time) error {
+func (s *PersonService) Publish(id int, version time.Time) error {
 	return s.repo.Publish(id, version)
 }
 
 // Reject declines a pending person, marking it rejected (not publicly visible).
-func (s *PersonService) Reject(id int, version *time.Time, note *string) error {
+func (s *PersonService) Reject(id int, version time.Time, note *string) error {
 	n, err := normalizeNote(note)
 	if err != nil {
 		return err
@@ -114,28 +122,30 @@ func (s *PersonService) RevertEdit(id int, version time.Time, note *string) erro
 	}
 	old := *person
 	before.ApplyTo(&old)
-	if reason := s.revertBlocker(person, &old); reason != "" {
+	lines := map[int][]int{}
+	if old.ParentID != nil {
+		if lines, err = s.repo.Ancestries([]int{*old.ParentID}); err != nil {
+			return err
+		}
+	}
+	if reason := s.revertBlocker(person, &old, lines); reason != "" {
 		return &CannotRevertError{Reason: reason}
 	}
 	return s.repo.RevertEdit(&old, version, n)
 }
 
-// revertBlocker says why old cannot replace now, or "".
-func (s *PersonService) revertBlocker(now, old *models.Person) string {
+// revertBlocker says why old cannot replace now, or "". lines holds the line
+// of ancestors of the old parent (Ancestries).
+func (s *PersonService) revertBlocker(now, old *models.Person, lines map[int][]int) string {
 	if !sameParent(now.ParentID, old.ParentID) && old.ParentID != nil {
-		next := old.ParentID
-		for step := 0; next != nil && step < maxAncestorSteps; step++ {
-			if *next == old.ID {
+		line, found := lines[*old.ParentID]
+		if !found {
+			return RevertParentDeleted
+		}
+		for _, id := range line {
+			if id == old.ID {
 				return RevertCycle
 			}
-			p, err := s.repo.GetByID(*next)
-			if err != nil {
-				if step == 0 {
-					return RevertParentDeleted
-				}
-				return RevertInvalid
-			}
-			next = p.ParentID
 		}
 	}
 	if err := s.validateKind(old.ID, old.Kind, old.ParentID); err != nil {
