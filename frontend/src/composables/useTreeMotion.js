@@ -22,21 +22,25 @@ const placeOf = (n) => ({ x: n.x, y: n.y, a: 1 })
 const samePlace = (p, q) => p.x === q.x && p.y === q.y && p.a === q.a
 const mix = (p, q, e) => ({ x: p.x + (q.x - p.x) * e, y: p.y + (q.y - p.y) * e, a: p.a + (q.a - p.a) * e })
 
+const indexOf = (layout) => ({
+  byId: new Map(layout.nodes.map((n) => [n.id, n])),
+  folded: layout.nodes.find((n) => n.kind === 'collapsed'),
+})
+
 /**
  * The nearest node of `layout` standing for `id`: itself, the «Алаш › … › X»
  * pill it is folded into, or an ancestor (parents are looked up in `from`,
- * the layout that has `id`).
+ * the layout that has `id`). Both are indexOf() results.
  */
 function standIn(id, layout, from) {
-  const folded = layout.nodes.find((n) => n.kind === 'collapsed')
   const seen = new Set()
   let current = id
   while (current != null && !seen.has(current)) {
     seen.add(current)
-    const own = layout.nodes.find((n) => n.id === current)
+    const own = layout.byId.get(current)
     if (own) return own
-    if (folded?.collapsedIds.includes(current)) return folded
-    const node = from.nodes.find((n) => n.id === current)
+    if (layout.folded?.collapsedIds.includes(current)) return layout.folded
+    const node = from.byId.get(current)
     current = node?.kind === 'collapsed' ? node.collapsedIds[node.collapsedIds.length - 1] : node?.parentId
   }
   return null
@@ -57,7 +61,7 @@ export function useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef }) {
   /** { from, to, el, d } — `d` is the final path of a rendered edge, null for a ghost. */
   let links = []
   let frame = 0
-  /** Set by capture(), used by play(). */
+  /** Set by capture(), used by play(): { home, places } of the layout on screen. */
   let captured = null
 
   function dropGhosts() {
@@ -114,22 +118,27 @@ export function useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef }) {
     })
   }
 
-  /** Before the DOM update: remember where everything is and clone what leaves. */
+  /**
+   * Before the DOM update: remember where everything is, clone what leaves and
+   * put the elements in their final place (Vue patches them from there). May
+   * run again for a newer `next` before play(); `prev` is what is on screen.
+   */
   function capture(prev, next) {
-    captured = null
     if (!prev?.nodes.length || !next?.nodes.length || !sceneRef.value || prefersReducedMotion()) {
       stop()
       return
     }
-    const places = new Map(prev.nodes.map((n) => [n.id, live.get(n.id)?.now ?? placeOf(n)]))
+    const places = captured?.places ?? new Map(prev.nodes.map((n) => [n.id, live.get(n.id)?.now ?? placeOf(n)]))
+    const home = captured?.home ?? indexOf(prev)
+    captured = { home, places }
+    settle()
     const nextIds = new Set(next.nodes.map((n) => n.id))
     const leaving = prev.nodes.filter((n) => !nextIds.has(n.id))
-    const leavingIds = new Set(leaving.map((n) => String(n.id)))
+    if (!leaving.length) return
+    const leavingIds = new Set(leaving.map((n) => n.id))
 
     const nodeEls = new Map()
-    sceneRef.value.querySelectorAll(NODE_SELECTOR).forEach((el) => {
-      if (leavingIds.has(idOf(el))) nodeEls.set(idOf(el), el)
-    })
+    sceneRef.value.querySelectorAll(NODE_SELECTOR).forEach((el) => nodeEls.set(idOf(el), el))
     leaving.forEach((node) => {
       const el = nodeEls.get(String(node.id))?.cloneNode(true)
       if (!el) return
@@ -137,32 +146,35 @@ export function useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef }) {
       delete el.dataset.motherId
       ghostNodesRef.value.appendChild(el)
       ghosts.get(node.id)?.el.remove()
-      ghosts.set(node.id, { node, el, now: places.get(node.id) })
+      ghosts.set(node.id, { node, el, home, now: places.get(node.id) })
     })
+    const leavingEdges = new Map(
+      prev.edges.filter((x) => leavingIds.has(x.to)).map((x) => [`${x.from}-${x.to}`, x]),
+    )
     sceneRef.value.querySelectorAll('[data-edge]').forEach((el) => {
-      const edge = prev.edges.find((x) => `${x.from}-${x.to}` === el.dataset.edge)
-      if (!edge || !ghosts.has(edge.to) || nextIds.has(edge.to)) return
+      const edge = leavingEdges.get(el.dataset.edge)
+      if (!edge) return
       const clone = el.cloneNode(true)
       delete clone.dataset.edge
       ghostEdgesRef.value.appendChild(clone)
       links.push({ from: edge.from, to: edge.to, el: clone, d: null })
     })
-    captured = { prev, places }
   }
 
   /**
    * After the DOM update: start moving.
    * @param {object} next the layout now rendered
-   * @param {{ x: number, y: number }} shift scene-space offset that keeps the
-   *   old places where they were on screen when the camera has jumped
+   * @param {(p: {x:number,y:number}) => {x:number,y:number}} toScene maps an old
+   *   place to the scene point now drawn at the same spot of the screen, when
+   *   the camera has jumped
    */
-  function play(next, shift = { x: 0, y: 0 }) {
+  function play(next, toScene = (p) => p) {
     if (!captured || !sceneRef.value) return
-    const { prev, places } = captured
+    const { home, places } = captured
+    const nextIndex = indexOf(next)
     captured = null
-    settle()
 
-    const shifted = (p) => ({ x: p.x + shift.x, y: p.y + shift.y, a: p.a })
+    const shifted = (p) => ({ ...toScene(p), a: p.a })
     const placeNow = (id) => ghosts.get(id)?.now ?? places.get(id)
 
     const els = new Map()
@@ -175,7 +187,7 @@ export function useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef }) {
       if (placeNow(node.id)) {
         from = shifted(placeNow(node.id))
       } else {
-        const origin = standIn(node.id, prev, next)
+        const origin = standIn(node.id, home, nextIndex)
         if (origin) from = { ...shifted(placeNow(origin.id)), a: 0 }
       }
       live.set(node.id, { node, el, from, to, now: from })
@@ -188,8 +200,7 @@ export function useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef }) {
         ghosts.delete(id)
         return
       }
-      const target = standIn(id, next, g.home ?? prev)
-      g.home ??= prev
+      const target = standIn(id, nextIndex, g.home)
       g.from = shifted(g.now)
       g.to = target ? { x: target.x, y: target.y, a: 0 } : { ...g.from, a: 0 }
       g.now = g.from

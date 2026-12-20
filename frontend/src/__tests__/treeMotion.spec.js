@@ -158,6 +158,89 @@ describe('tree motion', () => {
     expect(callbacks.size).toBe(0)
   })
 
+  it('the same places again (a count arrived) do not restart a running motion', async () => {
+    mountAt(CLOSED)
+    await show(OPEN)
+    tick(16)
+    tick(MOTION_MS - 50)
+    await show(layoutFor([1, 2, 4, 6]))
+    expect(callbacks.size).toBe(1)
+    tick(60)
+    expect(el(100).style.transform).toBe('')
+    expect(callbacks.size).toBe(0)
+  })
+
+  it('two changes within one frame leave the edges on their final paths', async () => {
+    mountAt(OPEN)
+    const other = layoutFor([1, 2, 4])
+    await show(other)
+    await show(OPEN)
+    tick(16)
+    tick(MOTION_MS)
+    for (const e of OPEN.edges) {
+      expect(wrapper.element.querySelector(`[data-edge="${e.from}-${e.to}"]`).getAttribute('d')).toBe(e.d)
+    }
+  })
+
+  describe('together with the camera, after a click', () => {
+    const camera = () => {
+      const [, x, y, s] = wrapper.element
+        .querySelector('.tree-canvas__scene')
+        .style.transform.match(/translate\((\S+)px, (\S+)px\) scale\((\S+)\)/)
+        .map(Number)
+      return { x, y, s }
+    }
+    const screenOf = (e) => {
+      const p = drawnAt(e)
+      const c = camera()
+      return { x: p.x * c.s + c.x, y: p.y * c.s + c.y }
+    }
+    const expectSame = (p, q) => {
+      expect(p.x).toBeCloseTo(q.x, 3)
+      expect(p.y).toBeCloseTo(q.y, 3)
+    }
+    // narrow: the children do not fit, so the camera has to move as well
+    async function clickToOpen() {
+      mountAt(CLOSED)
+      wrapper.element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 700, height: 900 })
+      wrapper.vm.fit()
+      await flushPromises()
+      const before = { six: screenOf(el(6)), five: screenOf(el(5)) }
+      el(6).click()
+      const pan = camera()
+      await show(OPEN)
+      expect(camera()).not.toEqual(pan)
+      return before
+    }
+
+    it('the first frame is drawn exactly where everything was', async () => {
+      const before = await clickToOpen()
+      expectSame(screenOf(el(6)), before.six)
+      expectSame(screenOf(el(5)), before.five)
+      expectSame(screenOf(el(100)), before.six)
+    })
+
+    it('ghosts leave from where they were on screen', async () => {
+      await clickToOpen()
+      tick(16)
+      tick(MOTION_MS)
+      // the user looks elsewhere, so closing has to keep this very spot
+      const was = screenOf(el(117))
+      el(6).click()
+      await show(CLOSED)
+      expectSame(screenOf(ghosts()[17]), was)
+    })
+
+    it('column strips slide along and stop when the user takes over', async () => {
+      await clickToOpen()
+      const strips = wrapper.element.querySelector('.tree-canvas__bands')
+      expect(strips.className).toContain('tree-canvas__strips--motion')
+      wrapper.element.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }))
+      await flushPromises()
+      expect(strips.className).not.toContain('tree-canvas__strips--motion')
+    })
+  })
+
   it('unmounting stops the motion', async () => {
     mountAt(CLOSED)
     await show(OPEN)

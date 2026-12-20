@@ -450,11 +450,12 @@ describe('TreeCanvas camera after a click', () => {
     expect(onScreen(w, after, 6).x).toBeGreaterThanOrEqual(INSETS.left - 1e-6)
   })
 
-  it('a selection that comes from elsewhere (search, breadcrumb) fits the view', async () => {
+  it('after release() (a selection from search, a breadcrumb) the view is fitted', async () => {
     const w = await mounted(openLayout(4, [1, 2, 4]), 4)
     await pill(w, 6).trigger('click')
     await w.setProps({ layout: openLayout(6, [1, 2, 4, 6]), selectedId: 6 })
     await flushPromises()
+    w.vm.release()
     const back = openLayout(4, [1, 2, 4, 6])
     await w.setProps({ layout: back, selectedId: 4 })
     await flushPromises()
@@ -479,6 +480,73 @@ describe('TreeCanvas camera after a click', () => {
     await w.setProps({ layout: closed })
     await flushPromises()
     expect(camera(w)).not.toEqual(before)
+  })
+
+  it('after release() even an identical layout is fitted', async () => {
+    const w = await mounted(openLayout(4, [1, 2, 4]), 4)
+    const fitted = camera(w)
+    await pill(w, 6).trigger('click')
+    await w.setProps({ layout: openLayout(4, [1, 2, 4, 6]) })
+    await flushPromises()
+    expect(camera(w)).not.toEqual(fitted)
+    w.vm.release()
+    await w.setProps({ layout: openLayout(4, [1, 2, 4, 6]) })
+    await flushPromises()
+    const l = w.props('layout')
+    const sel = l.nodes.find((n) => n.id === 4)
+    const exp = fitToBox(focusBox(l, 4), { width: 1600, height: 1200 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y })
+    expect(camera(w)).toEqual({ x: exp.panX, y: exp.panY, s: exp.scale })
+  })
+
+  it('an explicit fit() ends the hold', async () => {
+    const w = await mounted(openLayout(4, [1, 2, 4]), 4, 700, 900)
+    await pill(w, 6).trigger('click')
+    const l = openLayout(6, [1, 2, 4, 6])
+    await w.setProps({ layout: l, selectedId: 6 })
+    await flushPromises()
+    w.vm.fit()
+    await nextTick()
+    const fitted = camera(w)
+    w.vm.refit() // nothing is held: the same fit again, not a reveal
+    await nextTick()
+    expect(camera(w)).toEqual(fitted)
+    const closed = openLayout(6, [1, 2, 4])
+    await w.setProps({ layout: closed })
+    await flushPromises()
+    const sel = closed.nodes.find((n) => n.id === 6)
+    const exp = fitToBox(focusBox(closed, 6), { width: 700, height: 900 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y })
+    expect(camera(w)).toEqual({ x: exp.panX, y: exp.panY, s: exp.scale })
+  })
+
+  it('once the user has moved the view, neither new data nor refit moves it back', async () => {
+    const w = await mounted(openLayout(4, [1, 2, 4]), 4)
+    await pill(w, 6).trigger('click')
+    await w.setProps({ layout: openLayout(6, [1, 2, 4, 6]), selectedId: 6 })
+    await flushPromises()
+    const vp = w.find('.tree-canvas').element
+    vp.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 0, clientY: 0, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: -1500, clientY: 0 }))
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    await nextTick()
+    const moved = camera(w)
+    await w.setProps({ layout: openLayout(6, [1, 2, 4, 6]) }) // a count arrived: the same places
+    await flushPromises()
+    w.vm.refit()
+    await nextTick()
+    expect(camera(w)).toEqual(moved)
+  })
+
+  it('new data in the same places does not refit a view the user has moved', async () => {
+    const w = await mounted(openLayout(6, [1, 2, 4, 6]), 6)
+    const vp = w.find('.tree-canvas').element
+    vp.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 0, clientY: 0, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 90, clientY: 40 }))
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    await nextTick()
+    const moved = camera(w)
+    await w.setProps({ layout: openLayout(6, [1, 2, 4, 6]) })
+    await flushPromises()
+    expect(camera(w)).toEqual(moved)
   })
 
   it('children arriving while the user drags: the node follows the drag, nothing jumps', async () => {

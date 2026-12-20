@@ -216,6 +216,7 @@ function fit() {
     return
   }
   pendingFit = false
+  fitDue = false
   if (!viewportRef.value || !nodes.value.length) return
   const viewport = viewportSize()
   if (!viewport.width || !viewport.height) return
@@ -253,13 +254,16 @@ function ensureVisible(id) {
 // ─── Holding the clicked node in place ───────────────────────────────────────
 // After a click the layout may change several times (the branch opens, the
 // person gets selected, children arrive). The clicked node stays where it is
-// on screen until the selection goes to someone else by other means (search,
-// a link, the breadcrumb): that fits the view as a whole.
-/** { id, from }: the clicked node and the selection it was clicked at. */
+// on screen until release(): the page calls it when the selection changes by
+// other means (search, a link, the breadcrumb), which fits the view instead.
+/** { id, panned }: the clicked node; whether the user has moved the view since. */
 let hold = null
+/** The next layout, even an identical one, must be fitted. */
+let fitDue = false
 
 function release() {
   hold = null
+  fitDue = true
 }
 
 /** The node and its visible children, scene space. */
@@ -275,48 +279,75 @@ function branchBox(n) {
   }
 }
 
-/** Pan so that `next` is drawn where `prev` was, plus what its children need. */
-function holdInPlace(prev, next) {
-  stopAnimation()
-  const s = zoomScale.value
-  let dx = (prev.x - next.x) * s
-  let dy = (prev.y - next.y) * s
-  shiftPan(dx, dy)
-  const reveal = shiftToReveal(next, branchBox(next))
-  shiftPan(reveal.dx, reveal.dy)
-  dx += reveal.dx
-  dy += reveal.dy
-  stripsMoving.value = true
-  stripsTimer = setTimeout(stopAnimation, MOTION_MS + 50)
-  return { x: -dx / s, y: -dy / s }
+/** What the clicked branch still needs; nothing once the user has moved the view. */
+const revealHeld = (n) => (hold.panned ? { dx: 0, dy: 0 } : shiftToReveal(n, branchBox(n)))
+
+/** The camera as drawn right now: mid-transition it is not zoomScale/pan yet. */
+function drawnCamera() {
+  const target = { s: zoomScale.value, x: panX.value, y: panY.value }
+  if (!animating.value || !sceneRef.value) return target
+  const matrix = /^matrix\(([^)]+)\)$/.exec(getComputedStyle(sceneRef.value).transform)
+  if (!matrix) return target
+  const [s, , , , x, y] = matrix[1].split(',').map(Number)
+  return { s, x, y }
 }
 
 const motion = useTreeMotion({ sceneRef, ghostNodesRef, ghostEdgesRef })
 
-watch(
-  () => props.selectedId,
-  (id) => {
-    if (!hold) return
-    if (id === hold.id) hold.from = id
-    else if (id !== hold.from) release()
-  },
-)
+const sameGeometry = (a, b) =>
+  a.nodes.length === b.nodes.length &&
+  a.nodes.every((n, i) => {
+    const m = b.nodes[i]
+    return n.id === m.id && n.parentId === m.parentId && n.x === m.x && n.y === m.y && n.w === m.w && n.h === m.h
+  })
+
+/** The layout the camera was last set for. */
+let shown = props.layout ?? EMPTY_LAYOUT
+let captured = false
 
 watch(
   () => props.layout,
-  async (next, prev) => {
-    const heldAt = hold && prev?.nodes.find((n) => n.id === hold.id)
-    const heldTo = hold && next?.nodes.find((n) => n.id === hold.id)
-    motion.capture(prev, next)
-    await nextTick()
-    if (!viewportRef.value) return
-    if (hold && heldAt && heldTo) {
-      motion.play(next, holdInPlace(heldAt, heldTo))
-    } else {
-      release()
-      motion.play(next)
-      fit()
+  async (layout) => {
+    const next = layout ?? EMPTY_LAYOUT
+    // New data in the same places (a count arrived): nothing moves, and a
+    // motion already running is left alone.
+    if (!sameGeometry(shown, next)) {
+      motion.capture(shown, next)
+      captured = true
     }
+    await nextTick()
+    if (!viewportRef.value || props.layout !== layout) return // a newer layout takes over
+    const moved = captured
+    const prev = shown
+    captured = false
+    shown = next
+
+    const from = hold && prev.nodes.find((n) => n.id === hold.id)
+    const to = hold && next.nodes.find((n) => n.id === hold.id)
+    if (!from || !to) {
+      if (moved) motion.play(next)
+      if (moved || fitDue) fit()
+      return
+    }
+    const s = zoomScale.value
+    const dx = (from.x - to.x) * s
+    const dy = (from.y - to.y) * s
+    const before = drawnCamera()
+    if (moved) stopAnimation()
+    shiftPan(dx, dy)
+    const reveal = revealHeld(to)
+    if (!moved && !reveal.dx && !reveal.dy) return
+    if (!moved) {
+      animateTo(s, panX.value + reveal.dx, panY.value + reveal.dy)
+      return
+    }
+    shiftPan(reveal.dx, reveal.dy)
+    motion.play(next, ({ x, y }) => ({
+      x: (x * before.s + before.x - panX.value) / s,
+      y: (y * before.s + before.y - panY.value) / s,
+    }))
+    stripsMoving.value = true
+    stripsTimer = setTimeout(stopAnimation, MOTION_MS + 50)
   },
 )
 
@@ -379,7 +410,7 @@ function onPillSelect(id) {
     emit('expand-collapsed', n.collapsedIds)
     return
   }
-  hold = { id, from: props.selectedId }
+  hold = { id, panned: false }
   emit('select', id)
 }
 
@@ -394,16 +425,21 @@ function resetNativeScroll() {
 }
 
 // ─── Gesture wiring ──────────────────────────────────────────────────────────
-function onWheel(event) {
+/** The user takes over the camera. */
+function takeOver() {
   stopAnimation()
+  if (hold) hold.panned = true
+}
+function onWheel(event) {
+  takeOver()
   handleViewportWheel(event)
 }
 function onMouseDown(event) {
-  stopAnimation()
+  takeOver()
   handleViewportMouseDown(event)
 }
 function onTouchStart(event) {
-  stopAnimation()
+  takeOver()
   touchActive.value = true
   trackTouchTarget(event.target)
   handleViewportTouchStart(event)
@@ -494,7 +530,7 @@ defineExpose({
       fit()
       return
     }
-    const { dx, dy } = shiftToReveal(held, branchBox(held))
+    const { dx, dy } = revealHeld(held)
     if (dx || dy) animateTo(zoomScale.value, panX.value + dx, panY.value + dy)
   },
   /** Forget the clicked node: the next layout change fits the view. */

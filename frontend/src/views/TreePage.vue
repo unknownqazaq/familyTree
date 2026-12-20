@@ -83,7 +83,7 @@
  * branches; the visible tree is a pure function of both (utils/treeAccordion.js).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { NavigationFailureType, isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
@@ -129,6 +129,8 @@ const showAllAncestors = ref(false)
 const childrenFailed = ref(false)
 /** /tree/roots failed. */
 const rootsFailed = ref(false)
+/** The person last selected by a click in the tree; null after any other navigation. */
+let clickedId = null
 let focusSeq = 0
 /** Bumped by every store reset; a mount/reload begun before the latest one stops. */
 let resetSeq = 0
@@ -154,6 +156,7 @@ async function select(id) {
   confirmOpen.value = false
   childrenFailed.value = false
   if (id == null) {
+    canvasRef.value?.release()
     person.value = null
     notFound.value = false
     focusLoading.value = false
@@ -172,6 +175,7 @@ async function select(id) {
     }
   }
   if (seq !== focusSeq) return
+  if (id !== clickedId) canvasRef.value?.release() // fit the view to it
   person.value = loaded
   notFound.value = !loaded
   focusLoading.value = false
@@ -215,9 +219,24 @@ async function loadRoots() {
   return true
 }
 
+/** Loading the roots drops everything else: bring back the open branches, parents first. */
+async function reloadChildren(nodes) {
+  const depths = [...new Set(nodes.map((n) => n.depth))].sort((a, b) => a - b)
+  for (const depth of depths) {
+    const level = nodes.filter((n) => n.depth === depth && personById.value.has(n.id))
+    await Promise.allSettled(level.map((n) => treeStore.fetchNodeChildren(n.id)))
+  }
+}
+
 /** «Retry»: reload what failed. Calls the loaders directly (same route = router no-op). */
 async function retry() {
-  if (rootsFailed.value && !(await loadRoots())) return
+  if (rootsFailed.value) {
+    const open = model0.value.nodes.filter((n) => n.open)
+    const mine = resetSeq
+    if (!(await loadRoots())) return
+    await reloadChildren(open)
+    if (!alive || mine !== resetSeq) return
+  }
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
 }
 
@@ -249,7 +268,11 @@ async function reloadAfterReset() {
  */
 function onSelect(id) {
   const node = model0.value.nodes.find((n) => n.id === id)
-  if (id === selectedId.value) {
+  clickedId = id
+  // While another person is loading, the route is already theirs: a click on
+  // the one still shown as selected is a new selection, not a toggle.
+  const isCurrent = parseId(route.params.id) === id
+  if (isCurrent && id === selectedId.value) {
     if (node?.open) closeBranch(id)
     // select() also loads the children if an earlier request failed
     else if (node?.hasChildren) select(id)
@@ -257,7 +280,7 @@ function onSelect(id) {
   }
   // Open at once: if the user clicks on before this one has loaded, it still opens.
   if (node?.hasChildren) openBranches([id])
-  if (parseId(route.params.id) !== id) router.replace({ name: 'tree-person', params: { id } })
+  if (!isCurrent) router.replace({ name: 'tree-person', params: { id } })
   else if (!focusLoading.value) select(id)
 }
 
@@ -492,9 +515,22 @@ async function onShare() {
 watch(
   () => route.params.id,
   (raw) => {
-    if (ready.value && TREE_ROUTES.has(route.name)) select(parseId(raw))
+    const id = parseId(raw)
+    if (id !== clickedId) clickedId = null
+    if (ready.value && TREE_ROUTES.has(route.name)) select(id)
   },
 )
+
+// Search or the breadcrumb leading to the person already selected: the route
+// does not change, but their branch may be closed or off screen.
+const stopAfterEach = router.afterEach(async (to, _from, failure) => {
+  if (!isNavigationFailure(failure, NavigationFailureType.duplicated)) return
+  if (!ready.value || !TREE_ROUTES.has(to.name)) return
+  clickedId = null
+  await select(parseId(to.params.id))
+  await nextTick()
+  if (alive) fitCanvas()
+})
 
 watch(() => treeStore.epoch, reloadAfterReset)
 
@@ -512,6 +548,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   alive = false
   focusSeq++
+  stopAfterEach()
   phoneQuery?.removeEventListener?.('change', onPhoneQueryChange)
   window.removeEventListener('resize', onResize)
   cancelAnimationFrame(resizeFrame)

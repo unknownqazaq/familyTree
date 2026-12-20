@@ -749,6 +749,120 @@ describe('TreePage — several open branches', () => {
     expect(shown(201)).toBe(false)
   })
 
+  it('a click on the still selected person while another loads: the last click wins', async () => {
+    treeStore.loadFocus = deferredLoadFocus()
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    await tap(5)
+    await tap(6)
+    expect(router.currentRoute.value.fullPath).toBe('/tree/6')
+    expect(shown(100)).toBe(true)
+    await resolveFocus(5)
+    await resolveFocus(6)
+    expect(canvasSelectedId()).toBe(6)
+    expect(shown(100)).toBe(true)
+  })
+
+  it('search for the person already selected opens their closed branch', async () => {
+    await mountAt('/tree/6')
+    await tap(6)
+    expect(shown(100)).toBe(false)
+    await router.push('/tree/6')
+    await flushPromises()
+    expect(shown(100)).toBe(true)
+  })
+
+  it('retry after the roots failed brings the open branches back', async () => {
+    const roots = treeStore.fetchRoots
+    await mountAt('/tree/5')
+    await navigate('/tree/6')
+    wrapper.unmount()
+    // the page opens again with the old records, the roots request fails
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.error = 'boom'
+    })
+    await mountAt('/tree/6')
+    await tap(5)
+    await tap(3)
+    treeStore.fetchRoots = vi.fn(async () => {
+      treeStore.error = null
+      treeStore.persons = fixture.filter((p) => p.parent_id == null).map((p) => ({ ...p }))
+      treeStore.loadedParentIds = new Set()
+    })
+    const all = [...fixture, ...extra]
+    const fetchKids = async (id) => {
+      if (treeStore.loadedParentIds.has(id)) return
+      treeStore.persons = [...treeStore.persons, ...all.filter((p) => p.parent_id === id).map((p) => ({ ...p }))]
+      treeStore.loadedParentIds = new Set([...treeStore.loadedParentIds, id])
+    }
+    treeStore.fetchNodeChildren = vi.fn(fetchKids)
+    await wrapper.find('.selected-card__load-error button').trigger('click')
+    await flushPromises()
+    expect([shown(30), shown(50), shown(100)]).toEqual([true, true, true])
+    treeStore.fetchRoots = roots
+  })
+
+  describe('camera', () => {
+    const camera = () => wrapper.find('.tree-canvas__scene').attributes('style').match(/transform: ([^;]+)/)[1]
+    const fitted = async () => {
+      wrapper.findComponent(TreeCanvas).vm.fit()
+      await flushPromises()
+      return camera()
+    }
+    const mountSized = async (path) => {
+      await mountAt(path)
+      wrapper.find('.tree-canvas').element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 800 })
+      await fitted()
+    }
+
+    it('a click holds the view; a link to the same kind of place fits it', async () => {
+      await mountSized('/tree/6')
+      await tap(5)
+      const held = camera()
+      expect(await fitted()).not.toBe(held)
+      await tap(3)
+      await navigate('/tree/6')
+      const byLink = camera()
+      expect(await fitted()).toBe(byLink)
+    })
+
+    it('«Collapse all» fits the remaining line', async () => {
+      await mountSized('/tree/6')
+      await tap(5)
+      await tap(3)
+      await wrapper.find('.tree-fab__toggle').trigger('click')
+      await wrapper.findAll('.tree-fab__action').find((b) => b.text() === 'Collapse all').trigger('click')
+      await flushPromises()
+      const collapsed = camera()
+      expect(await fitted()).toBe(collapsed)
+    })
+
+    it('the card appearing after the first click does not refit the view', async () => {
+      await mountSized('/tree')
+      const scale = () => camera().match(/scale\((.+)\)/)[1]
+      const before = scale()
+      await tap(2)
+      expect(wrapper.find('.selected-card').exists()).toBe(true)
+      const held = camera()
+      expect(scale()).toBe(before)
+      expect(await fitted()).not.toBe(held)
+    })
+
+    it('search for a wife of the held husband fits the view', async () => {
+      treeStore.fetchRoots = vi.fn(async () => {
+        treeStore.persons = wives.persons.map((p) => ({ ...p }))
+        treeStore.loadedParentIds = new Set(wives.loadedParentIds)
+      })
+      await mountSized('/tree/95')
+      await tap(96)
+      const held = camera()
+      await navigate('/tree/103')
+      const found = camera()
+      expect(found).not.toBe(held)
+      expect(await fitted()).toBe(found)
+    })
+  })
+
   describe('on a narrow screen', () => {
     beforeEach(() => setWidth(390))
 
