@@ -1,12 +1,14 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"family-tree/internal/config"
@@ -14,7 +16,18 @@ import (
 
 type BackupService struct {
 	cfg *config.Config
+	// migrations bring an older copy to the current schema.
+	migrations string
+	// busy: one dump or restore at a time.
+	busy sync.Mutex
+	// writes is held for reading by every request that changes the database.
+	writes sync.RWMutex
 }
+
+const (
+	backupTimeout = 5 * time.Minute
+	writesTimeout = 10 * time.Second
+)
 
 type BackupInfo struct {
 	Name      string `json:"name"`
@@ -22,11 +35,20 @@ type BackupInfo struct {
 	CreatedAt string `json:"created_at"`
 }
 
-func NewBackupService(cfg *config.Config) *BackupService {
-	return &BackupService{cfg: cfg}
+func NewBackupService(cfg *config.Config, migrations string) *BackupService {
+	return &BackupService{cfg: cfg, migrations: migrations}
 }
 
 func (s *BackupService) CreateBackup() (*BackupInfo, error) {
+	if !s.busy.TryLock() {
+		return nil, ErrBackupBusy
+	}
+	defer s.busy.Unlock()
+	return s.dump("backup")
+}
+
+// dump writes <prefix>_<time>.sql; the caller holds busy.
+func (s *BackupService) dump(prefix string) (*BackupInfo, error) {
 	// Dumps hold password hashes and private persons: owner-only access.
 	// The dir is a host bind mount on a shared server, so tighten it even if
 	// it already exists.
@@ -37,8 +59,8 @@ func (s *BackupService) CreateBackup() (*BackupInfo, error) {
 		return nil, fmt.Errorf("failed to restrict backup directory: %w", err)
 	}
 
-	timestamp := time.Now().Format("2006-01-02_15-04-05")
-	filename := fmt.Sprintf("backup_%s.sql", timestamp)
+	timestamp := time.Now().Format("2006-01-02_15-04-05.000")
+	filename := fmt.Sprintf("%s_%s.sql", prefix, timestamp)
 	dest := filepath.Join(s.cfg.BackupDir, filename)
 
 	// Pre-create with 0600: pg_dump -f truncates an existing file and keeps its mode.
@@ -48,7 +70,9 @@ func (s *BackupService) CreateBackup() (*BackupInfo, error) {
 	}
 	f.Close()
 
-	cmd := exec.Command("pg_dump",
+	ctx, stop := context.WithTimeout(context.Background(), backupTimeout)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "pg_dump",
 		"-h", s.cfg.DBHost,
 		"-p", s.cfg.DBPort,
 		"-U", s.cfg.DBUser,
@@ -104,33 +128,4 @@ func (s *BackupService) ListBackups() ([]BackupInfo, error) {
 	})
 
 	return backups, nil
-}
-
-func (s *BackupService) Restore(filename string) error {
-	// Prevent path traversal
-	clean := filepath.Base(filename)
-	if clean != filename {
-		return fmt.Errorf("invalid backup filename: %s", filename)
-	}
-
-	dest := filepath.Join(s.cfg.BackupDir, clean)
-
-	if _, err := os.Stat(dest); os.IsNotExist(err) {
-		return fmt.Errorf("backup file not found: %s", filename)
-	}
-
-	cmd := exec.Command("psql",
-		"-h", s.cfg.DBHost,
-		"-p", s.cfg.DBPort,
-		"-U", s.cfg.DBUser,
-		"-d", s.cfg.DBName,
-		"-f", dest,
-	)
-	cmd.Env = append(os.Environ(), fmt.Sprintf("PGPASSWORD=%s", s.cfg.DBPassword))
-
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("restore failed: %s, %w", string(output), err)
-	}
-
-	return nil
 }

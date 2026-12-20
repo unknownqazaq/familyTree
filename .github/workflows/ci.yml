@@ -59,6 +59,23 @@ jobs:
             exit 1
           fi
 
+      - name: PostgreSQL 17 client (restore tests)
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+
+      - name: Restore tests must run (not skip)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run Restore ./internal/services/ | tee /tmp/restore-test.log
+          if grep -q -- '--- SKIP' /tmp/restore-test.log; then
+            echo "::error::Restore tests were skipped"
+            exit 1
+          fi
+
   frontend:
     name: Frontend (build + test)
     runs-on: ubuntu-latest
