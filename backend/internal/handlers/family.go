@@ -24,7 +24,7 @@ func NewFamilyHandler(familyService *services.FamilyService) *FamilyHandler {
 }
 
 func (h *FamilyHandler) GetFamily(c *gin.Context) {
-	id, ok := familyID(c)
+	id, ok := idParam(c)
 	if !ok {
 		return
 	}
@@ -41,8 +41,8 @@ func (h *FamilyHandler) GetFamily(c *gin.Context) {
 	c.JSON(http.StatusOK, family)
 }
 
-// familyID answers for itself when the id is no number.
-func familyID(c *gin.Context) (int, bool) {
+// idParam answers for itself when the id is no number.
+func idParam(c *gin.Context) (int, bool) {
 	// Ids are 32-bit in the database: a larger one would be a server error there.
 	id, err := strconv.ParseInt(c.Param("id"), 10, 32)
 	if err != nil {
@@ -52,7 +52,7 @@ func familyID(c *gin.Context) (int, bool) {
 }
 
 func (h *FamilyHandler) SaveFamily(c *gin.Context) {
-	id, ok := familyID(c)
+	id, ok := idParam(c)
 	if !ok {
 		return
 	}
@@ -82,4 +82,76 @@ func (h *FamilyHandler) SaveFamily(c *gin.Context) {
 		log.Printf("save family %d: %v", id, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save family"})
 	}
+}
+
+func (h *FamilyHandler) MyRequests(c *gin.Context) {
+	user := middleware.GetUserID(c)
+	requests, err := h.familyService.MyRequests(user)
+	if err != nil {
+		log.Printf("get requests of user %d: %v", user, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get requests"})
+		return
+	}
+	c.JSON(http.StatusOK, requests)
+}
+
+func (h *FamilyHandler) MyRequest(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	request, err := h.familyService.MyRequest(id, middleware.GetUserID(c))
+	if errors.Is(err, services.ErrNoRequest) {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		log.Printf("get request %d: %v", id, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get request"})
+		return
+	}
+	c.JSON(http.StatusOK, request)
+}
+
+func (h *FamilyHandler) WithdrawRequest(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	err := h.familyService.WithdrawRequest(id, middleware.GetUserID(c))
+	var others *services.HasOthersError
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, gin.H{"message": "request withdrawn"})
+	case errors.Is(err, services.ErrNoRequest):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.As(err, &others):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "names": others.Names})
+	case errors.Is(err, services.ErrRequestClosed), errors.Is(err, services.ErrFamilyChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	default:
+		log.Printf("withdraw request %d: %v", id, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to withdraw request"})
+	}
+}
+
+func (h *FamilyHandler) UnseenRequests(c *gin.Context) {
+	user := middleware.GetUserID(c)
+	n, err := h.familyService.UnseenRequests(user)
+	if err != nil {
+		log.Printf("count unseen requests of user %d: %v", user, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to count requests"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"count": n})
+}
+
+func (h *FamilyHandler) MarkRequestsSeen(c *gin.Context) {
+	user := middleware.GetUserID(c)
+	if err := h.familyService.MarkRequestsSeen(user); err != nil {
+		log.Printf("mark requests of user %d seen: %v", user, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to mark requests seen"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "requests seen"})
 }

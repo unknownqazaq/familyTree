@@ -913,3 +913,351 @@ func TestSave_ChildShownMeanwhileStopsDeletion(t *testing.T) {
 		t.Error("the child lost its father")
 	}
 }
+
+// reject makes the record one that a moderator declined for the reason.
+func (f *famFx) reject(id, place int, reason string) {
+	f.t.Helper()
+	f.db.MustExec("UPDATE persons SET status = 'rejected', sort_order = $2 WHERE id = $1", id, place)
+	f.db.MustExec("INSERT INTO person_moderation_notes (person_id, action, note) VALUES ($1, 'rejected', $2)", id, reason)
+}
+
+// table is everything that the columns of a table hold, to see that nothing changed.
+func (f *famFx) table(name string) string {
+	f.t.Helper()
+	var s string
+	f.must(f.db.Get(&s, "SELECT COALESCE(json_agg(t ORDER BY t::text), '[]')::text FROM "+name+" t"))
+	return s
+}
+
+func (f *famFx) parentOf(id int) int {
+	f.t.Helper()
+	if p := f.person(id).ParentID; p != nil {
+		return *p
+	}
+	return 0
+}
+
+func TestWithdraw_RemovesOnlyItsOwn(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a, b := f.live("A", head), f.live("B", head)
+	secret := f.add(uOther, "Secret", 0, "private", "published")
+	old := f.add(uAuthor, "Old father", 0, "private", "published")
+	kid := f.add(uAuthor, "Kid", head, "public", "rejected")
+	orphan := f.add(uAuthor, "Orphan", old, "public", "rejected")
+	guest := f.add(uAuthor, "Guest", secret, "public", "pending")
+	f.reject(kid, 4, "No source")
+	was := map[int]models.Person{a: f.person(a), b: f.person(b), head: f.person(head)}
+
+	changed := opNamed(opMove(kid, toKey("n2")), "Renamed")
+	changed.Gender = strp("f")
+	res := f.save(head, uAuthor, opAdd("n1", toID(head)), opAdd("n2", toKey("n1")), changed, opMove(orphan, toKey("n1")), opMove(guest, toKey("n1")),
+		opRename(a), opDelete(b))
+	req, n1, n2 := *res.RequestID, res.Created["n1"], res.Created["n2"]
+	// The upper of the new ones becomes the lower: the ids no longer tell.
+	f.save(head, uAuthor, opMove(n2, toID(head)), opMove(n1, toID(n2)), opRename(a), opDelete(b))
+	if f.parentOf(kid) != n2 || f.parentOf(orphan) != n1 || f.parentOf(guest) != n1 || f.person(kid).Status != "pending" {
+		t.Fatal("not moved")
+	}
+	f.must(f.repo.Delete(old))
+	people, items := f.persons(), len(f.items(req))
+
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	if n := f.count("SELECT COUNT(*) FROM persons WHERE id IN ($1, $2)", n1, n2); n != 0 || f.persons() != people-2 {
+		t.Errorf("%d of the new people left, %d people of %d", n, f.persons(), people)
+	}
+	k := f.person(kid)
+	if k.Name != "Kid" || k.Gender != "m" || k.Status != "rejected" || f.parentOf(kid) != head || k.SortOrder == nil || *k.SortOrder != 4 {
+		t.Errorf("kid: %+v", k)
+	}
+	note, err := f.repo.GetModerationNote(kid)
+	f.must(err)
+	if note == nil || note.Action != "rejected" || note.Note == nil || *note.Note != "No source" {
+		t.Errorf("the reason: %+v", note)
+	}
+	if o := f.person(orphan); o.ParentID != nil || o.Status != "rejected" {
+		t.Errorf("orphan: %+v", o)
+	}
+	if g := f.person(guest); f.parentOf(guest) != secret || g.Status != "pending" {
+		t.Errorf("guest: %+v", g)
+	}
+	for id, p := range was {
+		if now := f.person(id); !reflect.DeepEqual(now, p) {
+			t.Errorf("changed: %+v -> %+v", p, now)
+		}
+	}
+	if f.status(req) != "withdrawn" || len(f.items(req)) != items {
+		t.Errorf("status %s, %d items of %d", f.status(req), len(f.items(req)), items)
+	}
+	if err := f.svc.WithdrawRequest(req, uAuthor); !errors.Is(err, ErrRequestClosed) {
+		t.Errorf("again: %v", err)
+	}
+}
+
+func TestWithdraw_PrivateGrandchildStops(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)))
+	req, n := *res.RequestID, res.Created["n"]
+	own := f.save(n, uAuthor, opNamed(opAddPrivate("p", toID(n)), "Айдос")).Created["p"]
+	hidden := f.add(uOther, "Hidden", n, "private", "published")
+	// Waits in another request of the author.
+	other := f.add(uAuthor, "Other", uncle, "public", "rejected")
+	second := *f.save(uncle, uAuthor, opNamed(opRename(other), "Other")).RequestID
+	f.save(head, uAuthor, opMove(other, toID(n)))
+	f.wantLines(req, "add Жаңа")
+
+	stopped := func(names ...string) {
+		t.Helper()
+		persons, requests, items := f.table("persons"), f.table("change_requests"), f.table("change_items")
+		var others *HasOthersError
+		if err := f.svc.WithdrawRequest(req, uAuthor); !errors.As(err, &others) || !reflect.DeepEqual(others.Names, names) {
+			t.Fatalf("err = %v %+v, want %q", err, others, names)
+		}
+		if f.table("persons") != persons || f.table("change_requests") != requests || f.table("change_items") != items {
+			t.Error("something changed")
+		}
+	}
+	stopped("Айдос", "Other")
+	f.must(f.svc.WithdrawRequest(second, uAuthor))
+	if f.parentOf(other) != uncle {
+		t.Error("the other one did not go back")
+	}
+	stopped("Айдос")
+	f.save(head, uAuthor, opMove(own, toID(uncle)))
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	if f.parentOf(hidden) != 0 || f.parentOf(own) != uncle {
+		t.Errorf("fathers: hidden %d, own %d", f.parentOf(hidden), f.parentOf(own))
+	}
+}
+
+// What was above is below now: on the way back neither may stand in the way.
+func TestWithdraw_RestoresATurnedLine(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	upper := f.add(uAuthor, "Upper", head, "public", "rejected")
+	lower := f.add(uAuthor, "Lower", upper, "public", "rejected")
+	req := *f.save(head, uAuthor, opMove(lower, toID(head)), opMove(upper, toID(lower))).RequestID
+	f.wantLines(req, "readd Lower", "readd Upper")
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	if f.parentOf(upper) != head || f.parentOf(lower) != upper {
+		t.Errorf("upper under %d, lower under %d", f.parentOf(upper), f.parentOf(lower))
+	}
+}
+
+func TestWithdraw_FatherBelowIsAChangedFamily(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	kid := f.add(uAuthor, "Kid", head, "public", "rejected")
+	req := *f.save(head, uAuthor, opMove(kid, toID(uncle))).RequestID
+	f.db.MustExec("UPDATE persons SET parent_id = $2 WHERE id = $1", head, kid)
+	was := f.table("persons")
+	if err := f.svc.WithdrawRequest(req, uAuthor); !errors.Is(err, ErrFamilyChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	if f.table("persons") != was || f.status(req) != "open" {
+		t.Error("something changed")
+	}
+}
+
+// The father they had when they were submitted again goes with the request.
+func TestWithdraw_FormerFatherIsDeletedToo(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)))
+	n := res.Created["n"]
+	kid := f.add(uAuthor, "Kid", n, "public", "rejected")
+	f.save(n, uAuthor, opRename(kid))
+	f.wantLines(*res.RequestID, "add Жаңа", "readd Басқа")
+	f.must(f.svc.WithdrawRequest(*res.RequestID, uAuthor))
+	if k := f.person(kid); k.ParentID != nil || k.Name != "Kid" || k.Status != "rejected" || f.persons() != 2 {
+		t.Errorf("%+v, %d people", k, f.persons())
+	}
+}
+
+// Nobody deletes or hides what everyone sees without a moderator.
+func TestWithdraw_LeavesThePublished(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)))
+	f.db.MustExec("UPDATE persons SET status = 'published' WHERE id = $1", res.Created["n"])
+	f.must(f.svc.WithdrawRequest(*res.RequestID, uAuthor))
+	if p := f.person(res.Created["n"]); p.Status != "published" || f.status(*res.RequestID) != "withdrawn" {
+		t.Errorf("%+v, request %s", p, f.status(*res.RequestID))
+	}
+}
+
+func TestWithdraw_ForeignIsMissing(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	req := *f.save(head, uAuthor, opAdd("n", toID(head))).RequestID
+	f.hold(true, head) // and they are told so at once
+	for _, user := range []int{uOther, uStaff} {
+		for _, id := range []int{req, req + 100} {
+			if err := f.soon(func() error { return f.svc.WithdrawRequest(id, user) }); err != ErrNoRequest {
+				t.Errorf("user %d withdraws %d: %v", user, id, err)
+			}
+			if got, err := f.svc.MyRequest(id, user); got != nil || err != ErrNoRequest {
+				t.Errorf("user %d reads %d: %+v, %v", user, id, got, err)
+			}
+		}
+	}
+	if f.status(req) != "open" {
+		t.Error("withdrawn")
+	}
+}
+
+// Both want the same request: whoever is second sees what the first has done.
+func TestWithdraw_WhileSaving(t *testing.T) {
+	f := newFamFx(t)
+	for round := 0; round < 20; round++ {
+		head := f.live("Head", 0)
+		first := f.save(head, uAuthor, opAdd("n", toID(head)))
+		req, kid := *first.RequestID, first.Created["n"]
+		base := f.family(head, uAuthor).Version
+		var wg sync.WaitGroup
+		var saved, withdrawn error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, saved = f.svc.Save(head, base, nil, planOps{opAdd("n", toID(head)), opAdd("m", toID(kid))}, uAuthor, "user")
+		}()
+		go func() {
+			defer wg.Done()
+			withdrawn = f.svc.WithdrawRequest(req, uAuthor)
+		}()
+		wg.Wait()
+		if withdrawn != nil || saved != nil && !errors.Is(saved, ErrFamilyChanged) {
+			t.Fatalf("round %d: save %v, withdraw %v", round, saved, withdrawn)
+		}
+		if kids, open := f.count("SELECT COUNT(*) FROM persons WHERE created_by = $1", uAuthor),
+			f.count("SELECT COUNT(*) FROM change_requests WHERE status = 'open'"); kids != 0 || open != 0 {
+			t.Fatalf("round %d: %d people left, %d open requests", round, kids, open)
+		}
+	}
+}
+
+// A hidden child that comes to light while the withdrawal waits for it counts.
+func TestWithdraw_ChildShownMeanwhileStops(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)))
+	child := f.add(uOther, "Child", res.Created["n"], "public", "pending")
+	tx := f.db.MustBegin()
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+	tx.MustExec("UPDATE persons SET status = 'published' WHERE id = $1", child)
+	done := make(chan error, 1)
+	go func() { done <- f.svc.WithdrawRequest(*res.RequestID, uAuthor) }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	f.must(tx.Commit())
+	var others *HasOthersError
+	if err := <-done; !errors.As(err, &others) || !reflect.DeepEqual(others.Names, []string{"Child"}) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func (f *famFx) decide(request int, status string) {
+	f.t.Helper()
+	f.db.MustExec("UPDATE change_requests SET status = $2, note = 'Because', decided_by = 9, decided_at = NOW() WHERE id = $1", request, status)
+}
+
+func TestMyRequests_NoLinkToHidden(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	a, b := f.live("A", head), f.live("B", head)
+	father := f.add(uOther, "Secret father", 0, "private", "published")
+	guest := f.add(uAuthor, "Guest", father, "public", "rejected")
+	f.reject(guest, 3, "No source")
+
+	order := opOrder(toID(head), models.Ref{ID: b}, models.Ref{ID: a})
+	first := *f.save(head, uAuthor, order, opNamed(opRename(b), "Бектас")).RequestID
+	second := *f.save(uncle, uAuthor, opMove(guest, toID(uncle)), opAdd("n", toID(uncle))).RequestID
+	foreign := *f.save(head, uOther, opAdd("n", toID(head))).RequestID
+	gone := *f.save(a, uAuthor, opAdd("n", toID(a))).RequestID
+	f.must(f.svc.WithdrawRequest(gone, uAuthor))
+	f.decide(first, "declined")
+	f.db.MustExec("UPDATE change_items SET result = 'declined' WHERE request_id = $1", first)
+
+	list, err := f.svc.MyRequests(uAuthor)
+	f.must(err)
+	if len(list) != 2 || list[0].ID != second || list[1].ID != first {
+		t.Fatalf("list: %+v (foreign %d, withdrawn %d)", list, foreign, gone)
+	}
+	if r := list[1]; r.Status != "declined" || r.Seen || r.DecidedAt == nil || r.Note == nil || *r.Note != "Because" ||
+		r.FamilyID == nil || *r.FamilyID != head || r.FamilyName != "Head" || len(r.Items) != 2 || *r.Items[0].Result != "declined" {
+		t.Errorf("decided: %+v", r)
+	}
+	if r := list[0]; r.Status != "open" || !r.Seen || r.DecidedAt != nil || len(r.Items) != 2 || r.Items[0].Action != "add" || r.Items[1].Action != "readd" {
+		t.Fatalf("open: %+v", r)
+	}
+	readd := list[0].Items[1]
+	if readd.PersonID == nil || *readd.PersonID != guest || readd.Before.ParentID != nil || readd.Before.ParentName != nil || readd.Before.SortOrder != nil ||
+		readd.Before.Status != "rejected" || *readd.Before.Note != "No source" || *readd.After.ParentID != uncle {
+		t.Errorf("readd: %+v -> %+v", readd.Before, readd.After)
+	}
+	if one, err := f.repo.MyRequests(uAuthor, 1); err != nil || len(one) != 1 || one[0].ID != second {
+		t.Errorf("the newest one: %+v, %v", one, err)
+	}
+
+	f.db.MustExec("UPDATE persons SET access = 'private', name = 'Now secret' WHERE id IN ($1, $2)", b, head)
+	r, err := f.svc.MyRequest(first, uAuthor)
+	f.must(err)
+	raw, err := json.Marshal(r)
+	f.must(err)
+	if r.FamilyID != nil || r.FamilyName != "Head" || strings.Contains(string(raw), "Now secret") {
+		t.Errorf("the family: %s", raw)
+	}
+	for _, i := range r.Items {
+		if i.PersonID != nil || i.FamilyID != nil {
+			t.Errorf("a link to the hidden: %+v", i)
+		}
+		if i.Action == "change" && (i.Before.Name != "B" || i.After.Name != "Бектас" || i.After.ParentID != nil || *i.After.ParentName != "Head") {
+			t.Errorf("the texts: %+v -> %+v", i.Before, i.After)
+		}
+		if i.Action == "order" && (len(i.After.Order) != 1 || i.After.Order[0].ID != a) {
+			t.Errorf("the order: %+v", i.After.Order)
+		}
+	}
+	if list, err = f.svc.MyRequests(uAuthor); err != nil || !reflect.DeepEqual(list[1], *r) {
+		t.Errorf("in the list %+v, alone %+v, %v", list[1], r, err)
+	}
+
+	if list, err = f.svc.MyRequests(uStaff); err != nil || list == nil || len(list) != 0 {
+		t.Errorf("without requests: %#v, %v", list, err)
+	}
+}
+
+func TestUnseen(t *testing.T) {
+	f := newFamFx(t)
+	heads := []int{f.live("H1", 0), f.live("H2", 0), f.live("H3", 0), f.live("H4", 0)}
+	var ids []int
+	for _, h := range heads {
+		ids = append(ids, *f.save(h, uAuthor, opAdd("n", toID(h))).RequestID)
+	}
+	foreign := *f.save(heads[0], uOther, opAdd("n", toID(heads[0]))).RequestID
+	f.decide(foreign, "accepted")
+	want := func(user, want int) {
+		t.Helper()
+		if n, err := f.svc.UnseenRequests(user); err != nil || n != want {
+			t.Errorf("user %d: %d unseen, %v; want %d", user, n, err, want)
+		}
+	}
+	want(uAuthor, 0)
+	for i, status := range []string{"accepted", "partial", "declined"} {
+		f.decide(ids[i], status)
+		want(uAuthor, i+1)
+	}
+	f.must(f.svc.MarkRequestsSeen(uAuthor))
+	want(uAuthor, 0)
+	want(uOther, 1)
+	if r, err := f.svc.MyRequest(ids[0], uAuthor); err != nil || !r.Seen {
+		t.Errorf("after: %+v, %v", r, err)
+	}
+	// The open one was not marked: its answer will be new.
+	f.decide(ids[3], "declined")
+	want(uAuthor, 1)
+}

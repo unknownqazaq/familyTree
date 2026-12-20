@@ -24,12 +24,17 @@ var ErrNotVisible = errors.New("access denied")
 // her husband's, unless v cannot see him. For staff v.UserID says who asks.
 func (r *PersonRepository) GetFamily(id int, v Viewer) (*models.Family, error) {
 	// One snapshot for all the queries, or the version would not match the rest.
-	tx, err := r.db.BeginTxx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := r.snapshot()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback() //nolint:errcheck // only reads
 	return loadFamily(tx, id, v)
+}
+
+// snapshot begins a read in which all the queries see the same moment.
+func (r *PersonRepository) snapshot() (*sqlx.Tx, error) {
+	return r.db.BeginTxx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 }
 
 func loadFamily(q sqlx.Ext, id int, v Viewer) (*models.Family, error) {
@@ -220,17 +225,23 @@ func familyItemArgs(f *models.Family, user int) []any {
 
 // openChanges returns the user's open changes about the family or its members.
 func openChanges(q sqlx.Queryer, f *models.Family, v Viewer) ([]models.RequestItem, error) {
+	return requestItems(q, v, ofFamilySQL, familyItemArgs(f, v.UserID)...)
+}
+
+// requestItems returns the items i of requests q that match the condition, as
+// their author may see them now. The author v.UserID must be $2.
+func requestItems(q sqlx.Queryer, v Viewer, which string, args ...any) ([]models.RequestItem, error) {
 	family, _ := v.VisibleCond("f", 2)
 	person, _ := v.VisibleCond("p", 2)
 	rows := []itemRow{}
-	if err := sqlx.Select(q, &rows, fmt.Sprintf(`SELECT i.id, i.action, f.id AS family_id, i.family_name, p.id AS person_id,
+	if err := sqlx.Select(q, &rows, fmt.Sprintf(`SELECT i.id, i.request_id, i.action, f.id AS family_id, i.family_name, p.id AS person_id,
 			i.before AS before_json, i.after AS after_json, i.result
 		FROM change_items i
 		JOIN change_requests q ON q.id = i.request_id
 		LEFT JOIN persons f ON f.id = i.family_id AND %s
 		LEFT JOIN persons p ON p.id = i.person_id AND %s
 		WHERE %s
-		ORDER BY i.id`, family, person, ofFamilySQL), familyItemArgs(f, v.UserID)...); err != nil {
+		ORDER BY i.id`, family, person, which), args...); err != nil {
 		return nil, err
 	}
 	items := make([]models.RequestItem, len(rows))

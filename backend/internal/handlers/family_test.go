@@ -21,6 +21,7 @@ type familyRepo struct {
 	err    error
 	viewer repository.Viewer
 	save   repository.FamilySave
+	limit  int
 }
 
 func (m *familyRepo) GetFamily(id int, v repository.Viewer) (*models.Family, error) {
@@ -40,6 +41,34 @@ func (m *familyRepo) SaveFamily(s repository.FamilySave, plan func(*models.Famil
 	_, err := plan(&models.Family{Head: models.FamilyMember{ID: s.ID, Access: "public", Status: "published"}}, nil)
 	request := 3
 	return repository.SaveResult{RequestID: &request, Created: map[string]int{"n1": 6}}, err
+}
+
+func (m *familyRepo) MyRequests(userID, limit int) ([]models.Request, error) {
+	m.viewer.UserID, m.limit = userID, limit
+	return []models.Request{}, m.err
+}
+
+func (m *familyRepo) MyRequest(id, userID int) (*models.Request, error) {
+	m.viewer.UserID = userID
+	if m.err != nil {
+		return nil, m.err
+	}
+	return &models.Request{ID: id, Status: "open", Seen: true, Items: []models.RequestItem{{ID: 2, RequestID: id, Action: "delete"}}}, nil
+}
+
+func (m *familyRepo) WithdrawRequest(_, userID int) error {
+	m.viewer.UserID = userID
+	return m.err
+}
+
+func (m *familyRepo) UnseenRequests(userID int) (int, error) {
+	m.viewer.UserID = userID
+	return 4, m.err
+}
+
+func (m *familyRepo) MarkRequestsSeen(userID int) error {
+	m.viewer.UserID = userID
+	return m.err
 }
 
 // hiddenPersonRepo holds one person whom the caller cannot see.
@@ -166,6 +195,70 @@ func TestSaveFamily_Statuses(t *testing.T) {
 		put(repo, role, "/x/5", ok)
 		if s := repo.save; s.By != (repository.Editor{UserID: 8, Staff: staff}) || s.ID != 5 || s.Base != "v" || s.Source == nil || *s.Source != "Book" {
 			t.Errorf("%s: %+v", role, s)
+		}
+	}
+}
+
+func TestRequests_Statuses(t *testing.T) {
+	const (
+		list     = "failed to get requests"
+		one      = "failed to get request"
+		withdraw = "failed to withdraw request"
+		unseen   = "failed to count requests"
+		seen     = "failed to mark requests seen"
+	)
+	handlers := map[string]func(*FamilyHandler) gin.HandlerFunc{
+		list:     func(h *FamilyHandler) gin.HandlerFunc { return h.MyRequests },
+		one:      func(h *FamilyHandler) gin.HandlerFunc { return h.MyRequest },
+		withdraw: func(h *FamilyHandler) gin.HandlerFunc { return h.WithdrawRequest },
+		unseen:   func(h *FamilyHandler) gin.HandlerFunc { return h.UnseenRequests },
+		seen:     func(h *FamilyHandler) gin.HandlerFunc { return h.MarkRequestsSeen },
+	}
+	send := func(repo *familyRepo, which, path string) *httptest.ResponseRecorder {
+		return getAs("user", path, handlers[which](NewFamilyHandler(services.NewFamilyService(repo))))
+	}
+	for _, tc := range []struct {
+		which, path string
+		err         error
+		code        int
+		want        string
+	}{
+		{list, "/x/5", nil, 200, `[]`},
+		{one, "/x/5", nil, 200, `{"id":5,"family_id":null,"family_name":"","source":null,"status":"open","note":null,` +
+			`"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z","decided_at":null,"seen":true,"items":[` +
+			`{"id":2,"action":"delete","family_id":null,"family_name":"","person_id":null,"before":null,"after":null,"result":null}]}`},
+		{one, "/x/5", repository.ErrNoRequest, 404, `{"error":"request not found"}`},
+		{one, "/x/99999999999", nil, 400, `{"error":"invalid id"}`},
+		{withdraw, "/x/5", nil, 200, `{"message":"request withdrawn"}`},
+		{withdraw, "/x/5", repository.ErrNoRequest, 404, `{"error":"request not found"}`},
+		{withdraw, "/x/5", repository.ErrRequestClosed, 409, `{"error":"request closed"}`},
+		{withdraw, "/x/5", repository.ErrFamilyChanged, 409, `{"error":"family changed"}`},
+		{withdraw, "/x/5", &repository.HasOthersError{Names: []string{"Айдос"}}, 409, `{"error":"has others","names":["Айдос"]}`},
+		{withdraw, "/x/abc", nil, 400, `{"error":"invalid id"}`},
+		{unseen, "/x/5", nil, 200, `{"count":4}`},
+		{seen, "/x/5", nil, 200, `{"message":"requests seen"}`},
+	} {
+		repo := &familyRepo{err: tc.err}
+		w := send(repo, tc.which, tc.path)
+		if w.Code != tc.code || w.Body.String() != tc.want {
+			t.Errorf("%s, %v: %d %s, want %d %s", tc.which, tc.err, w.Code, w.Body, tc.code, tc.want)
+		}
+		if tc.code != 400 && repo.viewer.UserID != 8 {
+			t.Errorf("%s: asked as %d", tc.which, repo.viewer.UserID)
+		}
+		if tc.which == list && repo.limit != 100 {
+			t.Errorf("limit %d", repo.limit)
+		}
+	}
+
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	for which := range handlers {
+		logged.Reset()
+		w := send(&familyRepo{err: errors.New("pq: secret detail")}, which, "/x/5")
+		if w.Code != 500 || w.Body.String() != `{"error":"`+which+`"}` || !strings.Contains(logged.String(), "secret detail") {
+			t.Errorf("%s: %d %s, logged %q", which, w.Code, w.Body, logged.String())
 		}
 	}
 }

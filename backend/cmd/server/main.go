@@ -100,6 +100,16 @@ func main() {
 			families.PUT("/:id", familyHandler.SaveFamily)
 		}
 
+		requests := api.Group("/requests")
+		requests.Use(middleware.AuthMiddleware(cfg.JWTSecret))
+		{
+			requests.GET("", familyHandler.MyRequests)
+			requests.GET("/unseen", familyHandler.UnseenRequests)
+			requests.PUT("/seen", familyHandler.MarkRequestsSeen)
+			requests.GET("/:id", familyHandler.MyRequest)
+			requests.DELETE("/:id", familyHandler.WithdrawRequest)
+		}
+
 		api.GET("/stats", treeHandler.GetStats)
 
 		// Tree routes

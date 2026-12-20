@@ -13,17 +13,28 @@ import (
 type FamilyRepository interface {
 	GetFamily(id int, v repository.Viewer) (*models.Family, error)
 	SaveFamily(s repository.FamilySave, plan func(*models.Family, map[int]models.FamilyMember) (models.FamilyPlan, error)) (repository.SaveResult, error)
+	MyRequests(userID, limit int) ([]models.Request, error)
+	MyRequest(id, userID int) (*models.Request, error)
+	WithdrawRequest(id, userID int) error
+	UnseenRequests(userID int) (int, error)
+	MarkRequestsSeen(userID int) error
 }
 
 var (
 	ErrNotVisible    = repository.ErrNotVisible
 	ErrFamilyChanged = repository.ErrFamilyChanged
+	ErrNoRequest     = repository.ErrNoRequest
+	ErrRequestClosed = repository.ErrRequestClosed
 )
+
+type HasOthersError = repository.HasOthersError
 
 const (
 	maxSourceLen = 500
 	// maxFamilyRefs bounds how many people one save can name, and so lock.
 	maxFamilyRefs = 1000
+	// maxMyRequests is how many of their requests the author is shown.
+	maxMyRequests = 100
 )
 
 // FamilyService reads and edits a family as one thing.
@@ -72,6 +83,31 @@ func (s *FamilyService) Save(id int, base string, source *string, ops []models.F
 		}
 	}
 	return result, err
+}
+
+// MyRequests returns the caller's own requests, newest first.
+func (s *FamilyService) MyRequests(userID int) ([]models.Request, error) {
+	return s.repo.MyRequests(userID, maxMyRequests)
+}
+
+// MyRequest returns a request of the caller, or ErrNoRequest.
+func (s *FamilyService) MyRequest(id, userID int) (*models.Request, error) {
+	return s.repo.MyRequest(id, userID)
+}
+
+// WithdrawRequest takes back an open request of the caller. It gives a
+// HasOthersError when other people stand under those it has created.
+func (s *FamilyService) WithdrawRequest(id, userID int) error {
+	return s.repo.WithdrawRequest(id, userID)
+}
+
+// UnseenRequests counts the answers that the caller has not looked at.
+func (s *FamilyService) UnseenRequests(userID int) (int, error) {
+	return s.repo.UnseenRequests(userID)
+}
+
+func (s *FamilyService) MarkRequestsSeen(userID int) error {
+	return s.repo.MarkRequestsSeen(userID)
 }
 
 // countRefs counts the mentions of people, repeated ones included.

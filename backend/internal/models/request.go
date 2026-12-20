@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // RequestRef points at the caller's own open change request.
 type RequestRef struct {
 	ID int `json:"id" db:"id"`
@@ -30,6 +32,7 @@ type ItemState struct {
 // was sent; an id is nil when the caller cannot open that record (any more).
 type RequestItem struct {
 	ID         int        `json:"id" db:"id"`
+	RequestID  int        `json:"-" db:"request_id"`
 	Action     string     `json:"action" db:"action"` // add | readd | change | delete | order
 	FamilyID   *int       `json:"family_id" db:"family_id"`
 	FamilyName string     `json:"family_name" db:"family_name"`
@@ -37,4 +40,21 @@ type RequestItem struct {
 	Before     *ItemState `json:"before" db:"-"`
 	After      *ItemState `json:"after" db:"-"`
 	Result     *string    `json:"result" db:"result"` // accepted | declined
+}
+
+// Request is the caller's own change request with the moderators' answer.
+type Request struct {
+	ID int `json:"id" db:"id"`
+	// FamilyID is nil when the caller can no longer open that family.
+	FamilyID   *int       `json:"family_id" db:"family_id"`
+	FamilyName string     `json:"family_name" db:"family_name"`
+	Source     *string    `json:"source" db:"source"`
+	Status     string     `json:"status" db:"status"` // open | accepted | partial | declined | withdrawn
+	Note       *string    `json:"note" db:"note"`
+	CreatedAt  time.Time  `json:"created_at" db:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at" db:"updated_at"`
+	DecidedAt  *time.Time `json:"decided_at" db:"decided_at"`
+	// Seen is false only while there is an answer that the author has not looked at.
+	Seen  bool          `json:"seen" db:"seen"`
+	Items []RequestItem `json:"items" db:"-"` // in the order they were asked for
 }
