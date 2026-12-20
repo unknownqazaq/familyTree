@@ -19,6 +19,9 @@ import { displayName, isWife } from '../../utils/lineage'
  * the line of ancestors under it, and the duplicate flag. Every part but the
  * name is optional: an older backend sends no father, generation or path.
  */
+/** Ancestors kept in the compact one-line path. */
+const COMPACT_TAIL = 3
+
 const props = defineProps({
   person: { type: Object, required: true },
   /** Shares name and father with another result. */
@@ -46,7 +49,11 @@ const meta = computed(() => {
 
 const pathText = computed(() => {
   const path = props.person.path
-  return Array.isArray(path) && path.length ? path.map(displayName).join(' › ') : ''
+  if (!Array.isArray(path) || !path.length) return ''
+  // Compact (picker): keep the nearest ancestors, they tell namesakes apart.
+  const cut = props.compact && path.length > COMPACT_TAIL
+  const shown = cut ? path.slice(-COMPACT_TAIL) : path
+  return (cut ? '… › ' : '') + shown.map(displayName).join(' › ')
 })
 </script>
 

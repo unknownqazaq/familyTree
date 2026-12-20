@@ -13,6 +13,8 @@
       :aria-controls="open ? listId : undefined"
       :aria-activedescendant="open && active >= 0 ? optionId(results[active]) : undefined"
       @input="onInput"
+      @focus="dismissed = false"
+      @blur="dismissed = true"
       @keydown="onKeydown"
     />
     <ul v-if="open" :id="listId" class="picker-list" role="listbox" :aria-label="t('search.results')">
@@ -54,8 +56,7 @@ const emit = defineEmits(['select', 'update:modelValue'])
 
 const DEBOUNCE_MS = 250
 const MIN_CHARS = 2
-let uid = 0
-const listId = `person-picker-${++uid + Math.random().toString(36).slice(2, 7)}`
+const listId = `person-picker-${Math.random().toString(36).slice(2, 9)}`
 
 const { t } = useI18n()
 const query = ref(props.modelValue ?? '')

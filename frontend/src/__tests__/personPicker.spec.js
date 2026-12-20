@@ -107,4 +107,49 @@ describe('PersonPicker', () => {
     await w.setProps({ modelValue: 'Дауыл' })
     expect(w.find('input').element.value).toBe('Дауыл')
   })
+
+  it('keeps the nearest ancestors of a long path, not the root', async () => {
+    const path = ['Адам', 'Алаш', 'Жүз', 'Ру', 'Сақаба'].map((name, i) => ({ id: 10 + i, name }))
+    api.get.mockResolvedValue({ data: [{ ...SAKABA, path }], headers: {} })
+    const w = mountPicker()
+    await type(w, 'Құсайын')
+    const text = w.find('[role="option"]').text()
+    expect(text).toContain('… › Жүз › Ру › Сақаба')
+    expect(text).not.toContain('Адам')
+  })
+
+  it('closes the list on blur', async () => {
+    const w = mountPicker()
+    await type(w, 'Құсайын')
+    await w.find('input').trigger('blur')
+    expect(w.find('[role="listbox"]').exists()).toBe(false)
+  })
+
+  it('closes the list when modelValue changes from outside', async () => {
+    const w = mountPicker({ modelValue: '' })
+    await type(w, 'Құсайын')
+    await w.setProps({ modelValue: 'Дауыл' })
+    expect(w.find('[role="listbox"]').exists()).toBe(false)
+  })
+
+  it('drops a pending search on an outside change', async () => {
+    const w = mountPicker({ modelValue: '' })
+    await w.find('input').setValue('Құсайын')
+    await w.setProps({ modelValue: 'Дауыл' })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('clears the debounce timer on unmount', async () => {
+    const w = mountPicker()
+    await w.find('input').setValue('Құсайын')
+    w.unmount()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('label names the input, else the placeholder does', () => {
+    expect(mountPicker({ placeholder: 'Имя' }).find('input').attributes('aria-label')).toBe('Имя')
+    expect(mountPicker({ placeholder: 'Имя', label: 'Первый' }).find('input').attributes('aria-label')).toBe('Первый')
+  })
 })
