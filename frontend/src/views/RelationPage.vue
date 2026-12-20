@@ -62,14 +62,15 @@
               :show-gen="showGen"
               :a-id="tableIds.a"
               :b-id="tableIds.b"
+              :compact="isPhone"
             />
           </div>
         </template>
 
         <div class="relation__actions">
           <button type="button" class="btn btn-primary relation__share" @click="onShare">{{ t('relation.share') }}</button>
-          <router-link :to="`/tree/${computedIds.a}`" class="btn btn-ghost">{{ t('relation.openTree') }}</router-link>
-          <button type="button" class="btn btn-ghost relation__reset" @click="reset">{{ t('relation.reset') }}</button>
+          <router-link :to="`/tree/${computedIds.a}`" class="btn btn-ghost">{{ isPhone ? t('profile.openInTreeShort') : t('relation.openTree') }}</router-link>
+          <button v-if="!isPhone" type="button" class="btn btn-ghost relation__reset" @click="reset">{{ t('relation.reset') }}</button>
         </div>
       </template>
     </section>
@@ -334,6 +335,14 @@ const summary = computed(() => {
     b: nameB.value,
     downA: t('plural.generations', r.downA),
     downB: t('plural.generations', r.downB),
+  }
+  // Board RelationPhone: a short form, the first count without its unit («на 5 и 6 колен»).
+  if (isPhone.value && showGen.value) {
+    return t('relation.summaryShort', {
+      ...params,
+      gen: t('relation.summaryGen', { n: r.lcaGen }),
+      downA: r.downA,
+    })
   }
   if (!showGen.value) return t('relation.summaryNoGen', params)
   // Its own key: mid-sentence, English needs «generation 8», not the label «Generation 8».

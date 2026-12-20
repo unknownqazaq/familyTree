@@ -530,3 +530,47 @@ describe('RelationPage wives', () => {
     expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
   })
 })
+
+describe('RelationPage on phone (RelationPhone)', () => {
+  async function mountAsPhone(path) {
+    const original = window.matchMedia
+    window.matchMedia = (q) => ({
+      matches: q === '(max-width: 640px)',
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })
+    try {
+      return await mountAt(path)
+    } finally {
+      window.matchMedia = original
+    }
+  }
+
+  it('short summary, ancestor row is the name only, cells are chips', async () => {
+    await mountAsPhone('/relation?a=1012&b=610')
+    expect(wrapper.find('.relation__summary').text()).toBe('Общий предок — Байғазы, 7 колено. Ниже на 5 и 6 колен.')
+    const lca = wrapper.find('tr.relation-table__row--ancestor')
+    expect(lca.text()).toBe(`${lca.find('th').text()}Байғазы`)
+    expect(lca.text()).not.toContain('общий предок')
+    const links = wrapper.findAll('tbody tr.relation-table__row a')
+    expect(links.length).toBeGreaterThan(0)
+    for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
+    expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
+  })
+
+  it('ancestor as one side renders a single line without a summary mismatch', async () => {
+    await mountAsPhone('/relation?a=110&b=1012')
+    expect(wrapper.find('table').exists()).toBe(true)
+    expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
+    for (const a of wrapper.findAll('tbody tr.relation-table__row a')) expect(a.classes()).toContain('relation-table__link--chip')
+  })
+
+  it('desktop keeps the full summary and plain cells', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    expect(wrapper.find('.relation__summary').text()).toContain('ниже него на')
+    expect(wrapper.find('tr.relation-table__row--ancestor').text()).toContain('общий предок')
+    expect(wrapper.find('.relation-table__link--chip').exists()).toBe(false)
+    expect(wrapper.find('.relation__actions').text()).toContain('Открыть в дереве')
+  })
+})
