@@ -219,25 +219,47 @@ async function loadRoots() {
   return true
 }
 
-/** Loading the roots drops everything else: bring back the open branches, parents first. */
+/**
+ * Open nodes to bring back: loading the roots drops everything else. What
+ * could not be loaded stays here for the next «Retry».
+ */
+let lostBranches = []
+
+/** Load the children of `nodes`, parents first; returns the nodes that failed. */
 async function reloadChildren(nodes) {
+  const failed = new Map()
   const depths = [...new Set(nodes.map((n) => n.depth))].sort((a, b) => a - b)
   for (const depth of depths) {
-    const level = nodes.filter((n) => n.depth === depth && personById.value.has(n.id))
-    await Promise.allSettled(level.map((n) => treeStore.fetchNodeChildren(n.id)))
+    await Promise.allSettled(
+      nodes
+        .filter((n) => n.depth === depth)
+        .map(async (n) => {
+          if (failed.has(n.parentId)) failed.set(n.id, n)
+          else if (personById.value.has(n.id)) {
+            await treeStore.fetchNodeChildren(n.id).catch(() => failed.set(n.id, n))
+          }
+        }),
+    )
   }
+  return [...failed.values()]
 }
 
 /** «Retry»: reload what failed. Calls the loaders directly (same route = router no-op). */
 async function retry() {
+  const mine = resetSeq
+  const stopped = () => !alive || mine !== resetSeq
   if (rootsFailed.value) {
     const open = model0.value.nodes.filter((n) => n.open)
-    const mine = resetSeq
-    if (!(await loadRoots())) return
-    await reloadChildren(open)
-    if (!alive || mine !== resetSeq) return
+    if (!(await loadRoots()) || stopped()) return
+    lostBranches = open
+  }
+  if (lostBranches.length) {
+    const failed = await reloadChildren(lostBranches)
+    if (stopped()) return
+    lostBranches = failed
   }
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
+  if (lostBranches.length && !stopped()) childrenFailed.value = true
 }
 
 /**
@@ -257,6 +279,7 @@ async function reloadAfterReset() {
   rootsFailed.value = false
   showAllAncestors.value = false
   openIds.value = new Set()
+  lostBranches = []
   if (!(await loadRoots()) || mine !== resetSeq) return
   ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))

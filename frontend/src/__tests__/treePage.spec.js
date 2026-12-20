@@ -772,7 +772,7 @@ describe('TreePage — several open branches', () => {
     expect(shown(100)).toBe(true)
   })
 
-  it('retry after the roots failed brings the open branches back', async () => {
+  it('retry after the roots failed brings the open branches back, and says so when one fails', async () => {
     const roots = treeStore.fetchRoots
     await mountAt('/tree/5')
     await navigate('/tree/6')
@@ -792,13 +792,23 @@ describe('TreePage — several open branches', () => {
     const all = [...fixture, ...extra]
     const fetchKids = async (id) => {
       if (treeStore.loadedParentIds.has(id)) return
+      if (failing.has(id)) throw new Error('boom')
       treeStore.persons = [...treeStore.persons, ...all.filter((p) => p.parent_id === id).map((p) => ({ ...p }))]
       treeStore.loadedParentIds = new Set([...treeStore.loadedParentIds, id])
     }
     treeStore.fetchNodeChildren = vi.fn(fetchKids)
-    await wrapper.find('.selected-card__load-error button').trigger('click')
-    await flushPromises()
+    const retry = async () => {
+      await wrapper.find('.selected-card__load-error button').trigger('click')
+      await flushPromises()
+    }
+    failing.add(5) // a side branch
+    await retry()
+    expect([shown(30), shown(50), shown(100)]).toEqual([true, false, true])
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(true)
+    failing.clear()
+    await retry()
     expect([shown(30), shown(50), shown(100)]).toEqual([true, true, true])
+    expect(wrapper.find('.selected-card__load-error').exists()).toBe(false)
     treeStore.fetchRoots = roots
   })
 

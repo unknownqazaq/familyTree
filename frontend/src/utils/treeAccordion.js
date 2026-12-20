@@ -2,8 +2,8 @@
  * treeAccordion.js
  *
  * Pure visibility model: the roots and the children of every open node
- * (`openIds`) are visible. Without `openIds` only the path to the selected
- * person is open.
+ * (`openIds`) are visible. Without `openIds` the path to the selected person
+ * is open, or the roots when nothing is selected.
  */
 import { isWife } from './lineage.js'
 
