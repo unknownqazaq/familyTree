@@ -55,15 +55,33 @@ export function firstPicks(items) {
   return settled(free, new Set(free.filter((i) => !hasChanged(i) && !deletionOf(items, i)).map((i) => i.id)))
 }
 
-/** The moderator's ticks over a card that was read again, as far as they still hold. @returns {Picked} */
-export function keepPicks(was, now, picked) {
+/**
+ * What the moderator has looked at in an item. A parent called otherwise is
+ * still the same one; an id of an item may come back with another wish.
+ */
+function contentOf(items, item) {
+  const of = (s) => s && [s.name, s.gender, s.kind, s.parent_id ?? s.parent_name, s.order?.map((p) => p.id)]
+  const { action, before, after, now, texts, blocked } = item
+  return JSON.stringify([action, of(before), of(after), of(now), Object.entries(texts).sort(), hasChanged(item), !!blocked, !!deletionOf(items, item)])
+}
+
+/** The items of a fresh card that are not as the moderator saw them. @returns {Map<number, 'new'|'changed'>} */
+export function newsOf(was, now) {
   const before = new Map(was.map((i) => [i.id, i]))
-  const fresh = firstPicks(now)
-  const isKept = (item) => {
+  const news = new Map()
+  for (const item of now) {
     const old = before.get(item.id)
-    const isNews = !old || old.blocked || (hasChanged(item) && !hasChanged(old))
-    return isNews ? fresh.has(item.id) : picked.has((deletionOf(was, old) ?? old).id)
+    if (!old) news.set(item.id, 'new')
+    else if (contentOf(was, old) !== contentOf(now, item)) news.set(item.id, 'changed')
   }
+  return news
+}
+
+/** The moderator's ticks over a card that was read again: what is news starts anew. @returns {Picked} */
+export function keepPicks(was, now, picked) {
+  const news = newsOf(was, now)
+  const fresh = firstPicks(now)
+  const isKept = ({ id }) => (news.has(id) ? fresh : picked).has(id)
   return settled(now, new Set(now.filter((i) => !i.blocked && !deletionOf(now, i) && isKept(i)).map((i) => i.id)))
 }
 
@@ -72,6 +90,12 @@ export function toAccept(items, picked) {
   const isWanted = (item) => !item.blocked && picked.has((deletionOf(items, item) ?? item).id)
   const all = settled(items, new Set(items.filter(isWanted).map((i) => i.id)))
   return items.map((i) => i.id).filter((id) => all.has(id))
+}
+
+/** The answer of the server counts items. One that a deletion stands for is not on the card and not missed. */
+export function outcomeOf(status, items, accept) {
+  const isDone = (item) => accept.includes(item.id) || accept.includes(deletionOf(items, item)?.id)
+  return status === 'partial' && items.every(isDone) ? 'accepted' : status
 }
 
 const BLOCKED = ['gone', 'parent_gone', 'cycle', 'has_children', 'invalid', 'needs']

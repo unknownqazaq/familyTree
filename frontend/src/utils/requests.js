@@ -122,7 +122,7 @@ export function requestLines(t, request) {
     const deletion = isNew && ofPerson(item, ['delete'])
     if (deletion && !isOut(deletion)) continue
     const brought = item.action === 'delete' && ofPerson(item, ['add', 'readd'])
-    if (brought && isOut(item) && isOut(brought)) continue
+    if (brought && item.result === 'declined' && brought.result === 'declined') continue
     const line = lineOf(item)
     if (brought && !isOut(item)) {
       line.notes.push(t(brought.action === 'add' ? 'requests.newHere' : 'requests.wasDeclined'))

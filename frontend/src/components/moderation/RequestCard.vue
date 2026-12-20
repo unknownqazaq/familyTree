@@ -34,6 +34,7 @@
           <div class="row__body">
             <ChangeLine class="row__change" :line="line" />
             <div v-if="hasNotes(line)" :id="`${uid}-${line.id}-notes`" class="row__notes">
+              <p v-if="newsText(line)" class="row__news">{{ newsText(line) }}</p>
               <p v-if="line.blocked" class="row__blocked">{{ line.blocked }}</p>
               <p v-for="warning in line.warnings" :key="warning" class="row__warning">{{ warning }}</p>
               <p v-if="line.together" class="row__together">{{ t('moderation.request.together', { names: line.together }) }}</p>
@@ -90,7 +91,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { userLabel } from '../../utils/moderation'
 import { ancestorPath } from '../../utils/personMeta'
-import { firstPicks, keepPicks, pick, reviewLines, toAccept, unpick } from '../../utils/requestReview'
+import { firstPicks, keepPicks, newsOf, pick, reviewLines, toAccept, unpick } from '../../utils/requestReview'
 import { actionText, byFamily, sentAt } from '../../utils/requests'
 import ChangeLine from '../requests/ChangeLine.vue'
 import NewTabLink from '../ui/NewTabLink.vue'
@@ -103,15 +104,19 @@ const props = defineProps({
   item: { type: Object, required: true },
   busy: { type: Boolean, default: false },
   error: { type: String, default: '' },
+  /** What this card has last emitted as 'draft', to go on from there. */
+  draft: { type: Object, default: null },
 })
-const emit = defineEmits(['decide'])
+const emit = defineEmits(['decide', 'draft'])
 const { t, locale } = useI18n()
 
 const uid = `request-${useId()}`
 const heading = ref(null)
-const note = ref('')
-const picked = ref(firstPicks(props.item.items))
-const isUnfolded = ref(false)
+const note = ref(props.draft?.note ?? '')
+const picked = ref(props.draft?.picked ?? firstPicks(props.item.items))
+/** Items that came or changed after the moderator had seen the card. */
+const news = ref(props.draft?.news ?? new Map())
+const isUnfolded = ref(props.draft?.isUnfolded ?? false)
 /** What a tick has taken along. */
 const followed = ref('')
 
@@ -131,8 +136,10 @@ const byline = computed(() => {
 
 const lines = computed(() => reviewLines(t, props.item))
 const isWide = computed(() => byFamily(lines.value).length > 1)
-const folded = computed(() => (isUnfolded.value ? [] : lines.value.slice(FOLD_AT)))
-const families = computed(() => byFamily(isUnfolded.value ? lines.value : lines.value.slice(0, FOLD_AT)))
+const newsOfLine = (line) => line.itemIds.map((id) => news.value.get(id)).find(Boolean)
+const isFolded = (line, i) => !isUnfolded.value && i >= FOLD_AT && !newsOfLine(line)
+const folded = computed(() => lines.value.filter(isFolded))
+const families = computed(() => byFamily(lines.value.filter((l, i) => !isFolded(l, i))))
 const isTicked = (line) => picked.value.has(line.id)
 const tickedCount = computed(() => lines.value.filter(isTicked).length)
 /** Nobody should accept unawares what is not on the screen. */
@@ -141,7 +148,11 @@ const foldedText = computed(() => t('moderation.request.folded', {
   picked: folded.value.filter(isTicked).length,
   marked: folded.value.filter((l) => l.blocked || l.warnings.length).length,
 }))
-const hasNotes = (line) => !!(line.blocked || line.warnings.length || line.together)
+function newsText(line) {
+  const kind = newsOfLine(line)
+  return kind ? t(kind === 'new' ? 'moderation.request.newsNew' : 'moderation.request.newsChanged') : ''
+}
+const hasNotes = (line) => !!(newsOfLine(line) || line.blocked || line.warnings.length || line.together)
 
 // ─── The choice ──────────────────────────────────────────────────────────────
 function toggle(line, isOn) {
@@ -151,11 +162,25 @@ function toggle(line, isOn) {
   followed.value = names.length ? t(isOn ? 'moderation.request.tickedToo' : 'moderation.request.untickedToo', { names: names.join(', ') }) : ''
 }
 
-watch(() => props.item, (now, was) => {
+/** The card was read again, here or while the draft waited. */
+function takeFresh(was) {
+  const now = props.item
   if (now.version === was.version) return
-  picked.value = keepPicks(was.items, now.items, picked.value)
-  followed.value = ''
-})
+  const before = picked.value
+  picked.value = keepPicks(was.items, now.items, before)
+  const ids = new Set(now.items.map((i) => i.id))
+  news.value = new Map([...news.value, ...newsOf(was.items, now.items)].filter(([id]) => ids.has(id)))
+  const names = lines.value.filter((l) => before.has(l.id) && !isTicked(l)).map((l) => l.name)
+  followed.value = names.length ? t('moderation.request.dropped', { names: names.join(', ') }) : ''
+}
+if (props.draft) takeFresh(props.draft)
+watch(() => props.item, (now, was) => takeFresh(was))
+
+// At once: a card may go in the same moment, with its tab.
+watch([note, picked, news, isUnfolded], () => {
+  const { version, items } = props.item
+  emit('draft', { version, items, note: note.value, picked: picked.value, news: news.value, isUnfolded: isUnfolded.value })
+}, { immediate: true, flush: 'sync' })
 
 const decide = (accept) => emit('decide', { accept, note: note.value.trim() })
 
@@ -195,6 +220,7 @@ watch(() => props.error, async (error) => {
 /* What cannot be accepted must not look like something to come. */
 .row--blocked :deep(.change__action), .row--blocked :deep(ins) { color: var(--text-2); }
 .row__notes { font-size: 13px; overflow-wrap: anywhere; }
+.row__news { color: var(--text); font-weight: 600; }
 .row__warning { color: var(--mark-edit-text); }
 .row__blocked { color: var(--mark-delete-text); font-weight: 500; }
 .row__together { color: var(--text-2); }

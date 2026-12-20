@@ -176,6 +176,25 @@ describe('moderation page', () => {
     expect(api.put).toHaveBeenCalledWith('/admin/edits/20/revert', { version: 'v1' })
   })
 
+  it('an answer that comes in another tab is said there', async () => {
+    const w = await page()
+    const answer = async (put, from, label) => {
+      const gate = later()
+      api.put.mockImplementation(async () => { await gate.p; return put() })
+      await w.vm.$router.push(`/moderation?tab=${from}`)
+      await flushPromises()
+      await btn(w, label).trigger('click')
+      await w.vm.$router.push('/moderation?tab=deletions')
+      await flushPromises()
+      gate.done()
+      await flushPromises()
+      return w.find('.notice').text()
+    }
+    expect(await answer(() => ({ data: {} }), 'pending', 'Publish')).toBe('Published: Сақаба')
+    expect(await answer(() => { throw { response: { status: 409 } } }, 'pending', 'Publish')).toBe('Сақаба. This record has just changed. Check it again.')
+    expect(await answer(() => { throw { response: { status: 500 } } }, 'edits', 'Accept')).toBe('New. Could not accept the edit')
+  })
+
   it('explains why an old version cannot come back', async () => {
     server.edits = [{ ...EDIT, revert_blocked: 'parent_deleted' }]
     const w = await page('/moderation?tab=edits')
@@ -476,6 +495,71 @@ describe('requests', () => {
     await accept().trigger('click')
     await flushPromises()
     expect(mine.loadUnseen).toHaveBeenCalledTimes(1)
+  })
+
+  const go = async (tab) => { await wrapper.vm.$router.push(`/moderation${tab ? `?tab=${tab}` : ''}`); await flushPromises() }
+
+  it('an answer that comes in another tab is said there; the typed text is kept', async () => {
+    const said = {
+      'request changed': [409, 'Family: Сақаба. This request has changed. Check it again.'],
+      'bad selection': [400, 'Family: Сақаба. These changes cannot be accepted together'],
+      'note too long': [400, 'Family: Сақаба. The answer is longer'],
+      'request not found': [404, 'There is no such request any more. Family: Сақаба'],
+      failed: [500, 'Family: Сақаба. Could not save the decision'],
+    }
+    const w = await open()
+    await w.find('textarea').setValue('Жауап')
+    await w.findAll('input[type=checkbox]')[1].setValue(false)
+    for (const [error, [status, text]] of Object.entries(said)) {
+      const gate = later()
+      api.put.mockImplementation(async () => { await gate.p; throw { response: { status, data: { error } } } })
+      await accept().trigger('click')
+      await go('pending')
+      api.get.mockClear()
+      gate.done()
+      await flushPromises()
+      expect(w.find('.notice').text()).toContain(text)
+      expect(api.get).toHaveBeenCalledWith('/admin/moderation/counts')
+      await go('')
+      expect(w.find('textarea').element.value).toBe('Жауап')
+      expect(accept().text()).toBe('Accept 1 of 2')
+    }
+    const gate = later()
+    api.put.mockImplementation(async () => { await gate.p; return { data: { status: 'partial' } } })
+    await accept().trigger('click')
+    await go('pending')
+    gate.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Accepted in part. Family: Сақаба')
+    // Decided: nothing of it is left for a request that would come back.
+    await go('')
+    expect(w.find('textarea').element.value).toBe('')
+  })
+
+  it('drafts are kept over the tabs by request, not for another account', async () => {
+    useAuthStore().token = 'x'
+    const w = await open()
+    await w.findAll('textarea')[1].setValue('Екінші')
+    await w.findAll('input[type=checkbox]')[0].setValue(false)
+    await go('edits')
+    requests = [OTHER, { ...REQUEST, version: 'r2', items: [REQUEST.items[0], child(2, 'Рахымжан')] }]
+    await go('')
+    expect(w.findAll('textarea').map((x) => x.element.value)).toEqual(['Екінші', ''])
+    expect(w.findAll('input[type=checkbox]').map((x) => x.element.checked)).toEqual([true, false, true])
+    expect(w.text()).toContain('Changed while you were looking')
+    useAuthStore().token = 'y'
+    await flushPromises()
+    expect(w.findAll('textarea').map((x) => x.element.value)).toEqual(['', ''])
+  })
+
+  it('says «accepted» when all on the card was', async () => {
+    requests = [{ ...REQUEST, items: [child(1, 'Ерболат', { blocked: 'parent_gone' }), child(2, 'Ерболат', { action: 'delete', person_id: 51, before: state('Ерболат'), after: null })] }]
+    const w = await open()
+    expect(accept().text()).toBe('Accept 1 of 1')
+    api.put.mockResolvedValue({ data: { status: 'partial' } })
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Accepted. Family: Сақаба')
   })
 
   it('a late answer after another account has signed in is dropped', async () => {

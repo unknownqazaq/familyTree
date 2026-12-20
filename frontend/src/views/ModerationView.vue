@@ -32,7 +32,9 @@
             :error="errors[item.id] || ''"
             @approve="decide(item, true)"
             @refuse="(note) => decide(item, false, note)"
+            v-bind="tab === 'requests' ? { draft: drafts.get(item.id) } : {}"
             @decide="(choice) => decideRequest(item, choice)"
+            @draft="(draft) => drafts.set(item.id, draft)"
           />
         </li>
       </ul>
@@ -63,7 +65,7 @@ import { useModerationStore } from '../stores/moderation'
 import { useRequestsStore } from '../stores/requests'
 import { useTreeStore } from '../stores/tree'
 import { displayName } from '../utils/lineage'
-import { touchedParents } from '../utils/requestReview'
+import { outcomeOf, touchedParents } from '../utils/requestReview'
 import EmptyState from '../components/ui/EmptyState.vue'
 import RequestCard from '../components/moderation/RequestCard.vue'
 import PendingCard from '../components/moderation/PendingCard.vue'
@@ -96,6 +98,8 @@ const title = ref(null)
 const list = ref(null)
 let seq = 0
 let isLeft = false
+/** Answers and ticks of the requests by id: they outlive a visit to another tab. */
+const drafts = new Map()
 
 /** Resolves to true when this load's answer is the one on the page. */
 async function load() {
@@ -131,6 +135,7 @@ function start() {
 watch(tab, start, { immediate: true })
 watch(() => auth.token, () => {
   busyId.value = null // the answer on its way is for the former account: it is dropped
+  drafts.clear()
   start()
 }, { flush: 'sync' })
 onBeforeUnmount(() => {
@@ -175,7 +180,11 @@ async function decide(item, ok, note = '') {
   } catch (e) {
     if (auth.token !== token) return
     busyId.value = null
-    if (tab.value !== from) return
+    if (tab.value !== from) {
+      notice.value = `${name}. ${e.response?.status === 409 && !e.response.data?.reason ? t('moderation.changed') : act.failure(ok)}`
+      store.loadCounts()
+      return
+    }
     if (e.response?.status === 409) {
       if (!await load()) return // an error or another tab is on the page now
       const still = items.value.some((p) => p.id === item.id)
@@ -191,6 +200,7 @@ async function decide(item, ok, note = '') {
   busyId.value = null
   if (from === 'deletions' && ok) tree.removePersonFromStore(item.id)
   if (tab.value !== from) {
+    notice.value = act.done(ok, name)
     store.loadCounts()
     return
   }
@@ -218,10 +228,10 @@ async function focusNear(at) {
 }
 
 /** What the server says to a decision of a request, and whether the queue is out of date then. */
-function refusalOf(error) {
+function refusalOf(error, name) {
   const { status, data } = error.response ?? {}
   if (status === 409) return { text: t('moderation.request.changed'), left: 'moderation.request.left' }
-  if (status === 404) return { text: t('moderation.request.gone'), left: 'moderation.request.gone' }
+  if (status === 404) return { text: t('moderation.request.gone', { name }), left: 'moderation.request.gone' }
   if (status === 400 && data?.error === 'bad selection') return { text: t('moderation.request.badSelection'), left: 'moderation.request.left' }
   if (status === 400 && data?.error === 'note too long') return { text: t('moderation.request.noteTooLong') }
   return { text: t('moderation.request.failed') }
@@ -238,21 +248,25 @@ async function decideRequest(item, { accept, note }) {
   let refusal = null
   try {
     const { data } = await api.put(`/admin/requests/${item.id}`, { version: item.version, accept, ...(note ? { note } : {}) })
-    status = data?.status
+    status = outcomeOf(data?.status, item.items, accept)
   } catch (e) {
-    refusal = refusalOf(e)
+    refusal = refusalOf(e, name)
   }
   if (auth.token !== from.token) return
   if (!refusal) refreshShown(item)
   if (isLeft) return
   busyId.value = null
+  const DONE = { accepted: 'moderation.request.accepted', partial: 'moderation.request.partial', declined: 'moderation.request.declined' }
+  const done = refusal ? '' : t(DONE[status] ?? DONE.accepted, { name })
+  if (done) drafts.delete(item.id)
   if (tab.value !== from.tab) {
-    if (!refusal) store.loadCounts()
+    const isNamed = refusal?.left === 'moderation.request.gone'
+    notice.value = done || (isNamed ? refusal.text : `${t('family.title', { name })}. ${refusal.text}`)
+    store.loadCounts()
     return
   }
-  if (!refusal) {
-    const said = { accepted: 'moderation.request.accepted', partial: 'moderation.request.partial', declined: 'moderation.request.declined' }
-    await takeOut(item.id, t(said[status] ?? said.accepted, { name }))
+  if (done) {
+    await takeOut(item.id, done)
     return
   }
   const at = placeOf(item.id)
