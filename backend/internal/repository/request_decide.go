@@ -284,8 +284,7 @@ func (v *requestReview) blockedAlone(item *models.CardItem) string {
 	switch {
 	case isBrought(item):
 		if parent == nil {
-			// A later save writes the lost father out of After as well.
-			if item.Action == "add" || item.Before.ParentID != nil || item.After.ParentID != nil {
+			if item.After.ParentID != nil {
 				return "parent_gone"
 			}
 			return "" // submitted again as a root, which they were
@@ -479,9 +478,9 @@ func (v *requestReview) named(item *models.CardItem) *namedChild {
 
 // describe adds what the moderator should know besides the change itself.
 func (v *requestReview) describe(item *models.CardItem, namesake bool) {
-	// The author may not have seen the father; the moderator does.
+	// The names of now: the father may have been renamed, or not seen by the author.
 	for _, s := range []*models.ItemState{item.Before, item.After} {
-		if s != nil && s.ParentID != nil && s.ParentName == nil && v.live.people[*s.ParentID] != nil {
+		if s != nil && s.ParentID != nil && v.live.people[*s.ParentID] != nil {
 			s.ParentName = &v.live.people[*s.ParentID].Name
 		}
 	}
@@ -744,19 +743,30 @@ func (d *decision) applyChanges() error {
 			return err
 		}
 		p := *old
+		fields := []string{}
 		if asksName(item) {
 			p.Name = item.After.Name
+			fields = append(fields, "name")
 		}
 		if asksGender(item) {
 			p.Gender = item.After.Gender
+			fields = append(fields, "gender")
 		}
-		if asksParent(item) && !sameParent(p.ParentID, item.After.ParentID) {
-			p.ParentID = item.After.ParentID
-			if p.SortOrder, err = staff.lastPlace(*p.ParentID, p.Kind); err != nil {
-				return err
+		if asksParent(item) {
+			fields = append(fields, "parent_id")
+			if !sameParent(p.ParentID, item.After.ParentID) {
+				p.ParentID = item.After.ParentID
+				if p.SortOrder, err = staff.lastPlace(*p.ParentID, p.Kind); err != nil {
+					return err
+				}
 			}
 		}
 		if err := updateTx(d.tx, old, &p, Editor{UserID: d.moderator, Staff: true}); err != nil {
+			return err
+		}
+		// Also what was so already: an edit that a revert can still undo may have
+		// made it so.
+		if err := agree(d.tx, &p, fields); err != nil {
 			return err
 		}
 	}

@@ -103,46 +103,87 @@ func trackEdit(tx *sqlx.Tx, old, person *models.Person, by Editor) error {
 	if !isLive(old) || !isLive(person) {
 		return dropReview(tx, person.ID)
 	}
-	var raw []byte
-	err := tx.Get(&raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", person.ID)
-	open := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	before, err := openReview(tx, person.ID)
+	if err != nil {
 		return err
 	}
-	before := models.SnapshotOf(old)
-	if open {
-		if err := json.Unmarshal(raw, &before); err != nil {
-			return err
+	if by.Staff {
+		if before == nil {
+			return nil
 		}
-	}
-	switch {
-	case by.Staff && !open:
-		return nil
-	case by.Staff:
 		name, err := personName(tx, person.ParentID)
 		if err != nil {
 			return err
 		}
 		before.Rebase(old, person, name)
-	case !open:
-		if before.ParentName, err = personName(tx, old.ParentID); err != nil {
+		return keepReview(tx, person, before)
+	}
+	if before == nil {
+		was := models.SnapshotOf(old)
+		if was.ParentName, err = personName(tx, old.ParentID); err != nil {
 			return err
 		}
+		before = &was
 	}
 	if len(before.Changed(person)) == 0 {
 		return dropReview(tx, person.ID)
 	}
-	if raw, err = json.Marshal(before); err != nil {
-		return err
-	}
-	if by.Staff {
-		_, err = tx.Exec("UPDATE person_edit_reviews SET before = $2 WHERE person_id = $1", person.ID, string(raw))
+	raw, err := json.Marshal(before)
+	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO person_edit_reviews (person_id, before, edited_by) VALUES ($1, $2, $3)
 		ON CONFLICT (person_id) DO UPDATE SET edited_by = EXCLUDED.edited_by, updated_at = NOW()`,
 		person.ID, string(raw), by.UserID)
 	return err
+}
+
+// openReview returns what the person was before its unreviewed edits, or nil
+// when there are none. It shares nothing with the record: what is done to it
+// must not reach what is being saved.
+func openReview(q sqlx.Queryer, id int) (*models.PersonSnapshot, error) {
+	var raw []byte
+	err := sqlx.Get(q, &raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var s models.PersonSnapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// keepReview stores the open review again, or closes it when nothing is left
+// to look at.
+func keepReview(tx *sqlx.Tx, person *models.Person, before *models.PersonSnapshot) error {
+	if len(before.Changed(person)) == 0 {
+		return dropReview(tx, person.ID)
+	}
+	raw, err := json.Marshal(before)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("UPDATE person_edit_reviews SET before = $2 WHERE person_id = $1", person.ID, string(raw))
+	return err
+}
+
+// agree takes the fields as they are out of the open review, if there is one:
+// a moderator has accepted them, whoever made them so.
+func agree(tx *sqlx.Tx, person *models.Person, fields []string) error {
+	before, err := openReview(tx, person.ID)
+	if err != nil || before == nil {
+		return err
+	}
+	name, err := personName(tx, person.ParentID)
+	if err != nil {
+		return err
+	}
+	before.Take(person, fields, name)
+	return keepReview(tx, person, before)
 }
 
 func dropReview(tx *sqlx.Tx, id int) error {
@@ -339,19 +380,7 @@ func (r *PersonRepository) GetModerationNote(id int) (*models.ModerationNote, er
 // GetEditSnapshot returns what the person was before its unreviewed edits, or
 // nil when there are none.
 func (r *PersonRepository) GetEditSnapshot(id int) (*models.PersonSnapshot, error) {
-	var raw []byte
-	err := r.db.Get(&raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var s models.PersonSnapshot
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, err
-	}
-	return &s, nil
+	return openReview(r.db, id)
 }
 
 // moderationRow is a person with the user behind the record or the edit.

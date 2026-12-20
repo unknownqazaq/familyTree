@@ -2095,3 +2095,155 @@ func TestDecide_Note(t *testing.T) {
 		t.Error("an empty note is no note")
 	}
 }
+
+func (f *famFx) wantNoLoop() {
+	f.t.Helper()
+	if n := f.count(`WITH RECURSIVE up AS (
+			SELECT id, parent_id FROM persons
+			UNION
+			SELECT up.id, p.parent_id FROM up JOIN persons p ON p.id = up.parent_id
+		) SELECT COUNT(*) FROM up WHERE id = parent_id`); n != 0 {
+		f.t.Fatalf("%d people are their own ancestors", n)
+	}
+}
+
+// eachRename runs the test with both ways in which a moderator renames someone
+// of the father's family: by a request and in the panel.
+func eachRename(t *testing.T, test func(f *famFx, rename func(father, id int))) {
+	t.Run("request", func(t *testing.T) {
+		f := newFamFx(t)
+		test(f, func(father, id int) {
+			req := *f.save(father, uOther, opRename(id)).RequestID
+			f.judged("accepted", req, f.card(req).Items...)
+		})
+	})
+	t.Run("panel", func(t *testing.T) {
+		f := newFamFx(t)
+		test(f, func(father, id int) { f.save(father, uStaff, opRename(id)) })
+	})
+}
+
+// The unreviewed edit of the same person stays as it was, and can be reverted.
+func TestRename_KeepsTheOpenEdit(t *testing.T) {
+	eachRename(t, func(f *famFx, rename func(father, id int)) {
+		first, second := f.live("First", 0), f.live("Second", 0)
+		a := f.live("A", first)
+		texts := func(n string) func(*models.Person) {
+			return func(p *models.Person) {
+				p.AltName, p.Reference, p.Designation, p.History = strp("alt "+n), strp("ref "+n), strp("des "+n), strp("his "+n)
+			}
+		}
+		f.edit(a, uStaff, texts("1"))
+		f.edit(a, uAuthor, func(p *models.Person) { texts("2")(p); p.ParentID = &second })
+		want := func(father int, n string) {
+			f.t.Helper()
+			p := f.person(a)
+			got := []string{p.Name, *p.AltName, *p.Reference, *p.Designation, *p.History}
+			if !reflect.DeepEqual(got, []string{"Басқа", "alt " + n, "ref " + n, "des " + n, "his " + n}) || f.parentOf(a) != father {
+				f.t.Errorf("%q under %d, want the texts %s under %d", got, f.parentOf(a), n, father)
+			}
+		}
+		rename(second, a)
+		want(second, "2")
+		f.must(f.svcPersons().RevertEdit(a, f.person(a).UpdatedAt, nil))
+		want(first, "1")
+	})
+}
+
+func TestRename_NoLoopThroughAnOpenEdit(t *testing.T) {
+	eachRename(t, func(f *famFx, rename func(father, id int)) {
+		old, other := f.live("Old", 0), f.live("Other", 0)
+		a := f.live("A", old)
+		f.edit(a, uAuthor, func(p *models.Person) { p.ParentID = &other })
+		f.edit(old, uAuthor, func(p *models.Person) { p.ParentID = &a })
+		rename(other, a)
+		f.wantNoLoop()
+		if f.parentOf(a) != other {
+			f.t.Errorf("under %d, want %d", f.parentOf(a), other)
+		}
+	})
+}
+
+func TestRename_FormerFatherIsGone(t *testing.T) {
+	eachRename(t, func(f *famFx, rename func(father, id int)) {
+		old, other := f.live("Old", 0), f.live("Other", 0)
+		a := f.live("A", old)
+		f.edit(a, uAuthor, func(p *models.Person) { p.ParentID = &other })
+		f.must(f.repo.Delete(old))
+		rename(other, a)
+		if p := f.person(a); p.Name != "Басқа" || f.parentOf(a) != other {
+			f.t.Errorf("%+v under %d", p, f.parentOf(a))
+		}
+	})
+}
+
+// What was accepted stays when the edit that had made it so already is reverted.
+func TestDecide_AcceptedAsItIsOutlivesARevert(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	a, b, c := f.live("A", head), f.live("B", head), f.live("C", head)
+	req := *f.save(head, uAuthor, opRename(a), opMove(b, toID(uncle)), opRename(c)).RequestID
+	f.edit(a, uOther, func(p *models.Person) { p.Name, p.History = "Басқа", strp("Told") })
+	f.edit(b, uOther, func(p *models.Person) { p.ParentID, p.History = &uncle, strp("Told") })
+	f.edit(c, uOther, func(p *models.Person) { p.Name = "Басқа" })
+	f.judged("accepted", req, f.card(req).Items...)
+
+	snap, err := f.repo.GetEditSnapshot(b)
+	f.must(err)
+	if snap == nil || snap.ParentID == nil || *snap.ParentID != uncle || snap.ParentName == nil || *snap.ParentName != "Uncle" {
+		t.Errorf("the review of the move: %+v", snap)
+	}
+	if snap, err = f.repo.GetEditSnapshot(c); err != nil || snap != nil {
+		t.Errorf("nothing is left to review: %+v, %v", snap, err)
+	}
+	for _, id := range []int{a, b} {
+		f.must(f.svcPersons().RevertEdit(id, f.person(id).UpdatedAt, nil))
+		if f.person(id).History != nil {
+			t.Error("not reverted")
+		}
+	}
+	if f.person(a).Name != "Басқа" || f.parentOf(b) != uncle {
+		t.Errorf("name %q, father %d: the accepted change is undone", f.person(a).Name, f.parentOf(b))
+	}
+}
+
+func TestDecide_LostFatherIsRemembered(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	// They had no father before the request.
+	kid := f.add(uAuthor, "Kid", 0, "public", "rejected")
+	req := *f.save(head, uAuthor, opMove(kid, toID(head))).RequestID
+	added := f.save(head, uAuthor, opAdd("n", toID(head))).Created["n"]
+	f.must(f.repo.Delete(head))
+	for _, id := range []int{kid, added} {
+		f.save(id, uAuthor, opNamed(opRename(id), "Third"))
+	}
+	card := f.card(req)
+	for _, i := range []models.CardItem{f.on(card, "readd", kid), f.on(card, "add", added)} {
+		f.wantItem(i, "parent_gone")
+		if i.After.Name != "Third" || i.After.ParentName == nil || *i.After.ParentName != "Head" {
+			t.Errorf("after: %+v", i.After)
+		}
+	}
+	f.save(uncle, uAuthor, opMove(kid, toID(uncle)), opMove(added, toID(uncle)))
+	f.judged("accepted", req, f.card(req).Items...)
+	if f.parentOf(kid) != uncle || f.person(kid).Status != "published" || f.parentOf(added) != uncle {
+		t.Error("another father")
+	}
+}
+
+func TestDecide_FatherIsNamedAsNow(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	a := f.live("A", head)
+	req := *f.save(head, uAuthor, opMove(a, toID(uncle))).RequestID
+	version := f.card(req).Version
+	f.edit(uncle, uStaff, func(p *models.Person) { p.Name = "Renamed" })
+	i := f.card(req).Items[0]
+	if *i.After.ParentName != "Renamed" || *i.Before.ParentName != "Head" {
+		t.Errorf("from %s to %s", *i.Before.ParentName, *i.After.ParentName)
+	}
+	if _, err := f.svc.DecideRequest(req, version, ids(i), nil, uStaff); !errors.Is(err, ErrFamilyChanged) {
+		t.Errorf("err = %v", err)
+	}
+}

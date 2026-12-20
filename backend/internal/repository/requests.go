@@ -265,13 +265,14 @@ func lockPeople(tx *sqlx.Tx, ids, parents []int) error {
 }
 
 // parentsFirst returns those of the people who exist, each once, by the depth
-// in the tree and then by id. Expects moveLock: a loop would never end.
+// in the tree and then by id. The limit of the depth is for a loop: there
+// should be none, but nobody is to hang on it.
 func parentsFirst(tx *sqlx.Tx, ids []int) ([]int, error) {
 	var out []int
 	err := tx.Select(&out, `WITH RECURSIVE up AS (
 			SELECT id, parent_id, 0 AS depth FROM persons WHERE id = ANY($1)
 			UNION ALL
-			SELECT up.id, p.parent_id, up.depth + 1 FROM up JOIN persons p ON p.id = up.parent_id
+			SELECT up.id, p.parent_id, up.depth + 1 FROM up JOIN persons p ON p.id = up.parent_id WHERE up.depth < 200
 		) SELECT id FROM up GROUP BY id ORDER BY MAX(depth), id`, pq.Array(ids))
 	return out, err
 }

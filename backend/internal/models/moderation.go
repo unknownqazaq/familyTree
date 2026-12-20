@@ -74,7 +74,12 @@ func (s PersonSnapshot) Changed(p *Person) []string {
 // Rebase takes over what a moderator changed between old and now: their own
 // changes are not part of the edit under review and survive a revert.
 func (s *PersonSnapshot) Rebase(old, now *Person, parentName *string) {
-	for _, field := range SnapshotOf(old).Changed(now) {
+	s.Take(now, SnapshotOf(old).Changed(now), parentName)
+}
+
+// Take copies the fields (JSON names) from the record as it is now.
+func (s *PersonSnapshot) Take(now *Person, fields []string, parentName *string) {
+	for _, field := range fields {
 		switch field {
 		case "name":
 			s.Name = now.Name

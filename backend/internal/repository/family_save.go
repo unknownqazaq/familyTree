@@ -444,7 +444,8 @@ func (s *familySaver) change(old *models.Person, step models.PlanStep) error {
 // updateAdded keeps the author's open 'add' or 'readd' of the person in step
 // with the record. What it was before the first of them stays, but for a name or
 // a gender that was corrected outside the request: a withdrawal must not undo
-// that. known: there is one.
+// that. A father who is gone is still the one asked for until the author names
+// another, or the person could be accepted without any. known: there is one.
 func (s *familySaver) updateAdded(old *models.Person, after *models.ItemState) (known bool, err error) {
 	var item struct {
 		ID        int    `db:"id"`
@@ -462,10 +463,16 @@ func (s *familySaver) updateAdded(old *models.Person, after *models.ItemState) (
 		return false, err
 	}
 	s.join(item.RequestID)
+	var asked models.ItemState
+	if err := json.Unmarshal(item.After, &asked); err != nil {
+		return false, err
+	}
+	if after.ParentID == nil {
+		after.ParentID, after.ParentName = asked.ParentID, asked.ParentName
+	}
 	var was *models.ItemState // nil for an 'add'
 	if item.Before != nil {
-		var asked models.ItemState
-		if err := errors.Join(json.Unmarshal(item.Before, &was), json.Unmarshal(item.After, &asked)); err != nil {
+		if err := json.Unmarshal(item.Before, &was); err != nil {
 			return false, err
 		}
 		if old.Name != asked.Name {
