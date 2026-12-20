@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,8 +83,11 @@ func TestRestore_BringsTheCopyBackAndKeepsThePreviousState(t *testing.T) {
 	if got := names(t, db); got != "Алаш,Керей" {
 		t.Fatalf("after restore: %s", got)
 	}
-	// the sequence came back with the copy
-	db.MustExec("INSERT INTO persons (name) VALUES ('Next')")
+	// 3 was «Later»: an id is never given out twice
+	var id int
+	if err := db.Get(&id, "INSERT INTO persons (name) VALUES ('Next') RETURNING id"); err != nil || id != 4 {
+		t.Fatalf("next id = %d, %v", id, err)
+	}
 
 	// and the way back, from a dump of a database that was itself restored
 	if _, err := s.Restore(safety.Name); err != nil {
@@ -174,5 +178,91 @@ func TestRestore_OneAtATime(t *testing.T) {
 	}
 	if _, err := s.CreateBackup(); !errors.Is(err, ErrBackupBusy) {
 		t.Errorf("backup: %v", err)
+	}
+}
+
+// The server may have committed when the connection is lost: say so, and keep
+// the way back.
+func TestRestore_LostConnectionIsNotAFailure(t *testing.T) {
+	s, _ := restoreFx(t)
+	copied, err := s.CreateBackup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "psql"), []byte("#!/bin/sh\nexit 2\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if _, err := s.Restore(copied.Name); !errors.Is(err, ErrRestoreUnknown) {
+		t.Fatalf("err = %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.cfg.BackupDir, "before_restore_*")); len(left) != 1 {
+		t.Fatalf("copies of the previous state: %v", left)
+	}
+}
+
+// Everything confirmed to a writer is either in the copy made first or still
+// in the database.
+func TestRestore_LosesNoConfirmedWrite(t *testing.T) {
+	s, db := restoreFx(t)
+	first, err := s.CreateBackup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var confirmed []string
+	refused := 0
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				name := fmt.Sprintf("w%d-%d", w, i)
+				done, ok := s.BeginWrite()
+				if ok {
+					_, err := db.Exec("INSERT INTO persons (name) VALUES ($1)", name)
+					done()
+					ok = err == nil
+				}
+				mu.Lock()
+				if ok {
+					confirmed = append(confirmed, name)
+				} else {
+					refused++
+				}
+				mu.Unlock()
+				time.Sleep(time.Millisecond)
+			}
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	safety, err := s.Restore(first.Name)
+	time.Sleep(50 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.cfg.BackupDir, safety.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := string(raw) + "\t" + strings.ReplaceAll(names(t, db), ",", "\t") + "\t"
+	lost := 0
+	for _, name := range confirmed {
+		if !strings.Contains(kept, "\t"+name+"\t") {
+			lost++
+		}
+	}
+	if lost > 0 || refused == 0 {
+		t.Fatalf("lost %d of %d confirmed writes, refused %d", lost, len(confirmed), refused)
 	}
 }

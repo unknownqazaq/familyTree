@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,7 +20,14 @@ type BackupService struct {
 	migrations string
 	// busy: one dump or restore at a time.
 	busy sync.Mutex
+	// writes is held for reading by every request that changes the database.
+	writes sync.RWMutex
 }
+
+const (
+	backupTimeout = 5 * time.Minute
+	writesTimeout = 10 * time.Second
+)
 
 type BackupInfo struct {
 	Name      string `json:"name"`
@@ -62,7 +70,9 @@ func (s *BackupService) dump(prefix string) (*BackupInfo, error) {
 	}
 	f.Close()
 
-	cmd := exec.Command("pg_dump",
+	ctx, stop := context.WithTimeout(context.Background(), backupTimeout)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "pg_dump",
 		"-h", s.cfg.DBHost,
 		"-p", s.cfg.DBPort,
 		"-U", s.cfg.DBUser,

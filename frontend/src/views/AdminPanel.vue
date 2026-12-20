@@ -135,8 +135,11 @@ async function restoreBackup({ name, created_at }) {
     backupMessage.value = t('admin.restoreSuccess', { name: data.safety_backup })
     await Promise.all([fetchBackups(), fetchRecentPersons()])
   } catch (e) {
-    // no answer at all: the server may still be at work or already done
-    backupError.value = e.response ? reasonText(e, 'admin.restoreFailed') : t('admin.restoreUnknown')
+    // Only the server itself can say that nothing has changed: no answer, or a
+    // proxy's 502, may mean it is still at work or already done.
+    const sure = e.response?.data?.reason === 'failed' || [400, 401, 403].includes(e.response?.status)
+    backupError.value = reasonText(e, sure ? 'admin.restoreFailed' : 'admin.restoreUnknown')
+    fetchBackups()
   } finally {
     restoring.value = ''
   }

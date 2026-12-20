@@ -358,7 +358,7 @@ export const messages = {
     },
     admin: {
       restoring: 'Restoring…',
-      restoreUnknown: 'The server did not answer. Reload the page and check whether the database has been restored.',
+      restoreUnknown: 'It is not known whether the database was restored. Reload the page and check. The state before it is in the newest before_restore copy.',
       backupReason: {
         busy: 'Another backup or restore is running. Try again in a minute.',
         not_found: 'This copy no longer exists.',
@@ -880,7 +880,7 @@ export const messages = {
     },
     admin: {
       restoring: 'Восстанавливаем…',
-      restoreUnknown: 'Сервер не ответил. Обновите страницу и проверьте, восстановилась ли база.',
+      restoreUnknown: 'Неизвестно, восстановилась ли база: обновите страницу и проверьте. Прежнее состояние — в последней копии before_restore.',
       backupReason: {
         busy: 'Сейчас уже создаётся или восстанавливается копия. Попробуйте через минуту.',
         not_found: 'Этой копии больше нет.',
@@ -1402,7 +1402,7 @@ export const messages = {
     },
     admin: {
       restoring: 'Қалпына келтірілуде…',
-      restoreUnknown: 'Сервер жауап бермеді. Бетті жаңартып, дерекқордың қалпына келген-келмегенін тексеріңіз.',
+      restoreUnknown: 'Дерекқордың қалпына келген-келмегені белгісіз: бетті жаңартып, тексеріңіз. Бұрынғы күйі соңғы before_restore көшірмесінде.',
       backupReason: {
         busy: 'Қазір көшірме жасалып немесе қалпына келтіріліп жатыр. Бір минуттан кейін қайталаңыз.',
         not_found: 'Бұл көшірме енді жоқ.',

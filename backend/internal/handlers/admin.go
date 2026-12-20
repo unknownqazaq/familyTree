@@ -129,6 +129,26 @@ func (h *AdminHandler) CreateBackup(c *gin.Context) {
 	c.JSON(http.StatusOK, backup)
 }
 
+// HoldDuringRestore refuses requests that would change the database while a
+// restore is replacing it. Signing in and the restore itself pass.
+func (h *AdminHandler) HoldDuringRestore(c *gin.Context) {
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return
+	}
+	switch c.FullPath() {
+	case "/api/auth/login", "/api/auth/refresh", "/api/admin/backup", "/api/admin/restore/:name":
+		return
+	}
+	done, ok := h.backupService.BeginWrite()
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "the database is being restored, try again in a minute"})
+		return
+	}
+	defer done()
+	c.Next()
+}
+
 // answerBackupError names the known causes in "reason"; the rest is only logged.
 func answerBackupError(c *gin.Context, err error) {
 	status, reason := http.StatusInternalServerError, "failed"
@@ -139,6 +159,8 @@ func answerBackupError(c *gin.Context, err error) {
 		status, reason = http.StatusNotFound, "not_found"
 	case errors.Is(err, services.ErrBackupIncomplete):
 		status, reason = http.StatusUnprocessableEntity, "incomplete"
+	case errors.Is(err, services.ErrRestoreUnknown):
+		reason = "unknown"
 	case errors.Is(err, services.ErrRestoreFailed):
 	default:
 		log.Printf("backup: %v", err)

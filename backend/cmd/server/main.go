@@ -52,6 +52,7 @@ func main() {
 	r.Use(middleware.CORSMiddleware())
 
 	api := r.Group("/api")
+	api.Use(adminHandler.HoldDuringRestore)
 	{
 		// Auth routes (public)
 		auth := api.Group("/auth")

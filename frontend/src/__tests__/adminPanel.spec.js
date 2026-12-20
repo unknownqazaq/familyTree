@@ -59,7 +59,9 @@ describe('AdminPanel: restore', () => {
     [{ status: 422, data: { reason: 'incomplete' } }, 'Копия неполная'],
     [{ status: 409, data: { reason: 'busy' } }, 'Попробуйте через минуту'],
     [{ status: 500, data: { reason: 'failed', error: 'restore failed' } }, 'База не изменилась'],
-    [undefined, 'Сервер не ответил'],
+    [{ status: 500, data: { reason: 'unknown' } }, 'Неизвестно, восстановилась ли база'],
+    [{ status: 502, data: '<html>' }, 'Неизвестно, восстановилась ли база'],
+    [undefined, 'Неизвестно, восстановилась ли база'],
   ])('explains a failure: %o', async (response, text) => {
     api.post.mockRejectedValue({ response })
     await panel()
