@@ -76,7 +76,7 @@ func answerDecision(c *gin.Context, err error, message, failure string) {
 	switch {
 	case err == nil:
 		c.JSON(http.StatusOK, gin.H{"message": message})
-	case errors.Is(err, services.ErrPersonChanged):
+	case errors.Is(err, services.ErrPersonChanged), errors.Is(err, services.ErrInRequest):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.As(err, &blocked):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "reason": blocked.Reason})

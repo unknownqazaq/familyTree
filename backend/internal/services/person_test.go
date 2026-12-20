@@ -27,6 +27,7 @@ type mockPersonRepo struct {
 	onConflict      func()
 	notes           map[int]*models.ModerationNote
 	deleteRequests  map[int]int
+	inRequest       map[int]bool
 	onceShown       map[int]bool
 	beforeDelete    func()
 	snapshots       map[int]*models.PersonSnapshot
@@ -94,9 +95,14 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 	return nil
 }
 
+func (m *mockPersonRepo) InOpenRequest(id int) (bool, error) { return m.inRequest[id], nil }
+
 func (m *mockPersonRepo) Update(p *models.Person, by repository.Editor) error {
 	m.updateCalls++
 	m.lastEditor = by
+	if m.inRequest[p.ID] {
+		return repository.ErrInRequest
+	}
 	if m.updateCalls <= m.conflicts {
 		if m.onConflict != nil {
 			m.onConflict()
@@ -1159,5 +1165,19 @@ func TestUpdate_WifeUnderFemaleRejected(t *testing.T) {
 	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "admin")
 	if err == nil || err.Error() != "wife's parent must be male" {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_InRequestIsPassedThrough(t *testing.T) {
+	repo := newMockRepo()
+	repo.inRequest = map[int]bool{1: true}
+	svc := NewPersonService(repo)
+	name := "Updated"
+	_, err := svc.Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user")
+	if !errors.Is(err, repository.ErrInRequest) {
+		t.Fatalf("want ErrInRequest, got %v", err)
+	}
+	if p, err := svc.Get(1, 1, "user"); err != nil || !p.InRequest {
+		t.Fatalf("Get: in_request = %v (%v), want true", p != nil && p.InRequest, err)
 	}
 }

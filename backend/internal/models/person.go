@@ -26,6 +26,8 @@ type Person struct {
 	ModerationNote *ModerationNote `json:"moderation_note,omitempty" db:"-"`
 	// DeletionRequested, for the same callers: a moderator is to decide.
 	DeletionRequested bool `json:"deletion_requested,omitempty" db:"-"`
+	// InRequest: part of an open change request, so it cannot be moved or deleted.
+	InRequest bool `json:"in_request,omitempty" db:"-"`
 	// DeleteNeedsReview: the caller can only ask a moderator to delete it.
 	DeleteNeedsReview bool `json:"delete_needs_review,omitempty" db:"-"`
 }

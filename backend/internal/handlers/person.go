@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -108,6 +109,9 @@ func (h *PersonHandler) UpdatePerson(c *gin.Context) {
 
 	if err != nil {
 		status := personErrStatus(err)
+		if errors.Is(err, services.ErrInRequest) {
+			status = http.StatusConflict
+		}
 		switch err.Error() {
 		case "person not found":
 			status = http.StatusNotFound
@@ -142,6 +146,9 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 
 func answerDeleteError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
+	if errors.Is(err, services.ErrInRequest) {
+		status = http.StatusConflict
+	}
 	switch err.Error() {
 	case services.ErrHasWives.Error():
 		status = http.StatusConflict

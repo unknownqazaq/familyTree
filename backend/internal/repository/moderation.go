@@ -55,6 +55,11 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		if !old.UpdatedAt.Equal(person.UpdatedAt) {
 			return ErrPersonChanged
 		}
+		if moved(&old, person) {
+			if err := lockedBy(tx, person.ID); err != nil {
+				return err
+			}
+		}
 		if !by.Staff || old.Status != person.Status {
 			if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {
 				return err
@@ -70,6 +75,19 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		}
 		return updatePerson(tx, old.ParentID, person)
 	})
+}
+
+// moved: the save would change where the person stands or who sees it.
+func moved(old, person *models.Person) bool {
+	return !sameParent(old.ParentID, person.ParentID) || old.Access != person.Access ||
+		old.Status != person.Status || old.Kind != person.Kind
+}
+
+func sameParent(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // trackEdit keeps the review of a live record in step with this save: an
@@ -197,8 +215,9 @@ func (r *PersonRepository) Reject(id int, version time.Time, note *string) error
 // decide never touches access: a record made private meanwhile is not pending
 // for anyone and must not become public by a click in the queue.
 func decide(tx *sqlx.Tx, status string, id int, version time.Time) error {
-	res, err := tx.Exec(`UPDATE persons SET status = $2, updated_at = NOW()
-		WHERE id = $1 AND status = 'pending' AND access = 'public' AND updated_at = $3`, id, status, version)
+	res, err := tx.Exec(`UPDATE persons p SET status = $2, updated_at = NOW()
+		WHERE id = $1 AND status = 'pending' AND access = 'public' AND updated_at = $3
+		AND `+notLockedSQL, id, status, version)
 	if err != nil {
 		return err
 	}
@@ -271,10 +290,11 @@ func (r *PersonRepository) RevertEdit(person *models.Person, version time.Time, 
 func (r *PersonRepository) ModerationCounts() (models.ModerationCounts, error) {
 	var c models.ModerationCounts
 	err := r.db.Get(&c, `SELECT
-		(SELECT COUNT(*) FROM persons WHERE status = 'pending' AND access = 'public') AS pending,
+		(SELECT COUNT(*) FROM persons p WHERE p.status = 'pending' AND p.access = 'public' AND `+notLockedSQL+`) AS pending,
 		(SELECT COUNT(*) FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id
 			WHERE p.status = 'published' AND p.access = 'public') AS edits,
-		(SELECT COUNT(*) FROM person_delete_requests) AS deletions`)
+		(SELECT COUNT(*) FROM person_delete_requests) AS deletions,
+		(SELECT COUNT(*) FROM change_requests WHERE status = 'open') AS requests`)
 	return c, err
 }
 
@@ -352,7 +372,7 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 	rows := []moderationRow{}
 	if err := r.db.Select(&rows, `SELECT p.*, u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM persons p LEFT JOIN users u ON u.id = p.created_by
-		WHERE p.status = 'pending' AND p.access = 'public' ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
+		WHERE p.status = 'pending' AND p.access = 'public' AND `+notLockedSQL+` ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
 	r.setRowCounts(rows)

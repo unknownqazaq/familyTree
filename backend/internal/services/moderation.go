@@ -26,6 +26,7 @@ const (
 var (
 	ErrNoteTooLong   = errors.New("note too long")
 	ErrPersonChanged = repository.ErrPersonChanged
+	ErrInRequest     = repository.ErrInRequest
 )
 
 // CannotRevertError carries one of the Revert* reasons.

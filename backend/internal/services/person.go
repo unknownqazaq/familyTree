@@ -21,6 +21,7 @@ type PersonRepository interface {
 	RequestDelete(id, userID int) error
 	CancelDelete(id int) error
 	HasDeleteRequest(id int) (bool, error)
+	InOpenRequest(id int) (bool, error)
 	GetDeletions(limit int) ([]models.DeletionItem, error)
 	ApproveDelete(id int, version time.Time, children int) error
 	RefuseDelete(id int, version time.Time, note *string) error
@@ -106,6 +107,7 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		// A failed read only hides the note; the record itself is fine.
 		person.ModerationNote, _ = s.repo.GetModerationNote(person.ID)
 		person.DeletionRequested, _ = s.repo.HasDeleteRequest(person.ID)
+		person.InRequest, _ = s.repo.InOpenRequest(person.ID)
 		if !isStaff(role) {
 			person.DeleteNeedsReview, _ = s.repo.WasShown(person.ID)
 		}
@@ -273,7 +275,7 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 	}
 
 	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {
-		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) {
+		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) || errors.Is(err, repository.ErrInRequest) {
 			return nil, err
 		}
 		return nil, errors.New("failed to update person")
@@ -431,7 +433,7 @@ func (s *PersonService) deleteOnce(id, userID int, role string) (requested bool,
 		}
 	}
 	if err != nil {
-		if errors.Is(err, ErrPersonChanged) {
+		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrInRequest) {
 			return false, err
 		}
 		return false, errors.New("failed to delete person")

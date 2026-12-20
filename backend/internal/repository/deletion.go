@@ -20,6 +20,9 @@ func (r *PersonRepository) Delete(id int) error {
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
 			return err
 		}
+		if err := lockedBy(tx, id); err != nil {
+			return err
+		}
 		return deletePerson(tx, id)
 	})
 }
@@ -34,6 +37,9 @@ func (r *PersonRepository) DeleteUnpublished(id int) error {
 		}
 		if shown {
 			return ErrPersonChanged
+		}
+		if err := lockedBy(tx, id); err != nil {
+			return err
 		}
 		return deletePerson(tx, id)
 	})
@@ -86,6 +92,9 @@ func (r *PersonRepository) RequestDelete(id, userID int) error {
 		if !shown {
 			return ErrPersonChanged
 		}
+		if err := lockedBy(tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1 AND action = 'kept'", id); err != nil {
 			return err
 		}
@@ -124,6 +133,9 @@ func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int
 			return err
 		}
 		if _, err := lockVersion(tx, id, version); err != nil {
+			return err
+		}
+		if err := lockedBy(tx, id); err != nil {
 			return err
 		}
 		if err := settleDeletion(tx, id); err != nil {

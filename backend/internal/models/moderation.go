@@ -160,4 +160,5 @@ type ModerationCounts struct {
 	Pending   int `json:"pending" db:"pending"`
 	Edits     int `json:"edits" db:"edits"`
 	Deletions int `json:"deletions" db:"deletions"`
+	Requests  int `json:"requests" db:"requests"`
 }
