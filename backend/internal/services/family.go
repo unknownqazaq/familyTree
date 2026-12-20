@@ -20,7 +20,11 @@ var (
 	ErrFamilyChanged = repository.ErrFamilyChanged
 )
 
-const maxSourceLen = 500
+const (
+	maxSourceLen = 500
+	// maxFamilyRefs bounds how many people one save can name, and so lock.
+	maxFamilyRefs = 1000
+)
 
 // FamilyService reads and edits a family as one thing.
 type FamilyService struct {
@@ -48,7 +52,7 @@ func (s *FamilyService) Save(id int, base string, source *string, ops []models.F
 		}
 		source = &trimmed
 	}
-	if len(ops) > maxFamilyChanges { // before anyone is locked for them
+	if len(ops) > maxFamilyChanges || countRefs(ops) > maxFamilyRefs {
 		return repository.SaveResult{}, &FamilyError{Code: "too_many"}
 	}
 	v := familyViewer(userID, role)
@@ -68,6 +72,21 @@ func (s *FamilyService) Save(id int, base string, source *string, ops []models.F
 		}
 	}
 	return result, err
+}
+
+// countRefs counts the mentions of people, repeated ones included.
+func countRefs(ops []models.FamilyChange) int {
+	n := 0
+	for _, op := range ops {
+		if op.ID != 0 {
+			n++
+		}
+		if op.Parent != nil {
+			n++
+		}
+		n += len(op.Children)
+	}
+	return n
 }
 
 // familyViewer also names the staff member: the family tells them which people

@@ -3,8 +3,10 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -131,11 +133,32 @@ func TestSaveFamily_Statuses(t *testing.T) {
 		{"failure", "/x/5", ok, errors.New("pq: secret detail"), 500, `{"error":"failed to save family"}`},
 		{"bad id", "/x/99999999999", ok, nil, 400, `{"error":"invalid id"}`},
 		{"no body", "/x/5", "", nil, 400, ""},
+		{"huge body", "/x/5", `{"base":"` + strings.Repeat("a", 1<<20) + `"}`, nil, 413, `{"error":"request too large"}`},
 	} {
 		w := put(&familyRepo{err: tc.err}, "user", tc.path, tc.body)
 		if w.Code != tc.code || tc.want != "" && w.Body.String() != tc.want {
 			t.Errorf("%s: %d %s, want %d %s", tc.name, w.Code, w.Body, tc.code, tc.want)
 		}
+	}
+
+	refs := func(n int) string {
+		return `{"changes":[{"op":"order","parent":{"id":5},"children":[` + strings.TrimSuffix(strings.Repeat(`{"key":"k"},`, n-1), ",") + `]}]}`
+	}
+	for n, reached := range map[int]bool{1000: true, 1001: false} {
+		repo := &familyRepo{}
+		w := put(repo, "user", "/x/5", refs(n))
+		if w.Code != 400 || strings.Contains(w.Body.String(), "too_many") == reached || (repo.save.ID != 0) != reached {
+			t.Errorf("%d references: %d %s, reached the repository: %v", n, w.Code, w.Body, repo.save.ID != 0)
+		}
+	}
+
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	put(&familyRepo{err: errors.New("put cause")}, "user", "/x/5", ok)
+	getFamily(&familyRepo{err: errors.New("get cause")}, "user", "/x/5")
+	if !strings.Contains(logged.String(), "put cause") || !strings.Contains(logged.String(), "get cause") {
+		t.Errorf("logged %q", logged.String())
 	}
 
 	for role, staff := range map[string]bool{"user": false, "staff": true, "admin": true} {

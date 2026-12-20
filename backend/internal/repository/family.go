@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"family-tree/internal/models"
 
@@ -41,9 +42,7 @@ func loadFamily(q sqlx.Ext, id int, v Viewer) (*models.Family, error) {
 		return nil, err
 	}
 	f := &models.Family{Wives: []models.FamilyMember{}, Children: []models.FamilyMember{}, Changes: []models.RequestItem{}}
-	memberIDs := make([]int, len(members))
-	for i, m := range members {
-		memberIDs[i] = m.ID
+	for _, m := range members {
 		switch {
 		case m.ID == head:
 			f.Head = m
@@ -66,7 +65,7 @@ func loadFamily(q sqlx.Ext, id int, v Viewer) (*models.Family, error) {
 		if f.Request, err = openRequest(q, head, v); err != nil {
 			return nil, err
 		}
-		if f.Changes, err = openChanges(q, head, memberIDs, v); err != nil {
+		if f.Changes, err = openChanges(q, f, v); err != nil {
 			return nil, err
 		}
 	}
@@ -199,8 +198,28 @@ type itemRow struct {
 	AfterJSON  []byte `db:"after_json"`
 }
 
+// ofFamilySQL: the open item i of request q by the user is shown with a family,
+// so a save of that family replaces it. Everyone who reads or drops such items
+// must ask in these words, or a save would drop what nobody was shown. An
+// 'order' is of the family whose children it puts in order, not of every family
+// that its person is in. Its arguments are those of familyItemArgs, $1 to $4.
+const ofFamilySQL = `(q.author_id = $2 AND q.status = 'open' AND i.action IN ('change','delete','order')
+	AND (i.family_id = $1 OR i.person_id = ANY(CASE WHEN i.action = 'order' THEN $4::int[] ELSE $3::int[] END)))`
+
+func familyItemArgs(f *models.Family, user int) []any {
+	parents := []int{f.Head.ID}
+	for _, w := range f.Wives {
+		parents = append(parents, w.ID)
+	}
+	members := slices.Clone(parents)
+	for _, c := range f.Children {
+		members = append(members, c.ID)
+	}
+	return []any{f.Head.ID, user, pq.Array(members), pq.Array(parents)}
+}
+
 // openChanges returns the user's open changes about the family or its members.
-func openChanges(q sqlx.Queryer, head int, members []int, v Viewer) ([]models.RequestItem, error) {
+func openChanges(q sqlx.Queryer, f *models.Family, v Viewer) ([]models.RequestItem, error) {
 	family, _ := v.VisibleCond("f", 2)
 	person, _ := v.VisibleCond("p", 2)
 	rows := []itemRow{}
@@ -210,9 +229,8 @@ func openChanges(q sqlx.Queryer, head int, members []int, v Viewer) ([]models.Re
 		JOIN change_requests q ON q.id = i.request_id
 		LEFT JOIN persons f ON f.id = i.family_id AND %s
 		LEFT JOIN persons p ON p.id = i.person_id AND %s
-		WHERE q.author_id = $2 AND q.status = 'open' AND i.action IN ('change','delete','order')
-			AND (i.family_id = $1 OR i.person_id = ANY($3))
-		ORDER BY i.id`, family, person), head, v.UserID, pq.Array(members)); err != nil {
+		WHERE %s
+		ORDER BY i.id`, family, person, ofFamilySQL), familyItemArgs(f, v.UserID)...); err != nil {
 		return nil, err
 	}
 	items := make([]models.RequestItem, len(rows))

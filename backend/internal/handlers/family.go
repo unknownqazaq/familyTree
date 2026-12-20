@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -10,6 +11,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// maxFamilyBody is far above 300 changes with the longest names.
+const maxFamilyBody = 1 << 20
 
 type FamilyHandler struct {
 	familyService *services.FamilyService
@@ -30,6 +34,7 @@ func (h *FamilyHandler) GetFamily(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		log.Printf("get family %d: %v", id, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get family"})
 		return
 	}
@@ -52,7 +57,13 @@ func (h *FamilyHandler) SaveFamily(c *gin.Context) {
 		return
 	}
 	var req SaveFamilyRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFamilyBody)
 	if err := c.ShouldBindJSON(&req); err != nil {
+		var large *http.MaxBytesError
+		if errors.As(err, &large) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request too large"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -68,6 +79,7 @@ func (h *FamilyHandler) SaveFamily(c *gin.Context) {
 	case errors.Is(err, services.ErrFamilyChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
+		log.Printf("save family %d: %v", id, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save family"})
 	}
 }

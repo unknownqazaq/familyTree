@@ -763,3 +763,153 @@ func TestSave_DeletingFromTheOldQueueNeedsNoRequest(t *testing.T) {
 		t.Error("a request was made")
 	}
 }
+
+// The order of a child's children belongs to the child's family: the panel of
+// the grandfather does not show it, so saving there must not drop it.
+func TestSave_OrderOfAnotherFamilyStays(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	father, brother := f.live("Father", head), f.live("Brother", head)
+	a, b := f.live("A", father), f.live("B", father)
+	order := opOrder(toID(father), models.Ref{ID: b}, models.Ref{ID: a})
+	req := *f.save(father, uAuthor, order).RequestID
+	base := f.family(head, uAuthor)
+	if len(base.Changes) != 0 {
+		t.Errorf("the grandfather's family shows %+v", base.Changes)
+	}
+	f.save(head, uAuthor, opRename(brother))
+	if f.status(req) != "open" {
+		t.Fatal("the order is withdrawn")
+	}
+	f.wantLines(req, "order Father")
+	if got := f.family(father, uAuthor).Changes; len(got) != 1 || got[0].Action != "order" {
+		t.Fatalf("the father's family shows %+v", got)
+	}
+
+	// The order of a wife's children is of her husband's family.
+	wife := f.save(father, uStaff, opAddWife("w", toID(father))).Created["w"]
+	c, d := f.live("C", wife), f.live("D", wife)
+	full := opOrder(toID(father), models.Ref{ID: wife}, models.Ref{ID: b}, models.Ref{ID: a})
+	f.save(father, uAuthor, full, opOrder(toID(wife), models.Ref{ID: d}, models.Ref{ID: c}))
+	f.db.MustExec("UPDATE change_items SET family_id = NULL") // so only the person tells
+	if h, p := f.family(head, uAuthor).Changes, f.family(father, uAuthor).Changes; len(h) != 1 || h[0].Action != "change" || len(p) != 2 {
+		t.Errorf("the grandfather's family shows %+v, the father's %+v", h, p)
+	}
+	f.save(father, uAuthor, full)
+	f.wantLines(req, "order Father")
+}
+
+// soon fails when fn waits for a lock that the test holds.
+func (f *famFx) soon(fn func() error) error {
+	f.t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(3 * time.Second):
+		f.t.Fatal("waits for a lock")
+		return nil
+	}
+}
+
+// hold locks the people, and all saves with the advisory lock, until the test ends.
+func (f *famFx) hold(saves bool, people ...int) {
+	f.t.Helper()
+	tx := f.db.MustBegin()
+	f.t.Cleanup(func() { tx.Rollback() }) //nolint:errcheck // nothing to keep
+	if saves {
+		tx.MustExec("SELECT pg_advisory_xact_lock(20261220)")
+	}
+	for _, id := range people {
+		tx.MustExec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id)
+	}
+}
+
+func TestSave_RefusesWithoutLocks(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a := f.live("A", head)
+	hidden := f.add(uOther, "Hidden", 0, "private", "published")
+	base := f.family(head, uAuthor).Version
+	f.hold(true, head, a, hidden)
+	try := func(id int, base string, ops ...models.FamilyChange) error {
+		t.Helper()
+		return f.soon(func() error {
+			_, err := f.svc.Save(id, base, nil, ops, uAuthor, "user")
+			return err
+		})
+	}
+	if err := try(head, "old", opRename(a)); !errors.Is(err, ErrFamilyChanged) {
+		t.Errorf("stale: %v", err)
+	}
+	if err := try(hidden, "old", opRename(a)); !errors.Is(err, ErrNotVisible) {
+		t.Errorf("hidden family: %v", err)
+	}
+	children := make([]models.Ref, maxFamilyRefs)
+	for i := range children {
+		children[i].ID = i + 1
+	}
+	f.refused(try(head, base, opOrder(toID(head), children...)), "too_many", models.Ref{})
+}
+
+func TestSave_HiddenAreNotLocked(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	a, b := f.live("A", head), f.live("B", head)
+	hidden := f.add(uOther, "Hidden", head, "private", "published")
+	f.hold(false, hidden)
+	for name, tc := range map[string]struct {
+		op  models.FamilyChange
+		ref models.Ref
+	}{
+		"change":    {opRename(hidden), models.Ref{ID: hidden}},
+		"delete":    {opDelete(hidden), models.Ref{ID: hidden}},
+		"parent":    {opMove(a, toID(hidden)), models.Ref{ID: a}},
+		"order of":  {opOrder(toID(hidden)), models.Ref{ID: hidden}},
+		"in order":  {opOrder(toID(head), models.Ref{ID: hidden}), models.Ref{ID: head}},
+		"new under": {opAdd("n", toID(hidden)), models.Ref{Key: "n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &famFx{t, f.db, f.repo, f.svc}
+			f.refused(f.soon(func() error {
+				_, err := f.try(head, uAuthor, tc.op)
+				return err
+			}), "bad_ref", tc.ref)
+		})
+	}
+	// Nor when the family is saved and nothing happens to them.
+	f.must(f.soon(func() error {
+		_, err := f.try(head, uAuthor, opRename(a), opOrder(toID(head), models.Ref{ID: b}, models.Ref{ID: a}))
+		return err
+	}))
+}
+
+// A hidden child that comes to light while the deletion waits for it counts.
+func TestSave_ChildShownMeanwhileStopsDeletion(t *testing.T) {
+	f := newFamFx(t)
+	head := f.live("Head", 0)
+	mine := f.add(uAuthor, "Mine", head, "private", "published")
+	child := f.add(uOther, "Child", mine, "public", "pending")
+	tx := f.db.MustBegin()
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+	tx.MustExec("UPDATE persons SET status = 'published' WHERE id = $1", child)
+	base := f.family(head, uAuthor).Version
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.Save(head, base, nil, planOps{opDelete(mine)}, uAuthor, "user")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	f.must(tx.Commit())
+	if err := <-done; !errors.Is(err, ErrFamilyChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	if p := f.person(child).ParentID; p == nil || *p != mine {
+		t.Error("the child lost its father")
+	}
+}

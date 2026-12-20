@@ -53,8 +53,17 @@ func (r *PersonRepository) SaveFamily(save FamilySave, plan func(*models.Family,
 		created: map[string]int{},
 		touched: map[int]bool{},
 	}
+	// Whoever is late or not allowed to look is refused before anyone is locked.
+	// The answer that counts is the one after the locks.
+	seen, err := r.GetFamily(save.ID, s.viewer)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	if seen.Version != save.Base {
+		return SaveResult{}, ErrFamilyChanged
+	}
 	var requestID *int
-	err := r.inTx(func(tx *sqlx.Tx) error {
+	err = r.inTx(func(tx *sqlx.Tx) error {
 		s.tx = tx
 		refs := refIDs(save.Ops)
 		head, err := lockFamily(tx, save.ID, refs, s.viewer)
@@ -77,6 +86,9 @@ func (r *PersonRepository) SaveFamily(save FamilySave, plan func(*models.Family,
 			return err
 		}
 		if err := s.loadStored(p.Steps); err != nil {
+			return err
+		}
+		if err := lockChildren(tx, p.Steps); err != nil {
 			return err
 		}
 		for _, step := range p.Steps {
@@ -116,11 +128,13 @@ func stepRef(c models.FamilyChange) models.Ref {
 	return models.Ref{ID: c.ID}
 }
 
-// refIDs returns the existing people whom the changes name.
+// refIDs returns the ids that the changes name, each once.
 func refIDs(ops []models.FamilyChange) []int {
 	ids := []int{}
+	seen := map[int]bool{}
 	add := func(id int) {
-		if id > 0 && id <= math.MaxInt32 { // ids are 32-bit: there is nobody else
+		if id > 0 && id <= math.MaxInt32 && !seen[id] { // ids are 32-bit: there is nobody else
+			seen[id] = true
 			ids = append(ids, id)
 		}
 	}
@@ -136,8 +150,9 @@ func refIDs(ops []models.FamilyChange) []int {
 	return ids
 }
 
-// lockFamily locks everyone a save may change or name in a request, hidden
-// people included: the head, then the rest by id. It returns the head.
+// lockFamily locks the family and the named people with their parents, as far
+// as v sees them: the head, then the rest by id. An id that v does not see is
+// left alone like one that does not exist. It returns the head.
 func lockFamily(tx *sqlx.Tx, id int, refs []int, v Viewer) (int, error) {
 	if _, err := tx.Exec("SELECT pg_advisory_xact_lock($1)", moveLock); err != nil {
 		return 0, err
@@ -149,16 +164,22 @@ func lockFamily(tx *sqlx.Tx, id int, refs []int, v Viewer) (int, error) {
 	if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", head); err != nil {
 		return 0, err
 	}
+	p, uses := v.VisibleCond("p", 3)
+	n, _ := v.VisibleCond("n", 3)
+	w, _ := v.VisibleCond("w", 3)
+	args := []any{pq.Array(append(refs, head)), head}
+	if uses {
+		args = append(args, v.UserID)
+	}
+	query := fmt.Sprintf(`WITH named AS (SELECT n.id, n.parent_id FROM persons n WHERE n.id = ANY($1) AND %s)
+		SELECT p.id FROM persons p
+		WHERE %s AND (p.id IN (SELECT id FROM named) OR p.id IN (SELECT parent_id FROM named) OR p.parent_id = $2
+			OR p.parent_id IN (SELECT w.id FROM persons w WHERE w.parent_id = $2 AND w.kind = 'wife' AND %s))`, n, p, w)
 	locked := map[int]bool{head: true}
 	// Again until nobody is new: a child may appear while the locks are awaited.
 	for {
 		var ids, missing []int
-		if err := tx.Select(&ids, `WITH named AS (SELECT id, parent_id FROM persons WHERE id = ANY($1))
-			SELECT p.id FROM persons p
-			WHERE p.id IN (SELECT id FROM named) OR p.id IN (SELECT parent_id FROM named)
-				OR p.parent_id IN (SELECT id FROM named)
-				OR p.parent_id IN (SELECT w.id FROM persons w WHERE w.parent_id = $2 AND w.kind = 'wife')`,
-			pq.Array(append(refs, head)), head); err != nil {
+		if err := tx.Select(&ids, query, args...); err != nil {
 			return 0, err
 		}
 		for _, id := range ids {
@@ -174,6 +195,20 @@ func lockFamily(tx *sqlx.Tx, id int, refs []int, v Viewer) (int, error) {
 			return 0, err
 		}
 	}
+}
+
+// lockChildren locks all the children, hidden ones too, of those who are
+// deleted or whose children are put in order at once: these steps change them.
+func lockChildren(tx *sqlx.Tx, steps []models.PlanStep) error {
+	parents := []int{}
+	for _, step := range steps {
+		ref := stepRef(step.Change)
+		if step.Mode == models.ModeDirect && ref.ID != 0 && (step.Change.Op == "delete" || step.Change.Op == "order") {
+			parents = append(parents, ref.ID)
+		}
+	}
+	_, err := tx.Exec("SELECT 1 FROM persons WHERE parent_id = ANY($1) ORDER BY id FOR UPDATE", pq.Array(parents))
+	return err
 }
 
 // peopleAround returns the named people with everyone above them and their
@@ -229,10 +264,6 @@ func (s *familySaver) loadStored(steps []models.PlanStep) error {
 	if s.by.Staff {
 		return nil
 	}
-	members := []int{s.family.Head.ID}
-	for _, m := range append(append([]models.FamilyMember{}, s.family.Wives...), s.family.Children...) {
-		members = append(members, m.ID)
-	}
 	named := []int{}
 	for _, step := range steps {
 		if id := stepRef(step.Change).ID; id != 0 {
@@ -240,11 +271,11 @@ func (s *familySaver) loadStored(steps []models.PlanStep) error {
 		}
 	}
 	if err := s.tx.Select(&s.stored, `SELECT i.id, i.request_id, i.action, i.person_id, i.before, i.after,
-			(i.family_id = $2 OR i.person_id = ANY($3)) IS TRUE AS shown
+			`+ofFamilySQL+` IS TRUE AS shown
 		FROM change_items i JOIN change_requests q ON q.id = i.request_id
-		WHERE q.author_id = $1 AND q.status = 'open' AND i.action IN ('change','delete','order')
-			AND (i.family_id = $2 OR i.person_id = ANY($3) OR i.person_id = ANY($4))
-		ORDER BY i.id`, s.by.UserID, s.family.Head.ID, pq.Array(members), pq.Array(named)); err != nil {
+		WHERE `+ofFamilySQL+` OR q.author_id = $2 AND q.status = 'open'
+			AND i.action IN ('change','delete','order') AND i.person_id = ANY($5)
+		ORDER BY i.id`, append(familyItemArgs(s.family, s.by.UserID), pq.Array(named))...); err != nil {
 		return err
 	}
 	for _, item := range s.stored {
@@ -497,6 +528,15 @@ func (s *familySaver) remove(p *models.Person, mode string) error {
 	}
 	if err := s.notForeign(p.ID); err != nil {
 		return err
+	}
+	// The plan has moved or deleted every child that it knew of. Another one in
+	// sight was hidden when the family was read.
+	left, err := s.childrenInOrder(p.ID)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		return ErrFamilyChanged
 	}
 	if !s.by.Staff {
 		s.take(p.ID, false)
