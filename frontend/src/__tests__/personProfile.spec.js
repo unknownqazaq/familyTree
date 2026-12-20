@@ -336,11 +336,12 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(toggle.text()).toContain('Показать')
     expect(chipNames('siblings')).toEqual([])
-    expect(sibs.find(`#${toggle.attributes('aria-controls')}`).exists()).toBe(false)
+    expect(toggle.attributes('aria-controls')).toBeUndefined() // nothing rendered to control yet
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('true')
     expect(toggle.text()).toContain('Скрыть')
     expect(chipNames('siblings')).toEqual(['Біләл', 'Қасен'])
+    expect(toggle.attributes('aria-controls')).toBeTruthy()
     expect(sibs.find(`#${toggle.attributes('aria-controls')}`).exists()).toBe(true)
   })
 

@@ -527,6 +527,10 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .relation__lca-pill {
+  /* an <a> is inline: make it a block so the ellipsis works wherever it sits */
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
   align-self: center;
   max-width: 100%;
   overflow: hidden;

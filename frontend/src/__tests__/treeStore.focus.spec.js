@@ -87,9 +87,39 @@ describe('loadDescendantCount', () => {
   })
 
   it('leaves the record alone when the answer has no count (old backend) or the request fails', async () => {
+    const snapshot = JSON.parse(JSON.stringify(store.persons))
     await store.loadDescendantCount(4)
-    expect('descendants_count' in store.persons.find((p) => p.id === 4)).toBe(false)
+    expect(store.persons).toEqual(snapshot) // no field added, no other record touched
     await expect(store.loadDescendantCount(999)).resolves.toBeUndefined()
+    expect(store.persons).toEqual(snapshot)
+    // a failing request (not just a missing field) keeps the record too
+    api.get.mockImplementation(async () => { throw new Error('boom') })
+    await expect(store.loadDescendantCount(4)).resolves.toBeUndefined()
+    expect(store.persons).toEqual(snapshot)
+  })
+
+  it('an older answer for the same id never overwrites a newer one', async () => {
+    const resolvers = []
+    api.get.mockImplementation(() => new Promise((r) => resolvers.push(r)))
+    const older = store.loadDescendantCount(4)
+    const newer = store.loadDescendantCount(4)
+    resolvers[1]({ data: { id: 4, descendants_count: 20 } })
+    await newer
+    resolvers[0]({ data: { id: 4, descendants_count: 10 } })
+    await older
+    expect(store.persons.find((p) => p.id === 4).descendants_count).toBe(20)
+  })
+
+  it('answers for different ids do not cancel each other', async () => {
+    const resolvers = {}
+    api.get.mockImplementation((url) => new Promise((r) => (resolvers[url] = r)))
+    const a = store.loadDescendantCount(4)
+    const b = store.loadDescendantCount(6)
+    resolvers['/persons/4']({ data: { id: 4, descendants_count: 1 } })
+    resolvers['/persons/6']({ data: { id: 6, descendants_count: 2 } })
+    await Promise.all([a, b])
+    expect(store.persons.find((p) => p.id === 4).descendants_count).toBe(1)
+    expect(store.persons.find((p) => p.id === 6).descendants_count).toBe(2)
   })
 
   it('drops an answer that arrives after a store reset', async () => {

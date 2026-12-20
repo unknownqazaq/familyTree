@@ -25,10 +25,14 @@ func openTestDB(t *testing.T) *sqlx.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { admin.Close() })
 	schema := fmt.Sprintf("t_%d", rand.Int63())
 	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
+	// Registered right away so a later setup failure doesn't leak the schema
+	// (cleanups run last-in first-out: this runs before admin.Close).
+	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -40,11 +44,7 @@ func openTestDB(t *testing.T) *sqlx.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		db.Close()
-		admin.Exec("DROP SCHEMA " + schema + " CASCADE")
-		admin.Close()
-	})
+	t.Cleanup(func() { db.Close() }) // before the DROP, which would wait on its connections
 	if err := migrate.Run(db, "../../migrations"); err != nil {
 		t.Fatal(err)
 	}

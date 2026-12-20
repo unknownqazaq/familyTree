@@ -175,7 +175,7 @@
                 type="button"
                 class="profile__sibs-toggle"
                 :aria-expanded="sibsOpen ? 'true' : 'false'"
-                :aria-controls="sibsListId"
+                :aria-controls="sibsOpen && sibs.state === 'ready' ? sibsListId : undefined"
                 @click="sibsOpen = !sibsOpen"
               >
                 {{ sibsOpen ? t('profile.hideList') : t('profile.showList') }}

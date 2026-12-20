@@ -555,12 +555,19 @@ describe('RelationPage on phone (RelationPhone)', () => {
     expect(headline().exists()).toBe(false)
     const pill = wrapper.find('.relation__lca-pill')
     expect(pill.text()).toBe('Байғазы')
-    expect(pill.attributes('href')).toBe('/person/' + pill.attributes('href').split('/').pop())
+    expect(pill.attributes('href')).toBe('/person/110') // Байғазы, the common ancestor
+    expect(pill.attributes('title')).toBe('Байғазы')
     expect(wrapper.find('tr.relation-table__row--ancestor').exists()).toBe(false)
     const links = wrapper.findAll('tbody tr.relation-table__row a')
     expect(links.length).toBeGreaterThan(0)
     for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
     expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
+  })
+
+  it('grid numbering starts at the first line generation (the ancestor row is gone)', async () => {
+    await mountAsPhone('/relation?a=1012&b=610')
+    const nums = wrapper.findAll('tbody tr.relation-table__row').map((r) => r.find('th').text())
+    expect(nums).toEqual(['8', '9', '10', '11', '12', '13'])
   })
 
   it('ancestor as one side: keeps the headline (no summary), single line of chips, no pill', async () => {

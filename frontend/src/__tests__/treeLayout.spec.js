@@ -261,6 +261,15 @@ describe('focusBox', () => {
     const top = find(layout, 100)
     expect(box.y).toBe(top.y - top.h / 2)
   })
+
+  it('a selected root counts the other visible roots as its siblings', () => {
+    const layout = layoutFor(9)
+    const box = focusBox(layout, 9)
+    const other = find(layout, 1)
+    expect(other.parentId).toBeNull()
+    expect(box.y).toBeLessThanOrEqual(other.y - other.h / 2)
+    expect(box.y + box.h).toBeGreaterThanOrEqual(other.y + other.h / 2)
+  })
 })
 
 describe('fitToBox', () => {

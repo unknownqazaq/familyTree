@@ -127,7 +127,7 @@ watch(
 .confirm-scrim {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45); /* same scrim as SearchOverlay, both themes */
+  background: rgba(0, 0, 0, 0.45); /* full-screen, also over the header (SearchOverlay dims below it with --scrim) */
 }
 .confirm-panel {
   position: relative;
