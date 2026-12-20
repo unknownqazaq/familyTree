@@ -8,8 +8,8 @@
 <script setup>
 /**
  * Why a record of an open request cannot be moved, hidden or deleted here, or
- * have somebody added under it (`adding`), and where it can be: the author of the request in the family panel, staff once
- * they decide it. `person.request_mine` (GET /persons/:id) says whose it is:
+ * have somebody added under it (`adding`), and where it can be: the author of
+ * the request in the family panel, staff once they decide it. `person.request_mine` (GET /persons/:id) says whose it is:
  * the creator and the editors of a record may each have sent it.
  */
 import { computed } from 'vue'
