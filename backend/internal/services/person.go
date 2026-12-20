@@ -31,6 +31,7 @@ type PersonRepository interface {
 	IsEditor(personID, userID int) (bool, error)
 	CanAccess(personID, userID int) (bool, error)
 	Counts(id int, v repository.Viewer) (children, descendants int, err error)
+	HasVisibleChildren(id int, v repository.Viewer) (bool, error)
 }
 
 // UserRepository defines the data-access contract for the User aggregate.
@@ -82,13 +83,7 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		}
 	}
 
-	// Counts follow the caller's visibility. Errors are non-fatal: the optional
-	// fields are simply omitted and has_children falls back to the repo value.
-	if children, descendants, err := s.repo.Counts(person.ID, repository.ViewerFor(userID, role)); err == nil {
-		person.ChildrenCount = &children
-		person.DescendantsCount = &descendants
-		person.HasChildren = children > 0
-	}
+	s.applyCounts(person, userID, role)
 
 	return person, nil
 }
@@ -206,7 +201,29 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 		return nil, errors.New("failed to update person")
 	}
 
+	s.applyCounts(person, userID, role)
 	return person, nil
+}
+
+// applyCounts sets children_count, descendants_count and has_children by the
+// caller's visibility. Fails closed: on error the counts stay nil and
+// has_children is false.
+func (s *PersonService) applyCounts(person *models.Person, userID int, role string) {
+	person.HasChildren = false
+	person.ChildrenCount = nil
+	person.DescendantsCount = nil
+	v := repository.ViewerFor(userID, role)
+	children, descendants, err := s.repo.Counts(person.ID, v)
+	if err != nil {
+		return
+	}
+	has, err := s.repo.HasVisibleChildren(person.ID, v)
+	if err != nil {
+		return
+	}
+	person.ChildrenCount = &children
+	person.DescendantsCount = &descendants
+	person.HasChildren = has
 }
 
 func sameParent(a, b *int) bool {

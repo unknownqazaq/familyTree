@@ -54,10 +54,6 @@ func (r *PersonRepository) GetByID(id int) (*models.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	var count int
-	if err := r.db.Get(&count, "SELECT COUNT(*) FROM persons WHERE parent_id = $1", id); err == nil {
-		person.HasChildren = count > 0
-	}
 	return person, nil
 }
 

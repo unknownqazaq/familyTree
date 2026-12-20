@@ -16,14 +16,15 @@ func childrenCountSQL(v Viewer) (string, func([]int) []any) {
 	c, _ := v.VisibleCond("c", 2)
 	w, _ := v.VisibleCond("w", 2)
 	s, uses := v.VisibleCond("s", 2)
-	q := fmt.Sprintf(`SELECT pid, SUM(n)::int FROM (
-		SELECT c.parent_id AS pid, COUNT(*) AS n FROM persons c
+	// Columns: parent, visible children (incl. wives' sons), visible wives.
+	q := fmt.Sprintf(`SELECT pid, SUM(n)::int, SUM(wv)::int FROM (
+		SELECT c.parent_id AS pid, COUNT(*) AS n, 0 AS wv FROM persons c
 		WHERE c.parent_id = ANY($1) AND c.kind = 'person' AND %s GROUP BY c.parent_id
 		UNION ALL
-		SELECT w.parent_id AS pid, COUNT(*) AS n FROM persons w
-		JOIN persons s ON s.parent_id = w.id
-		WHERE w.parent_id = ANY($1) AND w.kind = 'wife' AND %s AND %s GROUP BY w.parent_id
-	) t GROUP BY pid`, c, w, s)
+		SELECT w.parent_id AS pid, COUNT(s.id) AS n, COUNT(DISTINCT w.id) AS wv FROM persons w
+		LEFT JOIN persons s ON s.parent_id = w.id AND %s
+		WHERE w.parent_id = ANY($1) AND w.kind = 'wife' AND %s GROUP BY w.parent_id
+	) t GROUP BY pid`, c, s, w)
 	args := func(ids []int) []any {
 		a := []any{pq.Array(ids)}
 		if uses {
@@ -34,22 +35,36 @@ func childrenCountSQL(v Viewer) (string, func([]int) []any) {
 	return q, args
 }
 
-func (r *PersonRepository) childrenCounts(ids []int, v Viewer) (map[int]int, error) {
+type childStat struct{ children, wives int }
+
+func (r *PersonRepository) childrenCounts(ids []int, v Viewer) (map[int]childStat, error) {
 	q, args := childrenCountSQL(v)
 	rows, err := r.db.Query(q, args(ids)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make(map[int]int, len(ids))
+	out := make(map[int]childStat, len(ids))
 	for rows.Next() {
-		var pid, n int
-		if err := rows.Scan(&pid, &n); err != nil {
+		var pid int
+		var st childStat
+		if err := rows.Scan(&pid, &st.children, &st.wives); err != nil {
 			return nil, err
 		}
-		out[pid] = n
+		out[pid] = st
 	}
 	return out, rows.Err()
+}
+
+// HasVisibleChildren reports whether id is expandable for the viewer: it has a
+// visible child count > 0 or at least one visible wife (even without sons).
+func (r *PersonRepository) HasVisibleChildren(id int, v Viewer) (bool, error) {
+	m, err := r.childrenCounts([]int{id}, v)
+	if err != nil {
+		return false, err
+	}
+	st := m[id]
+	return st.children > 0 || st.wives > 0, nil
 }
 
 // setCounts sets ChildrenCount and HasChildren for the persons using a single
@@ -67,9 +82,10 @@ func (r *PersonRepository) setCounts(persons []models.Person, v Viewer) {
 		return
 	}
 	for i := range persons {
-		n := counts[persons[i].ID]
+		st := counts[persons[i].ID]
+		n := st.children
 		persons[i].ChildrenCount = &n
-		persons[i].HasChildren = n > 0
+		persons[i].HasChildren = n > 0 || st.wives > 0
 	}
 }
 
@@ -81,7 +97,7 @@ func (r *PersonRepository) Counts(id int, v Viewer) (children, descendants int, 
 	if err != nil {
 		return 0, 0, err
 	}
-	children = cm[id]
+	children = cm[id].children
 
 	base, _ := v.VisibleCond("a", 2)
 	rec, uses := v.VisibleCond("a", 2)

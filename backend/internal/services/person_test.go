@@ -15,6 +15,7 @@ type mockPersonRepo struct {
 	persons    map[int]*models.Person
 	countsFn   func(id int, v repository.Viewer) (int, int, error)
 	lastViewer repository.Viewer
+	hasErr     error
 	editors    map[[2]int]bool // [personID, userID] → true
 	createFn   func(*models.Person) error
 
@@ -45,6 +46,14 @@ func newMockRepo() *mockPersonRepo {
 		},
 		editors: make(map[[2]int]bool),
 	}
+}
+
+func (m *mockPersonRepo) HasVisibleChildren(id int, v repository.Viewer) (bool, error) {
+	if m.hasErr != nil {
+		return false, m.hasErr
+	}
+	c, _, err := m.Counts(id, v)
+	return c > 0, err
 }
 
 func (m *mockPersonRepo) Counts(id int, v repository.Viewer) (int, int, error) {
@@ -177,6 +186,36 @@ func TestGet_SetsCounts(t *testing.T) {
 	}
 	if _, err := svc.Get(1, 4, "staff"); err != nil || repo.lastViewer != repository.AllViewer() {
 		t.Fatalf("viewer = %+v", repo.lastViewer)
+	}
+}
+
+func TestGet_CountsError_FailsClosed(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].HasChildren = true
+	repo.countsFn = func(id int, v repository.Viewer) (int, int, error) { return 0, 0, errors.New("db") }
+	p, err := NewPersonService(repo).Get(1, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HasChildren || p.ChildrenCount != nil || p.DescendantsCount != nil {
+		t.Fatalf("expected fail-closed, got %+v", p)
+	}
+}
+
+func TestUpdate_ReturnsVisibleCounts(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].HasChildren = true // stale raw value must not leak
+	repo.countsFn = func(id int, v repository.Viewer) (int, int, error) { return 0, 0, nil }
+	name := "Alice2"
+	p, err := NewPersonService(repo).Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HasChildren || p.ChildrenCount == nil || *p.ChildrenCount != 0 {
+		t.Fatalf("got %+v", p)
+	}
+	if repo.lastViewer != repository.UserViewer(1) {
+		t.Fatalf("viewer %+v", repo.lastViewer)
 	}
 }
 

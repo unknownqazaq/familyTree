@@ -114,17 +114,69 @@ func TestSetCounts_HasChildrenFollowsVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, db, `INSERT INTO persons (name, parent_id, access, status, created_by) VALUES ('secret', $1, 'private', 'published', 7)`, only)
-	kids, _ := f.repo.GetChildrenForUser(f.root, 0)
-	for _, k := range kids {
-		if k.ID == only && (k.HasChildren || *k.ChildrenCount != 0) {
-			t.Fatalf("public viewer sees hidden child: %+v", k)
+	find := func(uid int) models.Person {
+		kids, err := f.repo.GetChildrenForUser(f.root, uid)
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, k := range kids {
+			if k.ID == only {
+				return k
+			}
+		}
+		t.Fatalf("lonely not found for user %d", uid)
+		return models.Person{}
 	}
-	kids, _ = f.repo.GetChildrenForUser(f.root, 7)
-	for _, k := range kids {
-		if k.ID == only && !k.HasChildren {
-			t.Fatal("creator should see child")
+	k := find(0)
+	if k.HasChildren || k.ChildrenCount == nil || *k.ChildrenCount != 0 {
+		t.Fatalf("public viewer sees hidden child: %+v", k)
+	}
+	k = find(7)
+	if !k.HasChildren || k.ChildrenCount == nil || *k.ChildrenCount != 1 {
+		t.Fatalf("creator should see child: %+v", k)
+	}
+}
+
+func TestHasChildren_ChildlessWife(t *testing.T) {
+	f := newFixture(t, 0, "public")
+	var husband int
+	if err := f.repo.db.Get(&husband, `INSERT INTO persons (name, parent_id, access, status, kind) VALUES ('h', $1, 'public', 'published', 'person') RETURNING id`, f.root); err != nil {
+		t.Fatal(err)
+	}
+	var wife int
+	if err := f.repo.db.Get(&wife, `INSERT INTO persons (name, parent_id, access, status, kind, created_by) VALUES ('hw', $1, 'public', 'published', 'wife', 9) RETURNING id`, husband); err != nil {
+		t.Fatal(err)
+	}
+	get := func(uid int) models.Person {
+		kids, err := f.repo.GetChildrenForUser(f.root, uid)
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, k := range kids {
+			if k.ID == husband {
+				return k
+			}
+		}
+		t.Fatal("husband not found")
+		return models.Person{}
+	}
+	h := get(0)
+	if h.ChildrenCount == nil || *h.ChildrenCount != 0 || !h.HasChildren {
+		t.Fatalf("visible childless wife: %+v", h)
+	}
+	if ok, err := f.repo.HasVisibleChildren(husband, PublicViewer()); err != nil || !ok {
+		t.Fatalf("HasVisibleChildren = %v, %v", ok, err)
+	}
+	mustExec(t, f.repo.db, "UPDATE persons SET access='private' WHERE id=$1", wife)
+	h = get(0)
+	if h.HasChildren || *h.ChildrenCount != 0 {
+		t.Fatalf("hidden wife must not make husband expandable: %+v", h)
+	}
+	if ok, _ := f.repo.HasVisibleChildren(husband, PublicViewer()); ok {
+		t.Fatal("hidden wife leaked via HasVisibleChildren")
+	}
+	if ok, _ := f.repo.HasVisibleChildren(husband, UserViewer(9)); !ok {
+		t.Fatal("wife's creator should see her")
 	}
 }
 
