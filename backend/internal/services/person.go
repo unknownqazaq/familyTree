@@ -283,7 +283,7 @@ func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 var ErrHasWives = errors.New("person has wives")
 
 // Delete removes a person, enforcing ownership check. A husband (kind
-// 'person') with any wife child, visible or not, cannot be deleted.
+// 'person') with any wife child visible to the caller cannot be deleted.
 func (s *PersonService) Delete(id, userID int, role string) error {
 	person, err := s.repo.GetByID(id)
 	if err != nil {

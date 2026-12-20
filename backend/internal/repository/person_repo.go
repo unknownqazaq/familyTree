@@ -189,7 +189,7 @@ func (r *PersonRepository) SetChildOrder(parentID int, ordered []int, cleared []
 
 	// Serialise reorders of the same parent, then touch child rows in id order
 	// so overlapping writers can never lock them in opposite orders.
-	if _, err := tx.Exec(`SELECT 1 FROM persons WHERE id = $1 FOR UPDATE`, parentID); err != nil {
+	if _, err := tx.Exec(`SELECT 1 FROM persons WHERE id = $1 FOR NO KEY UPDATE`, parentID); err != nil {
 		return err
 	}
 	type upd struct{ id, pos int }
