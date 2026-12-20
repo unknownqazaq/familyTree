@@ -55,21 +55,6 @@ func (r *PersonRepository) GetByID(id int) (*models.Person, error) {
 	return person, nil
 }
 
-func (r *PersonRepository) Update(person *models.Person) error {
-	query := `
-		UPDATE persons SET
-			name = $1, parent_id = $2, reference = $3,
-			designation = $4, history = $5, access = $6, status = $7,
-			kind = $8, alt_name = $9, sort_order = $10, gender = $11,
-			updated_at = NOW()
-		WHERE id = $12`
-	_, err := r.db.Exec(query,
-		person.Name, person.ParentID, person.Reference,
-		person.Designation, person.History, person.Access, person.Status,
-		person.Kind, person.AltName, person.SortOrder, person.Gender, person.ID)
-	return err
-}
-
 func (r *PersonRepository) Delete(id int) error {
 	_, err := r.db.Exec("DELETE FROM persons WHERE id = $1", id)
 	return err
@@ -143,22 +128,6 @@ func (r *PersonRepository) GetAllForUser(userID int) ([]models.Person, error) {
 	}
 	r.setCounts(persons, UserViewer(userID))
 	return persons, nil
-}
-
-func (r *PersonRepository) GetPending() ([]models.Person, error) {
-	persons := []models.Person{}
-	err := r.db.Select(&persons, "SELECT * FROM persons WHERE status = 'pending' ORDER BY created_at DESC")
-	return persons, err
-}
-
-func (r *PersonRepository) Publish(id int) error {
-	_, err := r.db.Exec("UPDATE persons SET status = 'published', access = 'public', updated_at = NOW() WHERE id = $1", id)
-	return err
-}
-
-func (r *PersonRepository) Reject(id int) error {
-	_, err := r.db.Exec("UPDATE persons SET status = 'rejected', updated_at = NOW() WHERE id = $1", id)
-	return err
 }
 
 func (r *PersonRepository) IsEditor(personID, userID int) (bool, error) {

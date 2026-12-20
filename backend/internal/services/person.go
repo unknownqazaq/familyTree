@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"family-tree/internal/models"
@@ -13,7 +14,7 @@ import (
 type PersonRepository interface {
 	Create(person *models.Person) error
 	GetByID(id int) (*models.Person, error)
-	Update(person *models.Person) error
+	Update(person *models.Person, by repository.Editor) error
 	Delete(id int) error
 	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error)
 	GetChildren(parentID int) ([]models.Person, error)
@@ -23,10 +24,16 @@ type PersonRepository interface {
 	GetRootsForUser(userID int) ([]models.Person, error)
 	GetAllPublic() ([]models.Person, error)
 	GetAllForUser(userID int) ([]models.Person, error)
-	GetPending() ([]models.Person, error)
 	GetRecent(limit int) ([]models.Person, error)
-	Publish(id int) error
-	Reject(id int) error
+	GetPending(limit int) ([]models.PendingItem, error)
+	GetEdits(limit int) ([]models.EditItem, error)
+	GetEditSnapshot(id int) (*models.PersonSnapshot, error)
+	GetModerationNote(id int) (*models.ModerationNote, error)
+	ModerationCounts() (models.ModerationCounts, error)
+	Publish(id int, version *time.Time) error
+	Reject(id int, version *time.Time, note *string) error
+	AcceptEdit(id int, version time.Time) error
+	RevertEdit(person *models.Person, version time.Time, note *string) error
 	IsEditor(personID, userID int) (bool, error)
 	CanAccess(personID, userID int) (bool, error)
 	Counts(id int, v repository.Viewer) (children, descendants int, err error)
@@ -83,6 +90,10 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 	}
 
 	s.applyCounts(person, userID, role)
+	if userID > 0 && s.canEdit(person, userID, role) {
+		// A failed read only hides the note; the record itself is fine.
+		person.ModerationNote, _ = s.repo.GetModerationNote(person.ID)
+	}
 
 	return person, nil
 }
@@ -141,6 +152,9 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 // Update applies a partial update, enforcing ownership/editor checks.
 // When a non-admin changes visibility, moderation status is re-derived so
 // public content is always (re)reviewed and private content is auto-published.
+// A rejected record goes back to the queue when its author saves it. An edit of
+// a published record is visible at once; the repository keeps the old version
+// for the moderators.
 func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID int, role string) (*models.Person, error) {
 	person, err := s.repo.GetByID(id)
 	if err != nil {
@@ -206,16 +220,12 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 		return nil, err
 	}
 	if gender == "f" && person.Kind != KindWife && (person.Gender != "f" || oldKind == KindWife) {
-		// Write-side integrity check: unfiltered on purpose, the error only
-		// reveals that wives exist.
-		kids, err := s.repo.GetChildren(person.ID)
+		has, err := s.hasWives(person.ID)
 		if err != nil {
 			return nil, errors.New("failed to update person")
 		}
-		for _, k := range kids {
-			if k.Kind == KindWife {
-				return nil, errors.New("husband must be male")
-			}
+		if has {
+			return nil, errors.New("husband must be male")
 		}
 	}
 	person.Gender = gender
@@ -223,15 +233,18 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 		person.SortOrder = nil
 	}
 
-	if person.Access != oldAccess && role != "admin" && role != "staff" {
-		if person.Access == AccessPublic {
+	if !isStaff(role) {
+		switch {
+		case person.Access != oldAccess && person.Access == AccessPublic:
 			person.Status = StatusPending
-		} else {
+		case person.Access != oldAccess:
 			person.Status = StatusPublished
+		case person.Access == AccessPublic && person.Status == StatusRejected:
+			person.Status = StatusPending // the author fixed it: back to the queue
 		}
 	}
 
-	if err := s.repo.Update(person); err != nil {
+	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {
 		return nil, errors.New("failed to update person")
 	}
 
@@ -434,11 +447,6 @@ func (s *PersonService) ReorderChildren(parentID int, ids []int, userID int, rol
 	return s.GetChildren(parentID, userID, role)
 }
 
-// GetPending returns persons awaiting moderation.
-func (s *PersonService) GetPending() ([]models.Person, error) {
-	return s.repo.GetPending()
-}
-
 // GetRecent returns the most recently created persons.
 func (s *PersonService) GetRecent(limit int) ([]models.Person, error) {
 	if limit <= 0 || limit > 50 {
@@ -447,18 +455,8 @@ func (s *PersonService) GetRecent(limit int) ([]models.Person, error) {
 	return s.repo.GetRecent(limit)
 }
 
-// Publish makes a person public.
-func (s *PersonService) Publish(id int) error {
-	return s.repo.Publish(id)
-}
-
-// Reject declines a pending person, marking it rejected (not publicly visible).
-func (s *PersonService) Reject(id int) error {
-	return s.repo.Reject(id)
-}
-
 func (s *PersonService) canEdit(person *models.Person, userID int, role string) bool {
-	if role == "admin" || role == "staff" {
+	if isStaff(role) {
 		return true
 	}
 	if person.CreatedBy != nil && *person.CreatedBy == userID {

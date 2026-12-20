@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"family-tree/internal/models"
 	"family-tree/internal/repository"
@@ -21,6 +22,12 @@ type mockPersonRepo struct {
 
 	orderCalls      []orderCall
 	updateCalls     int
+	lastEditor      repository.Editor
+	notes           map[int]*models.ModerationNote
+	snapshots       map[int]*models.PersonSnapshot
+	edits           []models.EditItem
+	reverted        *models.Person
+	savedNote       *string
 	publishCalls    int
 	childrenCalls   int
 	childrenUserCal int
@@ -81,8 +88,9 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 	return nil
 }
 
-func (m *mockPersonRepo) Update(p *models.Person) error {
+func (m *mockPersonRepo) Update(p *models.Person, by repository.Editor) error {
 	m.updateCalls++
+	m.lastEditor = by
 	m.persons[p.ID] = p
 	return nil
 }
@@ -149,16 +157,32 @@ func (m *mockPersonRepo) GetRootsPublic() ([]models.Person, error)         { ret
 func (m *mockPersonRepo) GetRootsForUser(uid int) ([]models.Person, error) { return nil, nil }
 func (m *mockPersonRepo) GetAllPublic() ([]models.Person, error)           { return nil, nil }
 func (m *mockPersonRepo) GetAllForUser(uid int) ([]models.Person, error)   { return nil, nil }
-func (m *mockPersonRepo) GetPending() ([]models.Person, error)             { return nil, nil }
-func (m *mockPersonRepo) GetRecent(limit int) ([]models.Person, error)     { return nil, nil }
-func (m *mockPersonRepo) Publish(id int) error {
+func (m *mockPersonRepo) GetPending(int) ([]models.PendingItem, error)     { return nil, nil }
+func (m *mockPersonRepo) GetEdits(int) ([]models.EditItem, error)          { return m.edits, nil }
+func (m *mockPersonRepo) GetEditSnapshot(id int) (*models.PersonSnapshot, error) {
+	return m.snapshots[id], nil
+}
+func (m *mockPersonRepo) GetModerationNote(id int) (*models.ModerationNote, error) {
+	return m.notes[id], nil
+}
+func (m *mockPersonRepo) ModerationCounts() (models.ModerationCounts, error) {
+	return models.ModerationCounts{}, nil
+}
+func (m *mockPersonRepo) AcceptEdit(id int, version time.Time) error { return nil }
+func (m *mockPersonRepo) RevertEdit(p *models.Person, version time.Time, note *string) error {
+	m.reverted, m.savedNote = p, note
+	return nil
+}
+func (m *mockPersonRepo) GetRecent(limit int) ([]models.Person, error) { return nil, nil }
+func (m *mockPersonRepo) Publish(id int, version *time.Time) error {
 	m.publishCalls++
 	if p, ok := m.persons[id]; ok {
 		p.Status = "published"
 	}
 	return nil
 }
-func (m *mockPersonRepo) Reject(id int) error {
+func (m *mockPersonRepo) Reject(id int, version *time.Time, note *string) error {
+	m.savedNote = note
 	if p, ok := m.persons[id]; ok {
 		p.Status = "rejected"
 	}
@@ -599,7 +623,7 @@ func TestUpdate_AdminAccessChangeDoesNotRequeue(t *testing.T) {
 func TestReject_SetsRejected(t *testing.T) {
 	repo := newMockRepo()
 	svc := NewPersonService(repo)
-	if err := svc.Reject(1); err != nil {
+	if err := svc.Reject(1, nil, nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if repo.persons[1].Status != StatusRejected {

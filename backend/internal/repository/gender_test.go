@@ -49,7 +49,7 @@ func TestGender_RepoCreateUpdateRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 	got.Gender = "m"
-	if err := repo.Update(got); err != nil {
+	if err := repo.Update(got, Editor{Staff: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = repo.GetByID(p.ID)

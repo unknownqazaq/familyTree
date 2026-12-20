@@ -22,6 +22,8 @@ type Person struct {
 	HasChildren      bool `json:"has_children" db:"-"`
 	ChildrenCount    *int `json:"children_count,omitempty" db:"-"`
 	DescendantsCount *int `json:"descendants_count,omitempty" db:"-"`
+	// ModerationNote is set only for a caller who may edit the record.
+	ModerationNote *ModerationNote `json:"moderation_note,omitempty" db:"-"`
 }
 
 // CreatePersonParams holds the data needed to create a person (transport-agnostic).
