@@ -3,7 +3,7 @@
     <AppHeader />
     <AppDrawer />
     <SearchOverlay />
-    <main class="main-content" :class="{ 'main-content--fullscreen': route.meta.fullscreen }">
+    <main class="main-content" :class="{ 'main-content--fullscreen': route.meta.fullscreen, 'main-content--paper': route.meta.paper }">
       <RouterView v-slot="{ Component }">
         <Transition name="page" mode="out-in">
           <component :is="Component" />

@@ -1,156 +1,209 @@
 <template>
-  <div v-if="pageState === 'loading'" class="profile profile--skeleton" aria-busy="true" :aria-label="t('profile.loading')">
-    <div class="card profile__head">
-      <span class="profile__sk profile__sk--title"></span>
-      <span class="profile__sk profile__sk--line"></span>
-      <span class="profile__sk profile__sk--line profile__sk--short"></span>
-    </div>
-    <div class="card profile__line profile__sk-card"></div>
-    <div class="profile__main">
-      <div class="card profile__sk-card"></div>
-    </div>
-  </div>
-
-  <div v-else-if="pageState === 'notFound'" class="card profile__not-found">
-    <p role="alert">{{ t('tree.notFound') }}</p>
-    <router-link to="/tree" class="btn btn-primary">{{ t('profile.toTree') }}</router-link>
-  </div>
-
-  <div v-else-if="pageState === 'error'" class="card profile__not-found profile__load-error">
-    <p role="alert">{{ t('profile.loadFailed') }}</p>
-    <button type="button" class="btn btn-primary" @click="reload">{{ t('tree.retry') }}</button>
-  </div>
-
-  <div v-else class="profile">
-    <header class="card profile__head">
-      <div class="profile__title-row">
-        <h1 class="profile__name">{{ person.name }}</h1>
-        <span v-if="isMother" class="badge profile__mother">{{ t('tree.branchMother') }}</span>
-        <span v-else-if="generation" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
-        <span v-if="badge" class="badge profile__badge" :class="`profile__badge--${badge}`">
-          {{ t(`tree.badge.${badge}`) }}
-        </span>
+  <div class="profile-page">
+    <div v-if="pageState === 'loading'" class="profile profile--skeleton" aria-busy="true" :aria-label="t('profile.loading')">
+      <div class="card profile__line profile__sk-card"></div>
+      <div class="profile__main">
+        <div class="card profile__head">
+          <span class="profile__sk profile__sk--title"></span>
+          <span class="profile__sk profile__sk--line"></span>
+          <span class="profile__sk profile__sk--line profile__sk--short"></span>
+        </div>
+        <div class="card profile__sk-card"></div>
       </div>
-      <p v-if="person.alt_name" class="profile__alt">{{ t('profile.alsoKnownAs', { alt: person.alt_name }) }}</p>
-      <p v-if="person.designation" class="profile__designation">{{ person.designation }}</p>
-      <p v-if="clan" class="profile__clan">{{ clan }}</p>
+    </div>
 
-      <div class="profile__actions">
-        <router-link :to="`/tree/${person.id}`" class="btn btn-primary">{{ t('profile.openInTree') }}</router-link>
-        <router-link :to="`/relation?a=${person.id}`" class="btn btn-ghost">{{ t('profile.relation') }}</router-link>
-        <button type="button" class="btn btn-ghost profile__share" @click="onShare">{{ t('profile.share') }}</button>
+    <div v-else-if="pageState === 'notFound'" class="card profile__not-found">
+      <p role="alert">{{ t('tree.notFound') }}</p>
+      <router-link to="/tree" class="btn btn-primary">{{ t('profile.toTree') }}</router-link>
+    </div>
 
-        <div v-if="canEdit || canAdd" ref="moreRoot" class="profile__more" @keydown="onMenuKeydown">
-          <button
-            ref="moreBtn"
-            type="button"
-            class="btn btn-ghost profile__more-btn"
-            aria-haspopup="menu"
-            :aria-label="t('tree.actions.more')"
-            :aria-expanded="menuOpen ? 'true' : 'false'"
-            :aria-controls="menuId"
-            @click="menuOpen ? closeMenu(false) : openMenu()"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
-            </svg>
-          </button>
-          <ul v-if="menuOpen" :id="menuId" ref="menuEl" class="profile__menu" role="menu">
-            <li v-if="canEdit" role="none">
-              <router-link :to="`/person/${person.id}/edit`" class="profile__menu-item" role="menuitem">
+    <div v-else-if="pageState === 'error'" class="card profile__not-found profile__load-error">
+      <p role="alert">{{ t('profile.loadFailed') }}</p>
+      <button type="button" class="btn btn-primary" @click="reload">{{ t('tree.retry') }}</button>
+    </div>
+
+    <template v-else>
+      <!-- Board ProfileB: the line on the left, the cards on the right; below 900px
+           one column: name card, line, children, siblings, info (ProfilePhone). -->
+      <div class="profile">
+        <LineageCard
+          class="profile__line"
+          :name="person.name"
+          :items="lineItems"
+          :status="lineStatus"
+          :current-id="person.id"
+          @expand="lineExpanded = true"
+          @retry="loadLine(person.id)"
+        />
+
+        <div class="profile__main">
+          <header class="card profile__head">
+            <div class="profile__title-row">
+              <h1 class="profile__name">{{ person.name }}</h1>
+              <span v-if="isMother" class="badge profile__mother">{{ t('tree.branchMother') }}</span>
+              <span v-else-if="generation" class="profile__gen">{{ t('tree.generation', { n: generation }) }}</span>
+              <span v-if="badge" class="badge profile__badge" :class="`profile__badge--${badge}`">
+                {{ t(`tree.badge.${badge}`) }}
+              </span>
+            </div>
+
+            <div v-if="altName || kinText || clan || person.designation" class="profile__lines">
+              <!-- «также: Шаңия · Орта жүз › Керей › Абақ» (P3Profile): with an alt name the path goes here. -->
+              <i18n-t
+                v-if="altName"
+                :keypath="clan ? 'profile.alsoAndPath' : 'profile.alsoKnownAs'"
+                tag="p"
+                scope="global"
+                class="profile__alt"
+              >
+                <template #alt><b class="profile__alt-name">{{ altName }}</b></template>
+                <template #path><span class="profile__clan">{{ clan }}</span></template>
+              </i18n-t>
+              <!-- «Сын Сеңге · Орта жүз › Керей › Абақ» (ProfileB); the root has neither. -->
+              <p v-if="kinText || (clan && !altName)" class="profile__kin">
+                <span v-if="kinText" class="profile__kin-of">{{ kinText }}</span>
+                <template v-if="clan && !altName">
+                  <span v-if="kinText" class="profile__sep"> · </span>
+                  <span class="profile__clan">{{ clan }}</span>
+                </template>
+              </p>
+              <p v-if="person.designation" class="profile__designation">{{ person.designation }}</p>
+            </div>
+
+            <div class="profile__actions">
+              <router-link :to="`/tree/${person.id}`" class="btn btn-primary profile__act">
+                {{ isPhone ? t('profile.openInTreeShort') : t('profile.openInTree') }}
+              </router-link>
+              <router-link :to="`/relation?a=${person.id}`" class="btn btn-ghost profile__act">
+                {{ isPhone ? t('profile.relationShort') : t('profile.relation') }}
+              </router-link>
+              <button
+                type="button"
+                class="btn btn-ghost profile__act profile__share"
+                :class="{ 'profile__share--icon': isPhone }"
+                :aria-label="isPhone ? t('profile.share') : undefined"
+                @click="onShare"
+              >
+                <svg
+                  v-if="isPhone"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M7 17L17 7" /><path d="M8 7h9v9" />
+                </svg>
+                <template v-else>{{ t('profile.share') }}</template>
+              </button>
+
+              <div v-if="canEdit || canAdd" ref="moreRoot" class="profile__more" @keydown="onMenuKeydown">
+                <button
+                  ref="moreBtn"
+                  type="button"
+                  class="btn btn-ghost profile__act profile__more-btn"
+                  aria-haspopup="menu"
+                  :aria-label="t('tree.actions.more')"
+                  :aria-expanded="menuOpen ? 'true' : 'false'"
+                  :aria-controls="menuId"
+                  @click="menuOpen ? closeMenu(false) : openMenu()"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+                  </svg>
+                </button>
+                <ul v-if="menuOpen" :id="menuId" ref="menuEl" class="profile__menu" role="menu">
+                  <li v-if="canEdit" role="none">
+                    <router-link :to="`/person/${person.id}/edit`" class="profile__menu-item" role="menuitem">
+                      {{ t('profile.edit') }}
+                    </router-link>
+                  </li>
+                  <li v-if="canAdd" role="none">
+                    <router-link :to="`/person/new?parent=${person.id}`" class="profile__menu-item" role="menuitem">
+                      {{ t('profile.addChild') }}
+                    </router-link>
+                  </li>
+                  <li v-if="orderGroups.length" role="none">
+                    <button type="button" class="profile__menu-item" role="menuitem" @click="openOrder">
+                      {{ t('profile.childOrder') }}
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </header>
+
+          <section id="children" class="card profile__section profile__children">
+            <h2 class="profile__section-title">{{ childrenTitle }}</h2>
+            <div v-if="kids.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
+              <span v-for="n in 3" :key="n"></span>
+            </div>
+            <div v-else-if="kids.state === 'error'" class="profile__list-error" role="alert">
+              <span>{{ t('profile.listFailed') }}</span>
+              <button type="button" class="profile__retry" @click="loadChildren(person.id)">{{ t('tree.retry') }}</button>
+            </div>
+            <p v-else-if="kids.items.length === 0 && kids.groups.length === 0" class="profile__empty">
+              {{ t('profile.noChildren') }}
+            </p>
+            <PersonChips v-else-if="kids.groups.length === 0" :people="kids.items" />
+            <div v-else class="profile__groups">
+              <div v-if="kids.items.length" class="profile__group">
+                <PersonChips :people="kids.items" />
+              </div>
+              <div v-for="g in kids.groups" :key="g.mother.id" class="profile__group">
+                <h3 class="profile__group-title">
+                  <router-link :to="`/person/${g.mother.id}`">{{ t('profile.childrenOfMother', { name: g.mother.name }) }}</router-link>
+                </h3>
+                <PersonChips v-if="g.items.length" :people="g.items" />
+                <p v-else class="profile__empty profile__empty--group">{{ t('tree.noSonsYet') }}</p>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="showSiblings" class="card profile__section profile__siblings">
+            <h2 class="profile__section-title">{{ sibs.state === 'ready' ? t('profile.siblings', { n: sibs.items.length }) : t('profile.siblingsTitle') }}</h2>
+            <div v-if="sibs.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
+              <span v-for="n in 3" :key="n"></span>
+            </div>
+            <div v-else-if="sibs.state === 'error'" class="profile__list-error" role="alert">
+              <span>{{ t('profile.listFailed') }}</span>
+              <button type="button" class="profile__retry" @click="loadSiblings(person)">{{ t('tree.retry') }}</button>
+            </div>
+            <PersonChips v-else :people="sibs.items" />
+          </section>
+
+          <section class="card profile__section profile__info">
+            <h2 class="profile__section-title">{{ t('profile.info') }}</h2>
+            <template v-if="person.reference || person.history">
+              <div v-if="person.reference" class="profile__field">
+                <h3 class="profile__field-label">{{ t('person.referenceLabel') }}</h3>
+                <p class="profile__text">{{ person.reference }}</p>
+              </div>
+              <div v-if="person.history" class="profile__field">
+                <h3 class="profile__field-label">{{ t('person.historyLabel') }}</h3>
+                <p class="profile__text">{{ person.history }}</p>
+              </div>
+            </template>
+            <p v-else class="profile__empty">
+              {{ t('profile.noInfo') }}
+              <router-link v-if="canEdit" :to="`/person/${person.id}/edit`" class="profile__empty-link">
                 {{ t('profile.edit') }}
               </router-link>
-            </li>
-            <li v-if="canAdd" role="none">
-              <router-link :to="`/person/new?parent=${person.id}`" class="profile__menu-item" role="menuitem">
-                {{ t('profile.addChild') }}
-              </router-link>
-            </li>
-            <li v-if="orderGroups.length" role="none">
-              <button type="button" class="profile__menu-item" role="menuitem" @click="openOrder">
-                {{ t('profile.childOrder') }}
-              </button>
-            </li>
-          </ul>
+            </p>
+          </section>
         </div>
       </div>
-    </header>
 
-    <LineageCard
-      class="profile__line"
-      :items="lineItems"
-      :status="lineStatus"
-      :current-id="person.id"
-      @expand="lineExpanded = true"
-      @retry="loadLine(person.id)"
-    />
+      <ChildOrderPanel v-if="orderOpen" :parent="person" :groups="orderGroups" @close="onOrderClose" />
 
-    <div class="profile__main">
-      <section id="children" class="card profile__section profile__children">
-        <h2 class="profile__section-title">{{ childrenTitle }}</h2>
-        <div v-if="kids.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
-          <span v-for="n in 3" :key="n"></span>
-        </div>
-        <div v-else-if="kids.state === 'error'" class="profile__list-error" role="alert">
-          <span>{{ t('profile.listFailed') }}</span>
-          <button type="button" class="profile__retry" @click="loadChildren(person.id)">{{ t('tree.retry') }}</button>
-        </div>
-        <p v-else-if="kids.items.length === 0 && kids.groups.length === 0" class="profile__empty">
-          {{ t('profile.noChildren') }}
-        </p>
-        <PersonChips v-else-if="kids.groups.length === 0" :people="kids.items" />
-        <div v-else class="profile__groups">
-          <div v-if="kids.items.length" class="profile__group">
-            <PersonChips :people="kids.items" />
-          </div>
-          <div v-for="g in kids.groups" :key="g.mother.id" class="profile__group">
-            <h3 class="profile__group-title">
-              <router-link :to="`/person/${g.mother.id}`">{{ t('profile.childrenOfMother', { name: g.mother.name }) }}</router-link>
-            </h3>
-            <PersonChips v-if="g.items.length" :people="g.items" />
-            <p v-else class="profile__empty profile__empty--group">{{ t('tree.noSonsYet') }}</p>
-          </div>
-        </div>
-      </section>
-
-      <section v-if="showSiblings" class="card profile__section profile__siblings">
-        <h2 class="profile__section-title">{{ sibs.state === 'ready' ? t('profile.siblings', { n: sibs.items.length }) : t('profile.siblingsTitle') }}</h2>
-        <div v-if="sibs.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
-          <span v-for="n in 3" :key="n"></span>
-        </div>
-        <div v-else-if="sibs.state === 'error'" class="profile__list-error" role="alert">
-          <span>{{ t('profile.listFailed') }}</span>
-          <button type="button" class="profile__retry" @click="loadSiblings(person)">{{ t('tree.retry') }}</button>
-        </div>
-        <PersonChips v-else :people="sibs.items" />
-      </section>
-
-      <section class="card profile__section profile__info">
-        <h2 class="profile__section-title">{{ t('profile.info') }}</h2>
-        <template v-if="person.reference || person.history">
-          <div v-if="person.reference" class="profile__field">
-            <h3 class="profile__field-label">{{ t('person.referenceLabel') }}</h3>
-            <p class="profile__text">{{ person.reference }}</p>
-          </div>
-          <div v-if="person.history" class="profile__field">
-            <h3 class="profile__field-label">{{ t('person.historyLabel') }}</h3>
-            <p class="profile__text">{{ person.history }}</p>
-          </div>
-        </template>
-        <p v-else class="profile__empty">
-          {{ t('profile.noInfo') }}
-          <router-link v-if="canEdit" :to="`/person/${person.id}/edit`" class="profile__empty-link">
-            {{ t('profile.edit') }}
-          </router-link>
-        </p>
-      </section>
-    </div>
-
-    <ChildOrderPanel v-if="orderOpen" :parent="person" :groups="orderGroups" @close="onOrderClose" />
-
-    <div class="profile__toast-region" role="status" aria-live="polite">
-      <p v-if="toast" class="profile__toast">{{ toast }}</p>
-    </div>
+      <div class="profile__toast-region" role="status" aria-live="polite">
+        <p v-if="toast" class="profile__toast">{{ toast }}</p>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -169,7 +222,7 @@ import { useI18n } from 'vue-i18n'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import { buildPersonById, compareSiblings } from '../utils/treeUtils'
-import { buildLineage, collapseLineage, generationNumbers, isWife } from '../utils/lineage'
+import { buildLineage, collapseLineage, displayName, generationNumbers, isWife } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
@@ -334,6 +387,21 @@ const clan = computed(() => {
     .slice(1, end)
     .map((p) => p.name)
     .join(' › ')
+})
+/** The alternative name, trimmed; '' when there is none. */
+const altName = computed(() => (typeof person.value?.alt_name === 'string' ? person.value.alt_name.trim() : ''))
+/**
+ * «Сын {отец}» or, for a wife, «жена {муж}» (board ProfileB), from the line the
+ * page already loads. The father of a wife's son is her husband, the record
+ * above her. None for the root, or while the record above is hidden.
+ */
+const kinText = computed(() => {
+  const l = line.value
+  if (l.length < 2) return ''
+  const parent = l.at(-2)
+  if (isMother.value) return t('profile.wifeOf', { name: displayName(parent) })
+  const father = isWife(parent) ? l.at(-3) : parent
+  return father && !isWife(father) ? t('profile.sonOf', { name: displayName(father) }) : ''
 })
 /** The parent is hidden when the line is cut right above the person. */
 const parentHidden = computed(() => lineStatus.value === 'hidden' && line.value.length === 1)
@@ -514,33 +582,44 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Board ProfileB: paper page (--bg-2), content 1160 centered, padding 28 0,
+   grid 300px | 1fr with gap 24; white cards, 1px --line border, radius 16. */
+.profile-page {
+  padding: 28px 16px;
+}
 .profile {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
-  grid-template-areas:
-    'head head'
-    'line main';
   align-items: start;
-  gap: 20px;
-  max-width: 1100px;
+  gap: 24px;
+  max-width: 1160px;
   margin: 0 auto;
 }
-.profile > .card,
-.profile__main > .card {
+.profile .card,
+.profile__not-found {
   margin-bottom: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: none;
 }
-
-.profile__head { grid-area: head; }
-.profile__line { grid-area: line; }
+.profile__line {
+  align-self: start;
+}
 .profile__main {
-  grid-area: main;
   display: flex;
   flex-direction: column;
   gap: 20px;
   min-width: 0;
 }
 
-/* ── header ───────────────────────────────────────────────────────────── */
+/* ── name card ────────────────────────────────────────────────────────── */
+.profile__head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 28px;
+}
 .profile__title-row {
   display: flex;
   align-items: baseline;
@@ -548,55 +627,67 @@ onBeforeUnmount(() => {
   gap: 6px 12px;
 }
 .profile__name {
-  font-size: 30px;
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .profile__gen {
   font-size: 15px;
-  font-weight: 600;
-  color: var(--accent);
+  color: var(--text-2);
 }
 .profile__badge { align-self: center; }
 .profile__badge--pending { color: var(--warn); }
 .profile__badge--rejected { color: var(--danger); }
 .profile__badge--private { color: var(--text-2); }
-
 .profile__mother {
   align-self: center;
   color: var(--accent);
 }
-.profile__alt {
-  margin-top: 4px;
-  font-size: 15px;
-  color: var(--text-2);
-}
 
-.profile__designation {
-  margin-top: 4px;
-  font-size: 16px;
-  color: var(--text-2);
+.profile__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.profile__clan {
-  margin-top: 4px;
-  font-size: 14px;
+.profile__alt,
+.profile__kin,
+.profile__designation {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.profile__alt-name {
+  font-weight: 600;
+  color: var(--text);
 }
 
 .profile__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 18px;
+  gap: 10px;
+}
+.profile__act {
+  min-height: 44px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.profile__act.btn-primary { font-weight: 600; }
+.profile__act.btn-ghost {
+  border-color: var(--node-leaf-border);
+  color: var(--text);
 }
 
 .profile__more {
   position: relative;
-  /* keep «⋯» (and its right-aligned menu) at the right edge, even on a wrapped row */
-  margin-left: auto;
 }
 .profile__more-btn {
-  width: 40px;
+  width: 44px;
   padding: 0;
   color: var(--text-2);
 }
@@ -606,7 +697,7 @@ onBeforeUnmount(() => {
 }
 .profile__menu {
   position: absolute;
-  top: 44px;
+  top: 48px;
   right: 0;
   z-index: 10;
   min-width: 190px;
@@ -639,39 +730,49 @@ onBeforeUnmount(() => {
 }
 
 /* ── sections ─────────────────────────────────────────────────────────── */
-.profile__section { padding: 20px; }
+.profile__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 28px;
+}
 .profile__section-title {
-  margin-bottom: 12px;
-  font-size: 13px;
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-2);
 }
 
 .profile__empty {
-  font-size: 15px;
+  font-size: 14px;
   color: var(--text-2);
 }
 .profile__empty-link {
   margin-left: 6px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .profile__groups {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+}
+.profile__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .profile__group-title {
-  margin-bottom: 8px;
+  margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 400;
+  color: var(--text-2);
 }
+.profile__group-title a { font-weight: 600; }
 .profile__empty--group { font-size: 14px; }
 
 .profile__field + .profile__field {
-  margin-top: 16px;
+  margin-top: 4px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
@@ -728,9 +829,10 @@ onBeforeUnmount(() => {
   height: 36px;
   border-radius: 999px;
 }
+.profile--skeleton .profile__head { gap: 12px; }
 .profile__sk { border-radius: 7px; }
 .profile__sk--title { width: 45%; height: 32px; }
-.profile__sk--line { width: 30%; height: 14px; margin-top: 12px; }
+.profile__sk--line { width: 30%; height: 14px; }
 .profile__sk--short { width: 20%; }
 .profile__sk-card { min-height: 220px; }
 @keyframes profile-pulse {
@@ -776,19 +878,55 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* ── phone: one column, the line card right after the header ──────────── */
-@media (max-width: 768px) {
+/* ── below 900px: one column — name card, line, children, siblings, info ── */
+@media (max-width: 900px) {
   .profile {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'head'
-      'line'
-      'main';
-    gap: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
   }
-  .profile__main { gap: 14px; }
-  .profile__name { font-size: 24px; }
-  .profile__actions .btn { flex: 1 1 auto; }
-  .profile__actions .profile__more { flex: none; }
+  /* the right column's cards join the page column; the name card goes first */
+  .profile__main { display: contents; }
+  .profile__head { order: -1; }
+  .profile__line { align-self: stretch; }
+}
+
+/* ── phone (board ProfilePhone, 390) ──────────────────────────────────── */
+@media (max-width: 640px) {
+  .profile-page { padding: 16px; }
+  .profile { gap: 12px; }
+  .profile__head {
+    gap: 12px;
+    padding: 18px;
+  }
+  .profile__title-row { gap: 2px 10px; }
+  .profile__name { font-size: 24px; line-height: 1.25; }
+  .profile__gen { font-size: 14px; }
+  .profile__lines { gap: 4px; }
+  .profile__alt,
+  .profile__kin,
+  .profile__designation { font-size: 14px; }
+  .profile__actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .profile__act {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 12px 6px;
+  }
+  .profile__share--icon,
+  .profile__more,
+  .profile__more-btn {
+    flex: 0 0 46px;
+    width: 46px;
+    padding: 0;
+  }
+  .profile__section {
+    gap: 10px;
+    padding: 14px 18px;
+  }
+  .profile__section-title { font-size: 14px; }
 }
 </style>

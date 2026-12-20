@@ -44,6 +44,14 @@ body {
   max-width: none;
 }
 
+/* Paper pages (profile): full-width --bg-2 background; the page sets its own
+   width and padding (board ProfileB). */
+.main-content.main-content--paper {
+  padding: 0;
+  max-width: none;
+  background: var(--bg-2);
+}
+
 /* Typography */
 h1 { font-size: 32px; font-weight: 700; line-height: 1.15; }
 h2 { font-size: 26px; font-weight: 700; line-height: 1.2; }
