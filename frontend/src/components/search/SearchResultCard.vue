@@ -13,6 +13,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayName, isWife } from '../../utils/lineage'
+import { genderOf } from '../../utils/kinship'
 
 /**
  * One search result (board TumSearch): name, «сын/жена X · N колено · N детей»,
@@ -38,7 +39,8 @@ const meta = computed(() => {
   const p = props.person
   const parts = []
   if (p.father?.name) {
-    parts.push(t(isWife(p) ? 'search.wifeOf' : 'search.sonOf', { name: p.father.name }))
+    const key = isWife(p) ? 'search.wifeOf' : genderOf(p) === 'f' ? 'search.daughterOf' : 'search.sonOf'
+    parts.push(t(key, { name: p.father.name }))
   }
   if (!isWife(p) && p.generation) parts.push(t('tree.generation', { n: p.generation }))
   if (typeof p.children_count === 'number') {

@@ -12,6 +12,7 @@ type Person struct {
 	Access      string    `json:"access" db:"access"`
 	Status      string    `json:"status" db:"status"`
 	Kind        string    `json:"kind" db:"kind"`
+	Gender      string    `json:"gender" db:"gender"`
 	SortOrder   *int      `json:"sort_order" db:"sort_order"`
 	AltName     *string   `json:"alt_name" db:"alt_name"`
 	CreatedBy   *int      `json:"created_by" db:"created_by"`
@@ -32,6 +33,7 @@ type CreatePersonParams struct {
 	History     *string
 	Access      string
 	Kind        string
+	Gender      string
 	AltName     *string
 }
 
@@ -44,6 +46,7 @@ type UpdatePersonParams struct {
 	History     *string
 	Access      *string
 	Kind        *string
+	Gender      *string
 	AltName     *string
 }
 

@@ -76,6 +76,15 @@ describe('computeRelation with wives', () => {
     expect(r.downB).toBe(6)
     expect(r.lcaMother).toBeNull()
   })
+  it('sameMother: true for one wife, false for two, null when a mother is unknown', () => {
+    expect(computeRelation(baygazy, barghana).sameMother).toBe(true)
+    expect(computeRelation(baygazy, zhantory).sameMother).toBe(false)
+    // 120 hangs straight under 96: his mother is unknown
+    expect(computeRelation(baygazy, [...base, P(120)]).sameMother).toBeNull()
+    expect(computeRelation([...base, P(120)], [...base, P(121)]).sameMother).toBeNull()
+    // mothers further down do not count: the common ancestor is 110
+    expect(computeRelation(sakaba, dauyl).sameMother).toBeNull()
+  })
   it('rows carry mothers', () => {
     const r = computeRelation([...baygazy, P(120), P(1012)], zhantory)
     expect(r.rows[0].gen).toBe(7)
