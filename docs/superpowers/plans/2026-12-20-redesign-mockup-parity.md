@@ -81,7 +81,7 @@ export TEST_DATABASE_URL='postgres://postgres:parity@localhost:55433/postgres?ss
 
 ---
 
-### Задача 1: `Viewer`, `children_count`, `descendants_count`
+### Task 1: `Viewer`, `children_count`, `descendants_count`
 
 **Files:**
 - Create: `backend/internal/repository/viewer.go`
@@ -141,7 +141,7 @@ func TestSetCounts_HasChildrenFollowsVisibility(t *testing.T) // parent whose on
 
 ---
 
-### Задача 2: поиск с отцом, коленом, путём и фильтрами
+### Task 2: поиск с отцом, коленом, путём и фильтрами
 
 **Files:**
 - Create: `backend/internal/repository/search.go`
@@ -197,7 +197,7 @@ func TestSearch_AltName(t *testing.T)             // alt_name "Шаңия" found
 
 ---
 
-### Задача 3: раскладка дерева по «Дереву A»
+### Task 3: раскладка дерева по «Дереву A»
 
 **Доски:** `P3TreeA`.
 
@@ -252,7 +252,7 @@ it('falls back to › without children_count') // has_children true, no count, n
 
 ---
 
-### Задача 4: карточка выбранного и лист на телефоне
+### Task 4: карточка выбранного и лист на телефоне
 
 **Доски:** `TumTree` (карточка), `TumPhone` (лист).
 
@@ -309,7 +309,7 @@ it('phone sheet has Profile, Descendants and share') // viewport 390: three butt
 
 ---
 
-### Задача 5: шапка, путь, язык, FAB, легенда
+### Task 5: шапка, путь, язык, FAB, легенда
 
 **Доски:** `TumTree`, `TumPhone`.
 
@@ -360,7 +360,7 @@ it('legend has no card frame') // root element has no border/background class
 
 ---
 
-### Задача 6: окно поиска
+### Task 6: окно поиска
 
 **Доски:** `TumSearch`.
 
@@ -422,7 +422,7 @@ it('clicking a father name in the tally fills the father field and searches')
 
 ---
 
-### Задача 7: профиль
+### Task 7: профиль
 
 **Доски:** `ProfileB`, `P3Profile`, `ProfilePhone`.
 
@@ -465,7 +465,7 @@ it('has an anchor for children') // #children exists
 
 ---
 
-### Задача 8: «Как мы связаны» и порядок детей
+### Task 8: «Как мы связаны» и порядок детей
 
 **Доски:** `RelationB`, `RelationPhone`, `P3Edit`.
 
@@ -503,7 +503,7 @@ it('shows the order hint')
 
 ---
 
-### Задача 9: сверка с макетами и выкладка (контроллер)
+### Task 9: сверка с макетами и выкладка (контроллер)
 
 - [ ] Полный прогон:
   - `cd backend && go build ./... && go vet ./... && go test ./...` — без БД и с `TEST_DATABASE_URL`;
