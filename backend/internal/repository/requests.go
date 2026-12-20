@@ -13,9 +13,11 @@ var ErrInRequest = errors.New("person in request")
 
 // lockedSQL: an unpublished person with an 'add' or 'readd' item in an open
 // request. Published people are never locked.
-const lockedSQL = `EXISTS (SELECT 1 FROM change_items i JOIN change_requests q ON q.id = i.request_id
-	WHERE i.person_id = p.id AND i.action IN ('add','readd') AND q.status = 'open')
-	AND p.status <> 'published'`
+const lockedSQL = openItemSQL + `) AND p.status <> 'published'`
+
+// openItemSQL is left unclosed, so that a query can also ask whose request q it is.
+const openItemSQL = `EXISTS (SELECT 1 FROM change_items i JOIN change_requests q ON q.id = i.request_id
+	WHERE i.person_id = p.id AND i.action IN ('add','readd') AND q.status = 'open'`
 
 // notLockedSQL is the same condition for queries over persons p.
 const notLockedSQL = "NOT (" + lockedSQL + ")"

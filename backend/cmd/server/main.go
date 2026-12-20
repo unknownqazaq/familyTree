@@ -39,12 +39,14 @@ func main() {
 	// Services
 	authService := services.NewAuthService(userRepo, cfg)
 	personService := services.NewPersonService(personRepo)
+	familyService := services.NewFamilyService(personRepo)
 	treeService := services.NewTreeService(personRepo)
 	backupService := services.NewBackupService(cfg, migrations)
 
 	// Handlers
 	authHandler := handlers.NewAuthHandler(authService)
 	personHandler := handlers.NewPersonHandler(personService)
+	familyHandler := handlers.NewFamilyHandler(familyService)
 	treeHandler := handlers.NewTreeHandler(treeService)
 	adminHandler := handlers.NewAdminHandler(personService, backupService)
 
@@ -89,6 +91,12 @@ func main() {
 			personsAuth.PUT("/:id/children/order", personHandler.ReorderChildren)
 			personsAuth.DELETE("/:id", personHandler.DeletePerson)
 			personsAuth.DELETE("/:id/deletion", personHandler.CancelDelete)
+		}
+
+		families := api.Group("/families")
+		families.Use(middleware.AuthMiddleware(cfg.JWTSecret))
+		{
+			families.GET("/:id", familyHandler.GetFamily)
 		}
 
 		api.GET("/stats", treeHandler.GetStats)
