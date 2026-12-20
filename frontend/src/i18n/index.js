@@ -409,6 +409,55 @@ export const messages = {
       privacy: 'Privacy Policy',
       terms: 'Terms of Service',
     },
+    kin: {
+      both: '{a} and {b} are {term}',
+      pair: '{a} is the {termA}, {b} the {termB}',
+      up: {
+        1: 'father',
+        2: 'grandfather',
+        3: 'great-grandfather',
+        far: 'ancestor {n} generations up',
+      },
+      down: {
+        1: { m: 'son', f: 'daughter' },
+        2: { m: 'grandson', f: 'granddaughter' },
+        3: { m: 'great-grandson', f: 'great-granddaughter' },
+        4: { m: 'great-great-grandson', f: 'great-great-granddaughter' },
+        far: { m: 'descendant {n} generations down', f: 'descendant {n} generations down' },
+      },
+      siblings: {
+        mm: 'brothers',
+        ff: 'sisters',
+        mf: 'siblings',
+      },
+      halfSiblings: {
+        mm: 'half-brothers',
+        ff: 'half-sisters',
+        mf: 'half-siblings',
+      },
+      cousins: {
+        2: { mm: 'first cousins', ff: 'first cousins', mf: 'first cousins' },
+        3: { mm: 'second cousins', ff: 'second cousins', mf: 'second cousins' },
+        4: { mm: 'third cousins', ff: 'third cousins', mf: 'third cousins' },
+      },
+      cousinsFar: 'distant kin: common ancestor {n} generations back',
+      uncle: { m: 'uncle', f: 'aunt' },
+      nephew: { m: 'nephew', f: 'niece' },
+      greatUncle: { m: 'great-uncle', f: 'great-aunt' },
+      greatNephew: { m: 'great-nephew', f: 'great-niece' },
+      cousinUncle: {
+        2: { m: 'first cousin once removed', f: 'first cousin once removed' },
+        3: { m: 'second cousin once removed', f: 'second cousin once removed' },
+      },
+      cousinNephew: {
+        2: { m: 'first cousin once removed', f: 'first cousin once removed' },
+        3: { m: 'second cousin once removed', f: 'second cousin once removed' },
+      },
+      jeti: {
+        within: 'Within jeti ata (seven generations) — close kin',
+        beyond: 'Beyond jeti ata (seven generations)',
+      },
+    },
   },
   ru: {
     nav: {
@@ -815,6 +864,55 @@ export const messages = {
       privacy: 'Политика конфиденциальности',
       terms: 'Условия использования',
     },
+    kin: {
+      both: '{a} и {b} — {term}',
+      pair: '{a} — {termA}, {b} — {termB}',
+      up: {
+        1: 'отец',
+        2: 'дед',
+        3: 'прадед',
+        far: 'предок в {n}-м колене',
+      },
+      down: {
+        1: { m: 'сын', f: 'дочь' },
+        2: { m: 'внук', f: 'внучка' },
+        3: { m: 'правнук', f: 'правнучка' },
+        4: { m: 'праправнук', f: 'праправнучка' },
+        far: { m: 'потомок в {n}-м колене', f: 'потомок в {n}-м колене' },
+      },
+      siblings: {
+        mm: 'братья',
+        ff: 'сёстры',
+        mf: 'брат и сестра',
+      },
+      halfSiblings: {
+        mm: 'единокровные братья',
+        ff: 'единокровные сёстры',
+        mf: 'единокровные брат и сестра',
+      },
+      cousins: {
+        2: { mm: 'двоюродные братья', ff: 'двоюродные сёстры', mf: 'двоюродные брат и сестра' },
+        3: { mm: 'троюродные братья', ff: 'троюродные сёстры', mf: 'троюродные брат и сестра' },
+        4: { mm: 'четвероюродные братья', ff: 'четвероюродные сёстры', mf: 'четвероюродные брат и сестра' },
+      },
+      cousinsFar: 'дальняя родня: общий предок {n} колен назад',
+      uncle: { m: 'дядя', f: 'тётя' },
+      nephew: { m: 'племянник', f: 'племянница' },
+      greatUncle: { m: 'двоюродный дед', f: 'двоюродная бабушка' },
+      greatNephew: { m: 'внучатый племянник', f: 'внучатая племянница' },
+      cousinUncle: {
+        2: { m: 'двоюродный дядя', f: 'двоюродная тётя' },
+        3: { m: 'троюродный дядя', f: 'троюродная тётя' },
+      },
+      cousinNephew: {
+        2: { m: 'двоюродный племянник', f: 'двоюродная племянница' },
+        3: { m: 'троюродный племянник', f: 'троюродная племянница' },
+      },
+      jeti: {
+        within: 'В пределах жеті ата — близкая родня',
+        beyond: 'За пределами жеті ата',
+      },
+    },
   },
   kk: {
     nav: {
@@ -1220,6 +1318,55 @@ export const messages = {
     footer: {
       privacy: 'Құпиялылық саясаты',
       terms: 'Пайдалану шарттары',
+    },
+    kin: {
+      both: '{a} және {b} — {term}',
+      pair: '{a} — {termA}, {b} — {termB}',
+      up: {
+        1: 'әке',
+        2: 'ата',
+        3: 'арғы ата',
+        far: '{n}-ші ата',
+      },
+      down: {
+        1: { m: 'ұл', f: 'қыз' },
+        2: { m: 'немере', f: 'немере' },
+        3: { m: 'шөбере', f: 'шөбере' },
+        4: { m: 'шөпшек', f: 'шөпшек' },
+        far: { m: '{n}-ші ұрпақ', f: '{n}-ші ұрпақ' },
+      },
+      siblings: {
+        mm: 'туған бауырлар',
+        ff: 'туған апалы-сіңлілер',
+        mf: 'туған бауырлар',
+      },
+      halfSiblings: {
+        mm: 'бір әкенің балалары (шешелері бөлек)',
+        ff: 'бір әкенің балалары (шешелері бөлек)',
+        mf: 'бір әкенің балалары (шешелері бөлек)',
+      },
+      cousins: {
+        2: { mm: 'немере ағайын', ff: 'немере ағайын', mf: 'немере ағайын' },
+        3: { mm: 'шөбере ағайын', ff: 'шөбере ағайын', mf: 'шөбере ағайын' },
+        4: { mm: 'шөпшек ағайын', ff: 'шөпшек ағайын', mf: 'шөпшек ағайын' },
+      },
+      cousinsFar: '{n} атадан қосылатын ағайын',
+      uncle: { m: 'әкесінің бауыры', f: 'әкесінің қарындасы' },
+      nephew: { m: 'бауырының ұлы', f: 'бауырының қызы' },
+      greatUncle: { m: 'атасының бауыры', f: 'атасының қарындасы' },
+      greatNephew: { m: 'бауырының немересі', f: 'бауырының немересі' },
+      cousinUncle: {
+        2: { m: 'әкесінің немере ағайыны', f: 'әкесінің немере ағайыны' },
+        3: { m: 'әкесінің шөбере ағайыны', f: 'әкесінің шөбере ағайыны' },
+      },
+      cousinNephew: {
+        2: { m: 'немере ағайынының баласы', f: 'немере ағайынының баласы' },
+        3: { m: 'шөбере ағайынының баласы', f: 'шөбере ағайынының баласы' },
+      },
+      jeti: {
+        within: 'Жеті ата ішіндегі туыс',
+        beyond: 'Жеті атадан тыс',
+      },
     },
   },
 }
