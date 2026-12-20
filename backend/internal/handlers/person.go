@@ -128,6 +128,8 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 	if err := h.personService.Delete(id, middleware.GetUserID(c), middleware.GetRole(c)); err != nil {
 		status := http.StatusInternalServerError
 		switch err.Error() {
+		case services.ErrHasWives.Error():
+			status = http.StatusConflict
 		case "person not found":
 			status = http.StatusNotFound
 		case "not authorized to delete this person":

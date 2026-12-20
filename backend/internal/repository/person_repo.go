@@ -2,6 +2,7 @@ package repository
 
 import (
 	"family-tree/internal/models"
+	"sort"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -186,13 +187,26 @@ func (r *PersonRepository) SetChildOrder(parentID int, ordered []int, cleared []
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after commit
 
+	// Serialise reorders of the same parent, then touch child rows in id order
+	// so overlapping writers can never lock them in opposite orders.
+	if _, err := tx.Exec(`SELECT 1 FROM persons WHERE id = $1 FOR UPDATE`, parentID); err != nil {
+		return err
+	}
+	type upd struct{ id, pos int }
+	ups := make([]upd, 0, len(ordered)+len(cleared))
 	for i, id := range ordered {
-		if _, err := tx.Exec(`UPDATE persons SET sort_order = $1 WHERE id = $2 AND parent_id = $3`, i+1, id, parentID); err != nil {
-			return err
-		}
+		ups = append(ups, upd{id, i + 1})
 	}
 	for _, id := range cleared {
-		if _, err := tx.Exec(`UPDATE persons SET sort_order = NULL WHERE id = $1 AND parent_id = $2`, id, parentID); err != nil {
+		ups = append(ups, upd{id, 0})
+	}
+	sort.SliceStable(ups, func(i, j int) bool { return ups[i].id < ups[j].id })
+	for _, u := range ups {
+		var pos any = u.pos
+		if u.pos == 0 {
+			pos = nil
+		}
+		if _, err := tx.Exec(`UPDATE persons SET sort_order = $1 WHERE id = $2 AND parent_id = $3`, pos, u.id, parentID); err != nil {
 			return err
 		}
 	}

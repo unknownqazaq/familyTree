@@ -808,3 +808,55 @@ func TestReorder_DoesNotTouchStatus(t *testing.T) {
 		t.Fatalf("update=%d publish=%d", m.updateCalls, m.publishCalls)
 	}
 }
+
+func TestDelete_HusbandWithWivesBlocked(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Kind = "person"
+	uid := 1
+	pid := 1
+	// a private, otherwise invisible wife still blocks deletion
+	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &uid}
+	svc := NewPersonService(repo)
+	err := svc.Delete(1, 1, "user")
+	if !errors.Is(err, ErrHasWives) {
+		t.Fatalf("want ErrHasWives, got %v", err)
+	}
+	if _, ok := repo.persons[1]; !ok {
+		t.Fatal("person must not be deleted")
+	}
+}
+
+func TestDelete_HusbandWithOnlyChildrenAllowed(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Kind = "person"
+	uid := 1
+	pid := 1
+	repo.persons[21] = &models.Person{ID: 21, Name: "Kid", ParentID: &pid, Kind: "person", Access: "public", Status: "published", CreatedBy: &uid}
+	svc := NewPersonService(repo)
+	if err := svc.Delete(1, 1, "user"); err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+}
+
+func TestDelete_WifeWithChildrenAllowed(t *testing.T) {
+	repo := newMockRepo()
+	uid := 1
+	repo.persons[22] = &models.Person{ID: 22, Name: "Wife", Kind: "wife", Access: "public", Status: "published", CreatedBy: &uid}
+	wid := 22
+	repo.persons[23] = &models.Person{ID: 23, Name: "Son", ParentID: &wid, Kind: "person", Access: "public", Status: "published", CreatedBy: &uid}
+	svc := NewPersonService(repo)
+	if err := svc.Delete(22, 1, "user"); err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+}
+
+func TestDelete_UnauthorizedBeforeWivesCheck(t *testing.T) {
+	repo := newMockRepo()
+	uid := 1
+	pid := 1
+	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &uid}
+	err := NewPersonService(repo).Delete(1, 999, "user")
+	if errors.Is(err, ErrHasWives) || err == nil {
+		t.Fatalf("non-owner must get auth error, got %v", err)
+	}
+}
