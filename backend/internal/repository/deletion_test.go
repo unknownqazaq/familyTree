@@ -175,7 +175,9 @@ func TestPageWriters_DeadlockIsAChangedPerson(t *testing.T) {
 	root, other := f.live("Root", 0), f.live("Other", 0)
 	moving := f.get(f.live("Moving", root))
 	moving.ParentID = &other
-	err := f.loseDeadlock("SELECT pg_advisory_xact_lock($1)", lockRow, moveLock, moving.ID, func() error {
+	// The new father is held, not moveLock: that one is shared by the tests
+	// of all packages, whose saves would join the deadlock.
+	err := f.loseDeadlock(lockRow, lockRow, other, moving.ID, func() error {
 		return f.r.Update(moving, author)
 	})
 	if !errors.Is(err, ErrPersonChanged) {
