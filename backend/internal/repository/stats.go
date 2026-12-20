@@ -9,7 +9,16 @@ func (r *PersonRepository) PublicStats() (models.PublicStats, error) {
 	s := models.PublicStats{Branches: []models.Branch{}}
 	pub := PublicViewer()
 	vp, _ := pub.VisibleCond("p", 1)
-	if err := r.db.Get(&s.People, "SELECT COUNT(*) FROM persons p WHERE "+vp); err != nil {
+	// The front page asks for this: bounded, like the search.
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return s, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("SET LOCAL statement_timeout = '3s'"); err != nil {
+		return s, err
+	}
+	if err := tx.Get(&s.People, "SELECT COUNT(*) FROM persons p WHERE "+vp); err != nil {
 		return s, err
 	}
 	var rows []struct {
@@ -19,7 +28,7 @@ func (r *PersonRepository) PublicStats() (models.PublicStats, error) {
 		Generations int     `db:"generations"`
 		Descendants int     `db:"descendants"`
 	}
-	if err := r.db.Select(&rows, `WITH RECURSIVE root AS (
+	if err := tx.Select(&rows, `WITH RECURSIVE root AS (
 			SELECT MIN(p.id) AS id FROM persons p WHERE p.parent_id IS NULL AND `+vp+`
 		), t AS (
 			SELECT p.id, p.kind, (p.kind = 'person')::int AS gen, NULL::int AS branch

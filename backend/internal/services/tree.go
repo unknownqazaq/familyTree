@@ -2,13 +2,26 @@ package services
 
 import (
 	"errors"
+	"log"
+	"sync"
+	"time"
 
 	"family-tree/internal/models"
 )
 
 type TreeService struct {
 	personRepo PersonRepository
+
+	statsMu    sync.Mutex
+	stats      *models.PublicStats
+	statsErr   error
+	statsUntil time.Time
 }
+
+const (
+	statsTTL      = time.Minute
+	statsErrorTTL = 5 * time.Second
+)
 
 func NewTreeService(personRepo PersonRepository) *TreeService {
 	return &TreeService{personRepo: personRepo}
@@ -63,9 +76,27 @@ func (s *TreeService) buildTree(node *models.TreeNode, depth int, userID int) {
 	}
 }
 
-// Stats describes the public tree; it is the same for every caller.
+// Stats describes the public tree; it is the same for every caller, so it is
+// computed once a minute, by one request at a time. When that fails the last
+// known numbers stay, and the database is left alone for a few seconds.
 func (s *TreeService) Stats() (models.PublicStats, error) {
-	return s.personRepo.PublicStats()
+	s.statsMu.Lock()
+	defer s.statsMu.Unlock()
+	if time.Now().After(s.statsUntil) {
+		fresh, err := s.personRepo.PublicStats()
+		s.statsErr = err
+		if err != nil {
+			log.Printf("public stats: %v", err)
+			s.statsUntil = time.Now().Add(statsErrorTTL)
+		} else {
+			s.stats = &fresh
+			s.statsUntil = time.Now().Add(statsTTL)
+		}
+	}
+	if s.stats != nil {
+		return *s.stats, nil
+	}
+	return models.PublicStats{}, s.statsErr
 }
 
 func (s *TreeService) GetRoots(userID int) ([]models.Person, error) {
