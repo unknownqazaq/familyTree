@@ -13,8 +13,11 @@ const i18n = () => createI18n({ legacy: false, locale: 'ru', fallbackLocale: 'ru
 const SAKABA = { id: 1, name: 'Құсайын', father: { id: 5, name: 'Сақаба' }, generation: 13, path: [{ id: 2, name: 'Алаш' }, { id: 5, name: 'Сақаба' }] }
 const ORPHAN = { id: 2, name: 'Құсайын', father: null, generation: null, path: [] }
 
+const mounted = []
 function mountPicker(props = {}) {
-  return mount(PersonPicker, { props, attachTo: document.body, global: { plugins: [createPinia(), i18n()] } })
+  const w = mount(PersonPicker, { props, attachTo: document.body, global: { plugins: [createPinia(), i18n()] } })
+  mounted.push(w)
+  return w
 }
 async function type(w, text) {
   await w.find('input').setValue(text)
@@ -28,7 +31,10 @@ beforeEach(() => {
   api.get.mockReset()
   api.get.mockResolvedValue({ data: [SAKABA, ORPHAN], headers: {} })
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount())
+  vi.useRealTimers()
+})
 
 describe('PersonPicker', () => {
   it('shows father and generation for each option', async () => {
@@ -173,5 +179,30 @@ describe('PersonPicker', () => {
   it('label names the input, else the placeholder does', () => {
     expect(mountPicker({ placeholder: 'Имя' }).find('input').attributes('aria-label')).toBe('Имя')
     expect(mountPicker({ placeholder: 'Имя', label: 'Первый' }).find('input').attributes('aria-label')).toBe('Первый')
+  })
+
+  it('ArrowUp from no selection picks the last option, and wraps from the first', async () => {
+    const w = mountPicker()
+    await type(w, 'Құсайын')
+    const input = w.find('input')
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('select')[0][0]).toMatchObject({ id: 2 })
+    await type(w, 'Құсайы')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('select')[1][0]).toMatchObject({ id: 2 })
+  })
+
+  it('stays closed when the input blurs before the answer arrives', async () => {
+    let resolve
+    api.get.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    const w = mountPicker()
+    await type(w, 'Құсайын')
+    await w.find('input').trigger('blur')
+    resolve({ data: [SAKABA], headers: {} })
+    await flushPromises()
+    expect(w.find('[role="listbox"]').exists()).toBe(false)
   })
 })

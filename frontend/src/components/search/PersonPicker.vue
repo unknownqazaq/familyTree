@@ -103,11 +103,11 @@ async function run(text) {
     truncated.value = false
   }
   active.value = -1
-  dismissed.value = false
 }
 
 function onInput() {
   emit('update:modelValue', query.value)
+  dismissed.value = false
   closeResults()
   const text = query.value.trim()
   if ([...text].length < MIN_CHARS) return
@@ -133,7 +133,7 @@ function onKeydown(e) {
   }
   const n = results.value.length
   if (e.key === 'ArrowDown') { active.value = (active.value + 1) % n; e.preventDefault() }
-  else if (e.key === 'ArrowUp') { active.value = (active.value - 1 + n) % n; e.preventDefault() }
+  else if (e.key === 'ArrowUp') { active.value = active.value <= 0 ? n - 1 : active.value - 1; e.preventDefault() }
   else if (e.key === 'Enter' && active.value >= 0) { e.preventDefault(); select(results.value[active.value]) }
 }
 
