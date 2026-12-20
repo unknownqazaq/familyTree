@@ -201,6 +201,12 @@ describe('buildDraft', () => {
     ])
   })
 
+  it('does not send a change of somebody gone or hidden to another family', () => {
+    const there = { family_id: 50, family_name: 'Ерболат', result: 'declined', person_id: null }
+    const declined = [item('change', person(52, 'Риза', { parent_id: 50 }), { name: 'Риза Жаңа' }, there)]
+    expect(buildDraft(family(), { declined }).skipped).toEqual([{ name: 'Риза', action: 'change' }])
+  })
+
   it('keeps people of the request who are not in the family', () => {
     const grandson = person(20, 'Немере', { parent_id: 11 })
     const changes = [
