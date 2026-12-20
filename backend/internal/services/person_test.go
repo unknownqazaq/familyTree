@@ -814,7 +814,7 @@ func TestDelete_HusbandWithWivesBlocked(t *testing.T) {
 	repo.persons[1].Kind = "person"
 	uid := 1
 	pid := 1
-	// a private, otherwise invisible wife still blocks deletion
+	// the deleter's own private wife is visible to them and blocks deletion
 	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &uid}
 	svc := NewPersonService(repo)
 	err := svc.Delete(1, 1, "user")
@@ -823,6 +823,30 @@ func TestDelete_HusbandWithWivesBlocked(t *testing.T) {
 	}
 	if _, ok := repo.persons[1]; !ok {
 		t.Fatal("person must not be deleted")
+	}
+}
+
+// A wife the deleter cannot see (another user's private record) must not block
+// the delete or reveal that she exists; she is detached like any child.
+func TestDelete_HiddenWifeDoesNotBlockOrLeak(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Kind = "person"
+	other := 2
+	pid := 1
+	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &other}
+	if err := NewPersonService(repo).Delete(1, 1, "user"); err != nil {
+		t.Fatalf("hidden wife must not block: %v", err)
+	}
+}
+
+func TestDelete_AdminBlockedByAnyWife(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Kind = "person"
+	other := 2
+	pid := 1
+	repo.persons[20] = &models.Person{ID: 20, Name: "Wife", ParentID: &pid, Kind: "wife", Access: "private", Status: "published", CreatedBy: &other}
+	if err := NewPersonService(repo).Delete(1, 99, "admin"); !errors.Is(err, ErrHasWives) {
+		t.Fatalf("admin sees all wives, want ErrHasWives, got %v", err)
 	}
 }
 

@@ -23,6 +23,11 @@ func (m *deleteRepo) GetByID(id int) (*models.Person, error) {
 	return &models.Person{ID: id, Kind: "person", CreatedBy: &uid}, nil
 }
 func (m *deleteRepo) GetChildren(int) ([]models.Person, error) { return m.children, nil }
+
+// The test user created every child, so all of them are visible to them.
+func (m *deleteRepo) GetChildrenForUser(int, int) ([]models.Person, error) {
+	return m.children, nil
+}
 func (m *deleteRepo) Delete(int) error                         { m.deleted = true; return nil }
 
 func doDelete(t *testing.T, repo *deleteRepo) *httptest.ResponseRecorder {
