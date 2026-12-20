@@ -19,8 +19,13 @@ export const LAYOUT = {
   /** Between columns; the bracket's trunk stands in the middle of it. */
   colGap: 56,
   pad: 24,
-  minPillW: 120,
+  /** Desktop minimum column width (board: 170–190 even for short names). */
+  minPillW: 170,
+  /** Minimum on a narrow viewport (TreePage passes it as options.minPillW). */
+  phoneMinPillW: 120,
   maxPillW: 240,
+  /** Screen strip at the canvas top holding the «N колено» labels; fits stay below it. */
+  labelStripH: 40,
 }
 
 /**
@@ -34,9 +39,9 @@ export const PILL = {
   border: 2,
   /** Flex gap between label, badge and the end group (count, chevron). */
   gap: 6,
-  /** Label font; the widest weight of any kind (path/selected: 600). */
+  /** Label font; the widest weight of any kind (selected: 700). */
   fontSize: 14,
-  fontWeight: 600,
+  fontWeight: 700,
   countFontSize: 12,
   countFontWeight: 600,
   /** Gap between the count and '›' in the end group. */
@@ -77,7 +82,11 @@ export const MOTHER = {
   fallbackSuffixChars: 14,
 }
 
-const COLLAPSED_COLUMN_W = 160
+/** Typical width of the «Алаш › … › X» column (its label is not known before collapsing). */
+const COLLAPSED_COLUMN_W = 180
+
+/** Width chooseCollapseDepth reserves for the collapsed column: never under the column minimum. */
+export const collapsedColumnW = ({ minPillW = LAYOUT.minPillW } = {}) => Math.max(COLLAPSED_COLUMN_W, minPillW)
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
 
@@ -90,6 +99,7 @@ const fallbackMeasure = (text, role) => [...String(text)].length * PILL.fallback
  * @property {(badge: 'pending'|'rejected'|'private') => string} [badgeText] localized badge text
  * @property {(name: string) => string} [motherText] localized «{name} — мать ветки»
  * @property {() => string} [noSonsText] localized «сыновей пока нет»
+ * @property {number} [minPillW] minimum column width (LAYOUT.minPillW; phones pass LAYOUT.phoneMinPillW)
  */
 
 /**
@@ -120,7 +130,7 @@ export function estimatePillWidth(
   label,
   childCount,
   hasChildren,
-  { badge = null, measureText, badgeText, open = false } = {},
+  { badge = null, measureText, badgeText, open = false, minPillW = LAYOUT.minPillW } = {},
 ) {
   const measure = measureText ?? fallbackMeasure
   let w = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack + measure(String(label ?? ''), 'label')
@@ -134,7 +144,7 @@ export function estimatePillWidth(
   if (end.count != null) w += measure(String(end.count), 'count')
   if (end.count != null && end.chevron) w += PILL.endGap
   if (end.chevron) w += PILL.chevronW
-  return clamp(Math.ceil(w), LAYOUT.minPillW, LAYOUT.maxPillW)
+  return clamp(Math.ceil(w), minPillW, LAYOUT.maxPillW)
 }
 
 /**
@@ -219,7 +229,11 @@ export function layoutAccordion(nodes, options = {}) {
   const columns = []
   let x = pad
   depths.forEach((depth, i) => {
-    const w = clamp(Math.max(...byDepth.get(depth).map((n) => widthOf.get(n.id))), LAYOUT.minPillW, LAYOUT.maxPillW)
+    const w = clamp(
+      Math.max(...byDepth.get(depth).map((n) => widthOf.get(n.id))),
+      options.minPillW ?? LAYOUT.minPillW,
+      LAYOUT.maxPillW,
+    )
     columns.push({ depth, x, w, band: i % 2 === 0 })
     x += w + colGap
   })
@@ -296,26 +310,32 @@ export function layoutAccordion(nodes, options = {}) {
  * Smallest number of leading path columns to fold into the "collapsed" pill so
  * the remaining columns fit the viewport at `minScale`.
  */
-export function chooseCollapseDepth(columns, pathLength, viewportWidth, minScale) {
+export function chooseCollapseDepth(columns, pathLength, viewportWidth, minScale, options = {}) {
   const { colGap, pad } = LAYOUT
   const last = Math.max(pathLength - 1, 0)
   for (let k = 0; k <= last; k++) {
     const rest = columns.filter((c) => c.depth >= k)
     const sum = rest.reduce((s, c) => s + c.w, 0)
     const gaps = colGap * Math.max(rest.length - 1, 0)
-    const collapsed = k > 0 ? COLLAPSED_COLUMN_W + colGap : 0
+    const collapsed = k > 0 ? collapsedColumnW(options) + colGap : 0
     if ((sum + gaps + collapsed + 2 * pad) * minScale <= viewportWidth) return k
   }
   return last
 }
 
-/** Scene-space box around the path, the selected node and its children. */
+/**
+ * Scene-space box around the path, the selected node, its siblings (its whole
+ * column group, mother labels included) and its children.
+ */
 export function focusBox(layout, selectedId) {
   if (selectedId == null) return layout.bounds
+  const selected = layout.nodes.find((n) => n.id === selectedId)
+  const siblingOf = (n) => selected?.parentId != null && n.parentId === selected.parentId
   const focus = layout.nodes.filter(
-    (n) => n.kind === 'path' || n.kind === 'selected' || n.kind === 'collapsed' || n.parentId === selectedId,
+    (n) =>
+      n.kind === 'path' || n.kind === 'selected' || n.kind === 'collapsed' || n.parentId === selectedId || siblingOf(n),
   )
-  if (!layout.nodes.some((n) => n.id === selectedId) || !focus.length) return layout.bounds
+  if (!selected || !focus.length) return layout.bounds
   const x0 = Math.min(...focus.map((n) => n.x))
   const x1 = Math.max(...focus.map((n) => n.x + n.w))
   const y0 = Math.min(...focus.map((n) => n.y - n.h / 2))
@@ -340,9 +360,13 @@ export function fitToBox(
 
   const cx = insets.left + availW / 2
   const cy = insets.top + availH / 2
-  const focus =
-    anchor && raw <= limits.minScale ? anchor : { x: box.x + box.w / 2, y: box.y + box.h / 2 }
-  return { scale, panX: cx - focus.x * scale, panY: cy - focus.y * scale }
+  // Clamped to the minimum scale: an axis the box still fits on stays centred
+  // on the box (so a tall-enough tree starts below insets.top, under the
+  // label strip); an axis it overflows is centred on the anchor.
+  const useAnchor = Boolean(anchor) && raw <= limits.minScale
+  const focusX = useAnchor && box.w * scale > availW ? anchor.x : box.x + box.w / 2
+  const focusY = useAnchor && box.h * scale > availH ? anchor.y : box.y + box.h / 2
+  return { scale, panX: cx - focusX * scale, panY: cy - focusY * scale }
 }
 
 /**

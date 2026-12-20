@@ -13,6 +13,7 @@ import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import TreePage from '../views/TreePage.vue'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
+import { LAYOUT } from '../utils/treeLayout.js'
 import { persons as fixture, loadedParentIds as fixtureLoaded, GRANDCHILD_IDS } from './fixtures/shejireTree.js'
 import * as wives from './fixtures/wivesTree.js'
 
@@ -535,5 +536,34 @@ describe('TreePage with branch mothers', () => {
       'Generation 2',
       'Generation 3',
     ])
+  })
+})
+
+describe('TreePage — Tree A label strip and column widths', () => {
+  const originalWidth = window.innerWidth
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+  })
+
+  it('reserves the generation label strip at the top of the fit', async () => {
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    expect(wrapper.findComponent(TreeCanvas).props('insets').top).toBeGreaterThanOrEqual(LAYOUT.labelStripH)
+  })
+
+  it('desktop columns are at least minPillW wide; a narrow viewport passes a smaller minimum', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    const desktop = wrapper.findComponent(TreeCanvas).props('layout').columns
+    desktop.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(LAYOUT.minPillW))
+    wrapper.unmount()
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    await mountAt('/tree/6')
+    await resolveFocus(6)
+    const phone = wrapper.findComponent(TreeCanvas).props('layout').columns
+    expect(phone.some((c) => c.w < LAYOUT.minPillW)).toBe(true)
+    phone.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(LAYOUT.phoneMinPillW))
   })
 })

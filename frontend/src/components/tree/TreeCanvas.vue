@@ -7,9 +7,10 @@
     :aria-label="t('tree.familyGraph')"
     @scroll="resetNativeScroll"
   >
-    <!-- Column bands and «N колено» labels: screen space, they follow the
-         horizontal pan and zoom but stay pinned to the top (and full height). -->
-    <div class="tree-canvas__columns" :class="{ 'tree-canvas__columns--animate': animating }" aria-hidden="true">
+    <!-- Column bands (under the pills) and «N колено» labels (a strip above
+         them): screen space, they follow the horizontal pan and zoom but stay
+         pinned to the top. -->
+    <div class="tree-canvas__bands" :class="{ 'tree-canvas__strips--animate': animating }" aria-hidden="true">
       <div
         v-for="c in columnStrips"
         :key="`band-${c.depth}`"
@@ -17,9 +18,6 @@
         :class="{ 'tree-canvas__band--fill': c.band }"
         :style="c.style"
       ></div>
-      <div v-for="c in columnStrips" :key="`gen-${c.depth}`" class="tree-canvas__generation" :style="c.style">
-        {{ t('tree.generation', { n: c.depth + 1 }) }}
-      </div>
     </div>
 
     <div
@@ -59,6 +57,18 @@
         :style="{ left: `${n.x}px`, top: `${n.y - n.h / 2}px` }"
         @focus="ensureVisible"
       />
+    </div>
+
+    <div class="tree-canvas__labels" :class="{ 'tree-canvas__strips--animate': animating }" aria-hidden="true">
+      <div
+        v-for="c in columnStrips"
+        :key="`gen-${c.depth}`"
+        class="tree-canvas__generation"
+        :class="{ 'tree-canvas__generation--fill': c.band }"
+        :style="{ ...c.style, height: `${LAYOUT.labelStripH}px` }"
+      >
+        {{ t('tree.generation', { n: c.depth + 1 }) }}
+      </div>
     </div>
   </div>
 </template>
@@ -432,21 +442,30 @@ defineExpose({ fit })
   stroke-linecap: square;
 }
 
-.tree-canvas__columns {
+.tree-canvas__bands {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
+/* Above the scene: pills panned up slide under the label strip. */
+.tree-canvas__labels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
 /* Same duration and easing as the scene, so strips move with the pills. */
-.tree-canvas__columns--animate .tree-canvas__band,
-.tree-canvas__columns--animate .tree-canvas__generation {
+.tree-canvas__strips--animate .tree-canvas__band,
+.tree-canvas__strips--animate .tree-canvas__generation {
   transition: left 250ms cubic-bezier(0.2, 0, 0, 1), width 250ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tree-canvas__columns--animate .tree-canvas__band,
-  .tree-canvas__columns--animate .tree-canvas__generation {
+  .tree-canvas__strips--animate .tree-canvas__band,
+  .tree-canvas__strips--animate .tree-canvas__generation {
     transition: none;
   }
 }
@@ -461,10 +480,18 @@ defineExpose({ fit })
   background: var(--tree-band);
 }
 
+.tree-canvas__generation--fill {
+  background: linear-gradient(var(--tree-band), var(--tree-band)), var(--tree-bg);
+}
+
 .tree-canvas__generation {
   position: absolute;
-  top: 14px;
+  top: 0;
+  box-sizing: border-box;
+  padding-top: 14px; /* label at top 14, as on the board; height = LAYOUT.labelStripH */
   overflow: hidden;
+  /* opaque, so pills under the strip do not show through */
+  background: var(--tree-bg);
   font-family: var(--font);
   font-size: 12px;
   font-weight: 600;

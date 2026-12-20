@@ -86,7 +86,7 @@ import { useUiStore } from '../stores/ui'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils'
 import { buildPathIds, computeVisibleNodes, effectiveSelectedId } from '../utils/treeAccordion'
 import { isWife } from '../utils/lineage'
-import { chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
+import { LAYOUT, chooseCollapseDepth, layoutAccordion } from '../utils/treeLayout'
 import { canAddChild, canDeletePerson, canEditPerson } from '../utils/permissions'
 import { afterDeleteRoute, parseId, SHEET_H } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
@@ -99,6 +99,8 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
 const MIN_SCALE = 0.75
+/** Below this viewport width the tree uses LAYOUT.phoneMinPillW for its columns. */
+const NARROW_VIEWPORT = 600
 const TOAST_MS = 2000
 const TREE_ROUTES = new Set(['tree', 'tree-person'])
 
@@ -254,6 +256,7 @@ const layoutOptions = computed(() => {
     badgeText: (badge) => t(`tree.badge.${badge}`),
     motherText: (name) => t('tree.motherOf', { name }),
     noSonsText: () => t('tree.noSonsYet'),
+    minPillW: viewportWidth.value < NARROW_VIEWPORT ? LAYOUT.phoneMinPillW : LAYOUT.minPillW,
   }
 })
 
@@ -285,12 +288,16 @@ const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWid
 const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
 const isPhone = ref(Boolean(phoneQuery?.matches))
 
-// Generation labels are pinned to the canvas top (top 14, 16px line), hence the larger top inset.
-// Phone right: clears the FAB (56 + 16 margin + 8). Desktop bottom: clears the
-// legend (bottom-left) and the FAB (bottom-right).
+// Top: the «N колено» label strip (LAYOUT.labelStripH) plus a little air, so
+// a fitted tree starts below the labels. Phone right: clears the FAB (56 + 16
+// margin + 8). Desktop bottom: clears the legend (bottom-left) and the FAB
+// (bottom-right).
+const LABEL_STRIP_INSET = LAYOUT.labelStripH + 8
 const insets = computed(() => {
-  if (isPhone.value) return { top: 36, right: 80, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
-  return { top: 48, right: cardVisible.value ? 380 : 24, bottom: 80, left: 24 }
+  if (isPhone.value) {
+    return { top: LABEL_STRIP_INSET, right: 80, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
+  }
+  return { top: LABEL_STRIP_INSET, right: cardVisible.value ? 380 : 24, bottom: 80, left: 24 }
 })
 
 const collapseBeforeDepth = computed(() => {
@@ -298,7 +305,9 @@ const collapseBeforeDepth = computed(() => {
   const { left, right } = insets.value
   // generations on the path (wives are not generations): the focus depth + 1
   const focusDepth = model0.value.nodes.find((n) => n.id === focusId.value && n.kind !== 'mother')?.depth ?? -1
-  return chooseCollapseDepth(layout0.value.columns, focusDepth + 1, viewportWidth.value - left - right, MIN_SCALE)
+  return chooseCollapseDepth(layout0.value.columns, focusDepth + 1, viewportWidth.value - left - right, MIN_SCALE, {
+    minPillW: layoutOptions.value.minPillW,
+  })
 })
 
 const model = computed(() =>

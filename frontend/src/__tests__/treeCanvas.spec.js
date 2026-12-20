@@ -99,6 +99,17 @@ describe('TreeCanvas columns (Tree A)', () => {
     expect(label.text()).toBe(`Generation ${c.depth + 1}`)
   })
 
+  it('draws bands under the pills and the generation labels above them', () => {
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
+    const order = [...w.find('.tree-canvas').element.children].map((el) => el.className.split(' ')[0])
+    expect(order.indexOf('tree-canvas__bands')).toBeLessThan(order.indexOf('tree-canvas__scene'))
+    expect(order.indexOf('tree-canvas__labels')).toBeGreaterThan(order.indexOf('tree-canvas__scene'))
+    expect(w.findAll('.tree-canvas__labels .tree-canvas__generation')).toHaveLength(layoutFor(6).columns.length)
+    // the label strip carries its band's fill so pills panned under it are hidden
+    const fills = w.findAll('.tree-canvas__generation').map((l) => l.classes().includes('tree-canvas__generation--fill'))
+    expect(fills).toEqual(layoutFor(6).columns.map((c) => c.band))
+  })
+
   it('draws the edges as brackets without curves', () => {
     const layout = layoutFor(6)
     const w = mountCanvas({ layout, selectedId: 6 })

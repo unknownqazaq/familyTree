@@ -5,6 +5,7 @@ import {
   LAYOUT,
   PILL,
   chooseCollapseDepth,
+  collapsedColumnW,
   estimateMotherWidth,
   estimatePillWidth,
   fitToBox,
@@ -42,10 +43,10 @@ describe('estimatePillWidth', () => {
   })
 
   it('adds room for the chevron when children are not loaded', () => {
-    const measureText = (text) => text.length * 20
+    const measureText = (text) => text.length * 25
     const chrome = PILL.padLeft + PILL.padRight + 2 * PILL.border + PILL.slack
     expect(estimatePillWidth('Сақаба', null, true, { measureText })).toBe(
-      Math.ceil(6 * 20 + chrome + PILL.gap + PILL.chevronW),
+      Math.ceil(6 * 25 + chrome + PILL.gap + PILL.chevronW),
     )
   })
 
@@ -98,7 +99,8 @@ describe('estimatePillWidth', () => {
 
 describe('layoutAccordion with measureText', () => {
   it('sizes pills (and columns) with the measure function, badges included', () => {
-    const measureText = vi.fn((text, role) => (role === 'label' ? text.length * 10 : 8))
+    // wide enough that the badge shows above the minPillW clamp
+    const measureText = vi.fn((text, role) => (role === 'label' ? text.length * 25 : 8))
     const nodes = visible({ selectedId: 4 }).nodes.map((n) =>
       n.id === 5 ? { ...n, person: { ...n.person, status: 'pending' } } : n,
     )
@@ -405,6 +407,15 @@ describe('layoutAccordion — branch-mother labels', () => {
     expect(top(find(l, 3)) - top(find(l, 2))).toBe(2 * LAYOUT.motherH)
   })
 
+  it('focusBox covers the selected son\'s whole column group (siblings and labels), so the fit shows it', () => {
+    const box = focusBox(layout, 201)
+    for (const id of [103, 113, 212, 96]) {
+      const n = find(layout, id)
+      expect(box.y).toBeLessThanOrEqual(n.y - n.h / 2)
+      expect(box.y + box.h).toBeGreaterThanOrEqual(n.y + n.h / 2)
+    }
+  })
+
   it('arrow keys skip the labels', () => {
     const placed = layout.nodes
     expect(nextFocusId('ArrowDown', 203, placed)).toBe(204)
@@ -484,5 +495,47 @@ describe('Tree A: one width per column, bands and brackets', () => {
     expect(LAYOUT.pillH).toBe(32)
     const l = layoutFor(6)
     expect(find(l, 101).y - find(l, 100).y).toBe(38)
+  })
+})
+
+describe('Fix round 1: board column widths, phone minimum, fit below the label strip', () => {
+  it('a desktop column is at least 170 wide, as on the board', () => {
+    expect(LAYOUT.minPillW).toBe(170)
+    layoutFor(6).columns.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(170))
+    expect(estimatePillWidth('Машан', 7, true, { open: true })).toBe(170)
+  })
+
+  it('a phone passes a smaller minimum column width', () => {
+    const phone = layoutAccordion(visible({ selectedId: 6 }).nodes, { minPillW: 120 })
+    expect(phone.columns.some((c) => c.w < 170)).toBe(true)
+    phone.columns.forEach((c) => expect(c.w).toBeGreaterThanOrEqual(120))
+    phone.nodes.forEach((n) => expect(n.w).toBe(phone.columns.find((c) => c.depth === n.depth).w))
+    expect(estimatePillWidth('Әли', null, false, { minPillW: 120 })).toBe(120)
+  })
+
+  it('chooseCollapseDepth reserves at least the minimum column width for the collapsed column', () => {
+    const cols = [0, 1, 2, 3].map((depth, i) => ({ depth, x: i * 296, w: 240, band: i % 2 === 0 }))
+    const { colGap, pad } = LAYOUT
+    // k = 1 fits exactly when the collapsed column is collapsedColumnW() wide
+    const exact = 3 * 240 + 2 * colGap + collapsedColumnW() + colGap + 2 * pad
+    expect(collapsedColumnW()).toBeGreaterThanOrEqual(LAYOUT.minPillW)
+    expect(chooseCollapseDepth(cols, 4, exact, 1)).toBe(1)
+    expect(chooseCollapseDepth(cols, 4, exact - 1, 1)).toBe(2)
+    // a wider minimum makes the collapsed column wider too
+    expect(collapsedColumnW({ minPillW: 230 })).toBe(230)
+    expect(chooseCollapseDepth(cols, 4, exact, 1, { minPillW: 230 })).toBe(2)
+  })
+
+  it('measures labels at the selected pill weight (700) so names are not cut', () => {
+    expect(PILL.fontWeight).toBe(700)
+  })
+
+  it('fitToBox centres an axis that fits even when the other one needs the anchor', () => {
+    // too wide for the viewport at any allowed scale, but short enough to fit vertically
+    const box = { x: 0, y: 0, w: 4000, h: 300 }
+    const r = fitToBox(box, { width: 800, height: 600 }, { top: 48, right: 0, bottom: 0, left: 0 }, undefined, { x: 100, y: 280 })
+    expect(r.scale).toBe(0.75)
+    expect(r.panX).toBe(400 - 100 * 0.75) // x: the anchor
+    expect(r.panY).toBe(48 + (552 - 300 * 0.75) / 2) // y: the box, centred below the inset
   })
 })

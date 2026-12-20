@@ -149,7 +149,7 @@ const ariaLabel = computed(() => {
 .pill--leaf {
   background: var(--node-leaf-bg);
   border-color: var(--node-leaf-border);
-  color: var(--node-leaf-text);
+  color: var(--text);
 }
 .pill--leaf:hover { border-color: var(--node-path-border); }
 
@@ -164,8 +164,7 @@ const ariaLabel = computed(() => {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-contrast);
-  font-weight: 600;
-  box-shadow: var(--shadow-2);
+  font-weight: 700; /* PILL.fontWeight measures at this weight */
 }
 .pill--selected:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
