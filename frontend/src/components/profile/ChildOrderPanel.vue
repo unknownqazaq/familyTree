@@ -11,7 +11,7 @@
     >
       <h2 :id="titleId" class="order__title">{{ t('profile.childOrder') }}</h2>
       <p class="order__parent">{{ parent.name }}</p>
-      <p class="order__hint">{{ t('profile.olderFirst') }}</p>
+      <p class="order__hint">{{ t('order.hint') }}</p>
 
       <div v-for="(g, gi) in lists" :key="g.parentId" class="order__group">
         <h3 v-if="g.title" class="order__group-title">{{ g.title }}</h3>
@@ -19,7 +19,7 @@
           <li v-for="(c, i) in g.items" :key="c.id" class="order__row" :data-row="`${gi}-${c.id}`">
             <span class="order__num" aria-hidden="true">{{ i + 1 }}</span>
             <span :id="`${uid}-${gi}-${c.id}`" class="order__name">{{ c.name }}</span>
-            <span v-if="isWife(c)" class="order__tag">{{ t('tree.branchMother') }}</span>
+            <span v-if="c.id === firstWifeId(g)" class="order__tag">{{ t('order.baibishe') }}</span>
             <button
               type="button"
               class="order__move"
@@ -100,6 +100,8 @@ const lists = ref(
   })),
 )
 
+/** The senior wife (бәйбіше): the first wife in the list; follows reordering. */
+const firstWifeId = (g) => g.items.find(isWife)?.id
 const idsOf = (g) => g.items.map((c) => c.id)
 const changed = (g) => idsOf(g).join(',') !== g.saved.join(',')
 

@@ -139,7 +139,7 @@ describe('RelationPage from the query', () => {
     expect(summary).toContain('на 6 колен')
     const table = wrapper.find('table.relation-table')
     expect(table.find('caption').classes()).toContain('sr-only')
-    const lca = table.find('tbody tr.relation-table__lca')
+    const lca = table.find('tbody tr.relation-table__row--ancestor')
     expect(lca.text()).toContain('Байғазы')
     expect(lca.find('td[colspan="2"]').exists()).toBe(true)
     expect(bodyRows()).toHaveLength(6)
@@ -218,6 +218,28 @@ describe('RelationPage from the query', () => {
     await mountAt('/relation?a=610&b=610')
     expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
     expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('renders a table header with both line names', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    const ths = wrapper.findAll('.relation-table thead th').map((th) => th.text())
+    expect(ths).toEqual(['Колено', 'Линия Сақаба(Шаңия)', 'Линия Дауыл'])
+  })
+
+  it('fills the common ancestor row across the table', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    const tr = wrapper.find('.relation-table tbody tr')
+    expect(tr.classes()).toContain('relation-table__row--ancestor')
+    const cells = tr.findAll('td')
+    expect(cells).toHaveLength(1)
+    expect(cells[0].attributes('colspan')).toBe('2')
+    expect(cells[0].text()).toBe('Байғазы — общий предок')
+    expect(cells[0].find('strong, .relation-table__ancestor-text').exists()).toBe(true)
+  })
+
+  it('relation page uses the paper background', async () => {
+    const { default: router } = await import('../router')
+    expect(router.getRoutes().find((r) => r.name === 'relation').meta.paper).toBe(true)
   })
 
   it('ancestor', async () => {
@@ -369,19 +391,6 @@ describe('RelationPage actions', () => {
     await flushPromises()
     expect(wrapper.find('.relation__message').text()).toBe('Это один и тот же человек')
     expect(headline().exists()).toBe(false)
-  })
-})
-
-describe('RelationPage generation column header', () => {
-  it('is short on screen and complete for screen readers', async () => {
-    await mountAt('/relation?a=1012&b=610')
-    const th = wrapper.find('.relation-table thead th')
-    expect(th.find('[aria-hidden="true"]').text()).toBe('№')
-    expect(th.find('.sr-only').text()).toBe('Колено')
-    i18n.global.locale.value = 'en'
-    await flushPromises()
-    expect(th.find('[aria-hidden="true"]').text()).toBe('#')
-    expect(th.find('.sr-only').text()).toBe('Generation')
   })
 })
 

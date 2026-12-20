@@ -8,11 +8,7 @@
     </colgroup>
     <thead>
       <tr>
-        <th scope="col" class="relation-table__gen relation-table__gen-head" :title="t('relation.colGen')">
-          <!-- The column is too narrow for the word (esp. uppercase): a sign on screen, the word for screen readers. -->
-          <span aria-hidden="true">{{ t('relation.colGenShort') }}</span>
-          <span class="sr-only">{{ t('relation.colGen') }}</span>
-        </th>
+        <th scope="col" class="relation-table__gen">{{ t('relation.colGen') }}</th>
         <template v-if="single">
           <th scope="col">{{ t('relation.colLine', { name: descendantName }) }}</th>
         </template>
@@ -23,10 +19,10 @@
       </tr>
     </thead>
     <tbody>
-      <tr v-if="relation.kind === 'common'" class="relation-table__lca">
+      <tr v-if="relation.kind === 'common'" class="relation-table__row--ancestor">
         <th scope="row" class="relation-table__gen">{{ genLabel(relation.lcaGen) }}</th>
         <td colspan="2" class="relation-table__cell">
-          <i18n-t keypath="relation.lcaRow" tag="span" scope="global" class="relation-table__lca-text">
+          <i18n-t keypath="relation.commonAncestor" tag="strong" scope="global" class="relation-table__ancestor-text">
             <template #name>
               <router-link :to="'/person/' + relation.lca.id" class="relation-table__link" :title="relation.lca.name">
                 {{ relation.lca.name }}
@@ -37,7 +33,7 @@
       </tr>
 
       <template v-if="single">
-        <tr v-for="row in relation.rows" :key="row.gen" class="relation-table__row">
+        <tr v-for="row in relation.rows" :key="row.gen" class="relation-table__row relation-table__row--line">
           <th scope="row" class="relation-table__gen">{{ genLabel(row.gen) }}</th>
           <td class="relation-table__cell" :class="{ 'relation-table__cell--hit': isHit(row.a ?? row.b) }">
             <router-link
@@ -55,7 +51,7 @@
       </template>
 
       <template v-else>
-        <tr v-for="row in relation.rows" :key="row.gen" class="relation-table__row">
+        <tr v-for="row in relation.rows" :key="row.gen" class="relation-table__row relation-table__row--line">
           <th scope="row" class="relation-table__gen">{{ genLabel(row.gen) }}</th>
           <td
             v-for="side in ['a', 'b']"
@@ -129,65 +125,63 @@ function isHit(person) {
 </script>
 
 <style scoped>
+/* Board RelationB: header on --bg-2, rows divided by --line, the common
+   ancestor row filled across the whole table. The wrapper in RelationPage
+   draws the outer frame. */
 .relation-table {
   width: 100%;
   table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0 4px;
+  border-collapse: collapse;
   font-size: 15px;
 }
-
-.relation-table__gen-col { width: 84px; }
+.relation-table__gen-col { width: 120px; }
 
 .relation-table th,
 .relation-table td {
-  padding: 0;
+  padding: 8px 10px;
   text-align: left;
   vertical-align: middle;
 }
 
 thead th {
-  padding: 0 10px 6px;
+  padding: 12px 20px 12px 10px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 400;
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A one-character sign: never cut to an ellipsis. */
-thead th.relation-table__gen-head {
-  text-overflow: clip;
-}
+thead th:first-child,
+tbody th { padding-left: 20px; }
+
+tbody tr + tr { border-top: 1px solid var(--line); }
 
 .relation-table__gen {
   font-variant-numeric: tabular-nums;
 }
 tbody .relation-table__gen {
-  padding: 0 10px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 400;
   color: var(--text-2);
-}
-
-.relation-table__cell {
-  padding: 0 4px;
 }
 
 .relation-table__link {
-  display: block;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-height: 36px;
-  line-height: 20px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--text-2);
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: var(--bg-2);
+  color: var(--text);
+  font-size: 14px;
   font-weight: 500;
+  line-height: 20px;
 }
 .relation-table__mother {
   display: block;
@@ -199,54 +193,65 @@ tbody .relation-table__gen {
   white-space: nowrap;
 }
 .relation-table__link:hover {
-  background: var(--bg-2);
-  color: var(--text);
+  background: var(--node-branch-bg);
+  color: var(--node-branch-text);
 }
 
 /* the two people */
 .relation-table__cell--hit .relation-table__link,
 .relation-table__cell--hit .relation-table__link:hover {
   background: var(--accent);
-  border-color: var(--accent);
   color: var(--accent-contrast);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* the common ancestor, across both lines */
-.relation-table__lca .relation-table__gen {
-  color: var(--accent);
+/* the common ancestor, filled across both lines */
+.relation-table__row--ancestor {
+  background: var(--node-branch-bg);
+  color: var(--node-branch-text);
 }
-.relation-table__lca-text {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
+.relation-table__row--ancestor .relation-table__gen {
+  color: var(--node-branch-text);
+}
+.relation-table__ancestor-text {
+  display: block;
   min-width: 0;
-  padding: 4px 4px 4px 0;
   overflow: hidden;
-  color: var(--text-2);
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-.relation-table__lca .relation-table__link {
-  flex: 0 1 auto;
-  min-width: 0;
-  background: var(--node-branch-bg);
-  border-color: transparent;
-  color: var(--node-branch-text);
-  font-weight: 600;
-}
-.relation-table__lca .relation-table__link:hover {
-  background: var(--node-branch-bg);
-  border-color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
   color: var(--node-branch-text);
 }
+.relation-table__row--ancestor .relation-table__link,
+.relation-table__row--ancestor .relation-table__link:hover {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.relation-table__row--ancestor .relation-table__link:hover { text-decoration: underline; }
 
-@media (max-width: 768px) {
+/* Board RelationPhone: no header (kept for screen readers), narrow number column. */
+@media (max-width: 640px) {
   .relation-table { font-size: 14px; }
-  .relation-table__gen-col { width: 44px; }
-  thead th { padding: 0 6px 6px; font-size: 12px; letter-spacing: 0.03em; }
-  tbody .relation-table__gen { padding: 0 6px; }
-  .relation-table__cell { padding: 0 2px; }
-  .relation-table__link { padding: 8px 10px; }
+  .relation-table__gen-col { width: 36px; }
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .relation-table th,
+  .relation-table td { padding: 6px 4px; }
+  tbody th,
+  thead th:first-child { padding-left: 8px; }
+  tbody .relation-table__gen { font-size: 11px; text-align: right; }
+  .relation-table__link { display: block; padding: 6px 8px; font-size: 12px; border-radius: 12px; }
+  .relation-table__ancestor-text { text-align: center; }
 }
 </style>

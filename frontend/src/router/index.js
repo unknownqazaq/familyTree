@@ -6,7 +6,7 @@ export const routes = [
   { path: '/', name: 'home', component: HomeView },
   { path: '/about', name: 'about', component: () => import('../views/AboutView.vue') },
   { path: '/search', name: 'search', component: () => import('../views/SearchView.vue') },
-  { path: '/relation', name: 'relation', component: () => import('../views/RelationPage.vue') },
+  { path: '/relation', name: 'relation', component: () => import('../views/RelationPage.vue'), meta: { paper: true } },
   // The old «Путь» page: keep shared links working.
   { path: '/path', redirect: (to) => ({ path: '/relation', query: to.query }) },
   { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
