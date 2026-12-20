@@ -34,6 +34,8 @@
       :person="person"
       :generation="generation"
       :child-count="selectedChildCount"
+      :descendant-count="selectedDescendantCount"
+      :alt-name="person?.alt_name ?? null"
       :can-edit="canEdit"
       :can-delete="canDelete"
       :can-add="canAdd"
@@ -42,6 +44,7 @@
       :load-error="loadErrorText"
       @delete="askDelete"
       @retry="retry"
+      @share="onShare"
     />
 
     <TreeFab
@@ -165,6 +168,8 @@ async function select(id) {
   }
   // loadFocus swallows failed children requests; a path node (or a wife of
   // one, whose sons are shown in his column) left unloaded means one failed.
+  // Not awaited: the card shows «N потомков» when it arrives (the store keeps it per record).
+  treeStore.loadDescendantCount(loaded.id)
   childrenFailed.value = expectedLoadedIds(loaded.id).some((pid) => !treeStore.loadedParentIds.has(pid))
 }
 
@@ -288,6 +293,9 @@ const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWid
 const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
 const isPhone = ref(Boolean(phoneQuery?.matches))
 
+// Desktop right: the card (210) + its margin (24) + air, so the rightmost
+// column is not under it.
+const CARD_INSET_RIGHT = 210 + 24 + 16
 // Top: the «N колено» label strip (LAYOUT.labelStripH) plus a little air, so
 // a fitted tree starts below the labels. Phone right: clears the FAB (56 + 16
 // margin + 8). Desktop bottom: clears the legend (bottom-left) and the FAB
@@ -297,7 +305,7 @@ const insets = computed(() => {
   if (isPhone.value) {
     return { top: LABEL_STRIP_INSET, right: 80, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
   }
-  return { top: LABEL_STRIP_INSET, right: cardVisible.value ? 380 : 24, bottom: 80, left: 24 }
+  return { top: LABEL_STRIP_INSET, right: cardVisible.value ? CARD_INSET_RIGHT : 24, bottom: 80, left: 24 }
 })
 
 const collapseBeforeDepth = computed(() => {
@@ -325,6 +333,10 @@ const generation = computed(() =>
   selectedNode.value && selectedNode.value.kind !== 'mother' ? selectedNode.value.depth + 1 : 0,
 )
 const selectedChildCount = computed(() => selectedNode.value?.childCount ?? null)
+const selectedDescendantCount = computed(() => {
+  const n = selectedId.value == null ? null : personById.value.get(selectedId.value)?.descendants_count
+  return typeof n === 'number' ? n : null
+})
 
 const canvasRef = ref(null)
 function fitCanvas() {

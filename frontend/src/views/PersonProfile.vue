@@ -86,7 +86,7 @@
     />
 
     <div class="profile__main">
-      <section class="card profile__section profile__children">
+      <section id="children" class="card profile__section profile__children">
         <h2 class="profile__section-title">{{ childrenTitle }}</h2>
         <div v-if="kids.state === 'loading'" class="profile__chips-sk" :aria-label="t('profile.loading')" aria-busy="true">
           <span v-for="n in 3" :key="n"></span>
@@ -476,6 +476,18 @@ watch(
   () => route.params.id,
   (raw) => {
     if (route.name === ROUTE_NAME) load(parseId(raw))
+  },
+  { immediate: true },
+)
+
+// «Изменить потомков» on the tree card opens /person/:id#children: once the
+// page is ready, bring the children section into view.
+watch(
+  [pageState, () => route.hash],
+  async ([state, hash]) => {
+    if (state !== 'ready' || hash !== '#children') return
+    await nextTick()
+    document.getElementById('children')?.scrollIntoView?.({ block: 'start' })
   },
   { immediate: true },
 )

@@ -182,6 +182,29 @@ describe('PersonProfile header and line', () => {
   })
 })
 
+describe('PersonProfile #children anchor', () => {
+  it('the children section has id="children"; the hash scrolls to it once the page is ready', async () => {
+    const targets = []
+    const scroll = vi.fn(function () {
+      targets.push(this)
+    })
+    Element.prototype.scrollIntoView = scroll
+    await mountAt('/person/125#children')
+    const el = wrapper.find('#children')
+    expect(el.exists()).toBe(true)
+    expect(el.classes()).toContain('profile__children')
+    expect(scroll).toHaveBeenCalled()
+    expect(targets[0]).toBe(el.element)
+  })
+
+  it('does not scroll without the hash', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    await mountAt('/person/125')
+    expect(scroll).not.toHaveBeenCalled()
+  })
+})
+
 describe('PersonProfile sections', () => {
   it('siblings exclude the person', async () => {
     children.set(89, [P(201, 'A', 89, { has_children: true }), P(202, 'B', 89), { ...CHAIN[4] }])
