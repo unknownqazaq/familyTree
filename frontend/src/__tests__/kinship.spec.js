@@ -111,7 +111,7 @@ describe('jetiAta', () => {
 })
 
 describe('kinshipText', () => {
-  const mk = (locale) => createI18n({ legacy: false, locale, fallbackLocale: 'en', messages }).global.t
+  const mk = (locale) => createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, fallbackWarn: false, messages }).global.t
   const phrase = (loc, res) => kinshipText(mk(loc), res, 'Аян', 'Бек')
 
   it('both: ru/kk/en', () => {

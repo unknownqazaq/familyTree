@@ -36,6 +36,21 @@
       </label>
     </div>
 
+    <div v-if="!form.isWife" class="form-group wife-flag daughter-flag">
+      <label class="wife-check">
+        <input
+          id="person-is-daughter"
+          v-model="form.isDaughter"
+          type="checkbox"
+          aria-describedby="person-is-daughter-hint"
+        />
+        <span>
+          <span class="wife-check-label">{{ t('personForm.isDaughter') }}</span>
+          <span id="person-is-daughter-hint" class="wife-check-hint">{{ t('personForm.isDaughterHint') }}</span>
+        </span>
+      </label>
+    </div>
+
     <div class="form-group">
       <label for="person-designation">{{ t('person.designationLabel') }}</label>
       <input id="person-designation" v-model="form.designation" type="text" :placeholder="t('person.designationPlaceholder')" />
@@ -153,6 +168,20 @@
             </span>
           </label>
         </div>
+        <div v-if="!form.isWife" class="form-group wife-flag daughter-flag">
+          <label class="wife-check">
+            <input
+              id="person-is-daughter"
+              v-model="form.isDaughter"
+              type="checkbox"
+              aria-describedby="person-is-daughter-hint"
+            />
+            <span>
+              <span class="wife-check-label">{{ t('personForm.isDaughter') }}</span>
+              <span id="person-is-daughter-hint" class="wife-check-hint">{{ t('personForm.isDaughterHint') }}</span>
+            </span>
+          </label>
+        </div>
       </template>
 
       <!-- Step 3: Description -->
@@ -207,6 +236,10 @@
             <span class="review-label">{{ t('personForm.isWife') }}</span>
             <strong class="review-value">✓</strong>
           </div>
+          <div v-if="form.isDaughter && kind !== 'wife'" class="review-row">
+            <span class="review-label">{{ t('personForm.isDaughter') }}</span>
+            <strong class="review-value">✓</strong>
+          </div>
           <div v-if="form.designation" class="review-row">
             <span class="review-label">{{ t('person.designationLabel') }}</span>
             <strong class="review-value">{{ form.designation }}</strong>
@@ -256,6 +289,7 @@ import { ref, reactive, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PersonPicker from './search/PersonPicker.vue'
 import { isWife } from '../utils/lineage'
+import { genderOf } from '../utils/kinship'
 
 const props = defineProps({
   initialData: { type: Object, default: null },
@@ -279,6 +313,8 @@ const form = reactive({
   alt_name: '',
   /** «Жена — мать ветки»: sent as kind 'wife' (only while a parent that is not a wife is chosen). */
   isWife: false,
+  /** «Дочь»: sent as gender 'f' (shown only while «Жена» is not ticked; a wife is always 'f'). */
+  isDaughter: false,
 })
 
 const selectedParent = ref(null)
@@ -314,6 +350,7 @@ watch(
       form.access      = data.access      || 'public'
       form.alt_name    = data.alt_name    || ''
       form.isWife      = isWife(data)
+      form.isDaughter  = !form.isWife && genderOf(data) === 'f'
     }
   },
   { immediate: true }
@@ -345,6 +382,14 @@ watch(wifeAllowed, (ok) => {
 
 const altName = computed(() => form.alt_name.trim())
 const kind = computed(() => (form.isWife && wifeAllowed.value ? 'wife' : 'person'))
+// A wife is always 'f'; ticking «Жена» clears «Дочь», so unticking it again gives a son.
+watch(
+  () => form.isWife,
+  (wife) => {
+    if (wife) form.isDaughter = false
+  },
+)
+const gender = computed(() => (kind.value === 'wife' || form.isDaughter ? 'f' : 'm'))
 
 function validateName() {
   if (!form.name.trim()) {
@@ -376,11 +421,11 @@ function onSubmit() {
     validateName()
     return
   }
-  const { isWife: _wife, ...fields } = form
+  const { isWife: _wife, isDaughter: _daughter, ...fields } = form
   // Editing sends '' for an emptied alt name: the server clears it ('' → NULL),
   // while null would mean «not sent» and keep the old one.
   const alt = altName.value || (props.isEdit ? '' : null)
-  emit('submit', { ...fields, alt_name: alt, kind: kind.value })
+  emit('submit', { ...fields, alt_name: alt, kind: kind.value, gender: gender.value })
 }
 </script>
 

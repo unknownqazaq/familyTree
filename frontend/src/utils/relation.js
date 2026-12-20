@@ -12,7 +12,8 @@ import { isWife } from './lineage'
  * @typedef {{ kind: 'same' }
  *   | { kind: 'none' }
  *   | { kind: 'ancestor', ancestor: 'a'|'b', distance: number, rows: RelationRow[] }
- *   | { kind: 'common', lca: Person, lcaGen: number, downA: number, downB: number, rows: RelationRow[] }} Relation
+ *   | { kind: 'common', lca: Person, lcaGen: number, downA: number, downB: number,
+ *       lcaMother: Person|null, sameMother: boolean|null, rows: RelationRow[] }} Relation
  */
 
 /** Drop wives; remember each son's mother (the wife right before him). */
@@ -30,7 +31,9 @@ function stripWives(line) {
 /**
  * Wives are not generations: they are stripped before computing. A wife as
  * A or B is computed from her husband (`aIsWife`/`bIsWife`). Rows carry
- * `aMother`/`bMother`; `common` carries `lcaMother`.
+ * `aMother`/`bMother`; `common` carries `lcaMother` and `sameMother`
+ * (true/false when both mothers right under the common ancestor are known,
+ * null otherwise).
  * @param {Person[]} lineA
  * @param {Person[]} lineB
  * @returns {Relation}
@@ -74,11 +77,10 @@ function computeStripped(lineA, lineB, mA, mB) {
     }
   }
 
-  const lcaMother = () => {
-    const x = ma(lineA[i + 1])
-    const y = mb(lineB[i + 1])
-    return x && y && x.id === y.id ? x : null
-  }
+  // The mothers (wives) right under the common ancestor, if known.
+  const motherA = ma(lineA[i + 1])
+  const motherB = mb(lineB[i + 1])
+  const sameMother = motherA && motherB ? motherA.id === motherB.id : null
   const rows = []
   const maxLen = Math.max(lineA.length, lineB.length)
   for (let g = i + 2; g <= maxLen; g++) {
@@ -88,7 +90,8 @@ function computeStripped(lineA, lineB, mA, mB) {
     kind: 'common',
     lca: lineA[i],
     lcaGen: i + 1,
-    lcaMother: lcaMother(),
+    lcaMother: sameMother ? motherA : null,
+    sameMother,
     downA: lineA.length - 1 - i,
     downB: lineB.length - 1 - i,
     rows,

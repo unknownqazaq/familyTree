@@ -50,7 +50,16 @@
         <p v-if="relation.kind === 'same'" class="relation__message">{{ sameMessage }}</p>
         <p v-else-if="relation.kind === 'none'" class="relation__message">{{ t('relation.none') }}</p>
         <template v-else>
-          <h2 v-if="!(isPhone && summary)" class="relation__headline">{{ headline }}</h2>
+          <h2 v-if="kin" class="relation__headline relation__headline--kin">
+            <i18n-t :keypath="kin.keypath" scope="global" tag="span">
+              <template #a><strong>{{ nameA }}</strong></template>
+              <template #b><strong>{{ nameB }}</strong></template>
+              <template #term>{{ kin.term }}</template>
+              <template #termA>{{ kin.termA }}</template>
+              <template #termB>{{ kin.termB }}</template>
+            </i18n-t>
+          </h2>
+          <h2 v-else-if="!(isPhone && summary)" class="relation__headline">{{ headline }}</h2>
           <p v-for="note in spouseNotes" :key="note" class="relation__spouses">{{ note }}</p>
           <p v-if="viaMother" class="relation__via-mother">{{ viaMother }}</p>
           <p v-if="isPhone && shortSummary" class="relation__summary">
@@ -62,6 +71,7 @@
             </i18n-t>
           </p>
           <p v-else-if="summary" class="relation__summary">{{ summary }}</p>
+          <p v-if="jeti" class="relation__jeti">{{ t(`kin.jeti.${jeti}`) }}</p>
           <router-link
             v-if="isPhone && relation.kind === 'common'"
             :to="'/person/' + relation.lca.id"
@@ -112,6 +122,7 @@ import { useTreeStore } from '../stores/tree'
 import { buildPersonById } from '../utils/treeUtils'
 import { buildLineage, displayName, isWife } from '../utils/lineage'
 import { computeRelation } from '../utils/relation'
+import { genderOf, jetiAta, kinship } from '../utils/kinship'
 import { parseId } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
 import PersonPicker from '../components/search/PersonPicker.vue'
@@ -342,6 +353,43 @@ const headline = computed(() => {
   return ''
 })
 
+/**
+ * Kinship term for the pair (брат, дядя, отец…), or null: then the old
+ * headline stays. None when either side is a wife (her husband stands in
+ * for her, the spouse / «мать ветки» lines say who she is), and none for a
+ * female ancestor (the table only has male ancestors: отец, дед, прадед).
+ */
+const kinResult = computed(() => {
+  const r = relation.value
+  if (r?.kind !== 'ancestor' && r?.kind !== 'common') return null
+  if (r.aIsWife || r.bIsWife) return null
+  const pa = personById.value.get(computedIds.a)
+  const pb = personById.value.get(computedIds.b)
+  if (!pa || !pb) return null
+  if (r.kind === 'ancestor' && genderOf(r.ancestor === 'a' ? pa : pb) === 'f') return null
+  return kinship({
+    kind: r.kind,
+    distance: r.distance,
+    ancestor: r.ancestor,
+    downA: r.downA,
+    downB: r.downB,
+    genderA: genderOf(pa),
+    genderB: genderOf(pb),
+    sameMother: r.sameMother,
+  })
+})
+/** The term headline's parts: `kin.both` / `kin.pair` with the names as bold slots. */
+const kin = computed(() => {
+  const k = kinResult.value
+  if (!k) return null
+  const term = (key) => t(`kin.${key}`, { n: k.n })
+  return k.shape === 'both'
+    ? { keypath: 'kin.both', term: term(k.key) }
+    : { keypath: 'kin.pair', termA: term(k.keyA), termB: term(k.keyB) }
+})
+/** «В пределах жеті ата» / «За пределами»: only under a term, for a common ancestor. */
+const jeti = computed(() => (kinResult.value ? jetiAta(relation.value) : null))
+
 const summary = computed(() => {
   const r = relation.value
   if (r?.kind !== 'common') return ''
@@ -514,11 +562,22 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
+.relation__headline--kin {
+  font-weight: 500;
+}
+.relation__headline--kin strong {
+  font-weight: 700;
+}
 .relation__spouses,
 .relation__via-mother {
   font-size: 14px;
   color: var(--text-2);
   margin-top: -6px;
+}
+.relation__jeti {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
 }
 .relation__summary {
   font-size: 15px;

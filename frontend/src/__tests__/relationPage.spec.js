@@ -244,7 +244,7 @@ describe('RelationPage from the query', () => {
 
   it('ancestor', async () => {
     await mountAt('/relation?a=610&b=110')
-    expect(headline().text()).toBe('Байғазы — предок Дауыл, на 6 колен выше')
+    expect(headline().text()).toBe('Дауыл — потомок в 6-м колене, Байғазы — предок в 6-м колене')
     // One line, from the ancestor (gen 7) down to the person (gen 13).
     const rows = wrapper.findAll('.relation-table tbody tr')
     expect(rows).toHaveLength(7)
@@ -265,7 +265,8 @@ describe('RelationPage from the query', () => {
     // 2000 is hidden (404); 2001 → 2010 and 2001 → 2011 are visible.
     seed([P(2001, 'Жоғары', 2000), P(2010, 'Бірінші', 2001), P(2011, 'Екінші', 2001)])
     await mountAt('/relation?a=2010&b=2011')
-    expect(headline().text()).toBe('Бірінші и Екінші — родственники через Жоғары')
+    // The term holds on a cut line (it only needs the distances below the ancestor).
+    expect(headline().text()).toBe('Бірінші и Екінші — братья')
     // No «N колено» for the ancestor: positions are not real generations.
     expect(wrapper.find('.relation__summary').text()).toBe(
       'Общий предок — Жоғары. Бірінші ниже него на 1 колено, Екінші — на 1 колено.',
@@ -440,7 +441,7 @@ describe('/path', () => {
 describe('RelationPage wives', () => {
   it('through a branch mother: headline and «мать —» under it', async () => {
     await mountAt('/relation?a=110&b=111')
-    expect(headline().text()).toBe('Байғазы и Барғана — родственники через 18.Жанжігіт')
+    expect(headline().text()).toBe('Байғазы и Барғана — братья')
     expect(wrapper.find('.relation__via-mother').text()).toBe('мать — Күнбөпе')
     // the sons right under the common ancestor are marked with their mother
     expect(wrapper.find('.relation-table').text()).toContain('мать: Күнбөпе')
@@ -531,6 +532,105 @@ describe('RelationPage wives', () => {
   })
 })
 
+describe('RelationPage kinship terms', () => {
+  const F = (id, name, parent_id) => ({ ...P(id, name, parent_id), gender: 'f' })
+  const jeti = () => wrapper.find('.relation__jeti')
+  const summary = () => wrapper.find('.relation__summary')
+
+  it('brothers of one mother: the term is the headline, names bold; summary, «мать —» and жеті ата below', async () => {
+    await mountAt('/relation?a=110&b=111')
+    expect(headline().text()).toBe('Байғазы и Барғана — братья')
+    expect(headline().findAll('strong').map((s) => s.text())).toEqual(['Байғазы', 'Барғана'])
+    expect(summary().text()).toContain('Общий предок — 18.Жанжігіт')
+    expect(wrapper.find('.relation__via-mother').text()).toBe('мать — Күнбөпе')
+    expect(jeti().text()).toBe('В пределах жеті ата — близкая родня')
+  })
+
+  it('brothers in Kazakh and English', async () => {
+    i18n.global.locale.value = 'kk'
+    await mountAt('/relation?a=110&b=111')
+    expect(headline().text()).toBe('Байғазы және Барғана — туған бауырлар')
+    wrapper.unmount()
+    i18n.global.locale.value = 'en'
+    await mountAt('/relation?a=110&b=111')
+    expect(headline().text()).toBe('Байғазы and Барғана are brothers')
+  })
+
+  it('different mothers: half brothers; a mother unknown: plain brothers', async () => {
+    seed([P(115, 'Тоқтар', 113)])
+    await mountAt('/relation?a=110&b=115')
+    expect(headline().text()).toBe('Байғазы и Тоқтар — единокровные братья')
+    wrapper.unmount()
+    await mountAt('/relation?a=110&b=112')
+    expect(headline().text()).toBe('Байғазы и Жанторы — братья')
+  })
+
+  it('brother and sister (a daughter)', async () => {
+    seed([F(116, 'Ақбала', 109)])
+    await mountAt('/relation?a=110&b=116')
+    expect(headline().text()).toBe('Байғазы и Ақбала — брат и сестра')
+  })
+
+  it('cousins', async () => {
+    seed([F(200, 'Әлия', 111)])
+    await mountAt('/relation?a=125&b=200')
+    expect(headline().text()).toBe('N125 и Әлия — двоюродные брат и сестра')
+    expect(summary().text()).toContain('Общий предок — 18.Жанжігіт')
+    expect(jeti().text()).toBe('В пределах жеті ата — близкая родня')
+  })
+
+  it('uncle and nephew', async () => {
+    await mountAt('/relation?a=111&b=125')
+    expect(headline().text()).toBe('Барғана — дядя, N125 — племянник')
+    expect(headline().findAll('strong').map((s) => s.text())).toEqual(['Барғана', 'N125'])
+  })
+
+  it('father and son, father and daughter: no жеті ата line', async () => {
+    await mountAt('/relation?a=125&b=110')
+    expect(headline().text()).toBe('N125 — сын, Байғазы — отец')
+    expect(jeti().exists()).toBe(false)
+    wrapper.unmount()
+    seed([F(201, 'Ақбөпе', 110)])
+    await mountAt('/relation?a=110&b=201')
+    expect(headline().text()).toBe('Байғазы — отец, Ақбөпе — дочь')
+  })
+
+  it('a daughter as the ancestor: no term (the table has only male ancestors), old headline', async () => {
+    seed([F(202, 'Ақбөпе', 110), P(203, 'Немере', 202)])
+    await mountAt('/relation?a=202&b=203')
+    expect(headline().text()).toBe('Ақбөпе — предок Немере, на 1 колено выше')
+    expect(headline().find('strong').exists()).toBe(false)
+  })
+
+  it('a wife on either side: no term, the spouse note and «мать ветки» as before', async () => {
+    seed([P(95, 'Басқа', 89)])
+    await mountAt('/relation?a=95&b=113')
+    expect(headline().text()).toBe('Басқа и 18.Жанжігіт — родственники через Абақ')
+    expect(wrapper.find('.relation__spouses').text()).toBe('18.Жанжігіт и Айғаным — муж и жена')
+    expect(jeti().exists()).toBe(false)
+    wrapper.unmount()
+    await mountAt('/relation?a=109&b=110')
+    expect(headline().text()).toBe('Күнбөпе — мать ветки, из которой Байғазы')
+    wrapper.unmount()
+    await mountAt('/relation?a=109&b=112')
+    expect(headline().text()).toBe('18.Жанжігіт — предок Жанторы, на 1 колено выше')
+  })
+
+  it('no term for the pair: the old headline and summary, no жеті ата line', async () => {
+    await mountAt('/relation?a=1012&b=610')
+    expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
+    expect(summary().text()).toContain('Общий предок — Байғазы')
+    expect(jeti().exists()).toBe(false)
+  })
+
+  it('distant cousins: the fallback term and «за пределами жеті ата»', async () => {
+    seed(chain([89, 300, 301, 302, 303, 304, 305, 306, 307]).slice(1))
+    await mountAt('/relation?a=1012&b=307')
+    expect(headline().text()).toBe('Сақаба(Шаңия) и N307 — дальняя родня: общий предок 8 колен назад')
+    expect(jeti().text()).toBe('За пределами жеті ата')
+  })
+})
+
 describe('RelationPage on phone (RelationPhone)', () => {
   async function mountAsPhone(path) {
     const original = window.matchMedia
@@ -562,6 +662,13 @@ describe('RelationPage on phone (RelationPhone)', () => {
     expect(links.length).toBeGreaterThan(0)
     for (const a of links) expect(a.classes()).toContain('relation-table__link--chip')
     expect(wrapper.find('.relation__actions').text()).toBe('ПоделитьсяВ дереве')
+  })
+
+  it('a kinship term is the headline on phone too, above the short summary', async () => {
+    await mountAsPhone('/relation?a=110&b=111')
+    expect(headline().text()).toBe('Байғазы и Барғана — братья')
+    expect(wrapper.find('.relation__summary').text()).toBe('Общий предок — 18.Жанжігіт, 6 колено. Ниже на 1 и 1 колено.')
+    expect(wrapper.find('.relation__jeti').exists()).toBe(true)
   })
 
   it('grid numbering starts at the first line generation (the ancestor row is gone)', async () => {
