@@ -13,7 +13,7 @@
       >{{ x.count ? `${x.label} ${x.count}` : x.label }}</router-link>
     </nav>
 
-    <p class="notice" role="status" aria-live="polite">{{ notice }}</p>
+    <p class="notice" role="status" aria-live="polite">{{ message }}</p>
 
     <div v-if="failed" class="card state">
       <p role="alert">{{ t('moderation.loadFailed') }}</p>
@@ -29,7 +29,7 @@
             :is="KINDS[tab].card"
             :item="item"
             :busy="busyId != null"
-            :error="errors[item.id] || ''"
+            :error="isOnCard && refused.id === item.id ? refused.text : ''"
             @approve="decide(item, true)"
             @refuse="(note) => decide(item, false, note)"
             v-bind="tab === 'requests' ? { draft: drafts.get(item.id) } : {}"
@@ -56,7 +56,7 @@
  * version the moderator saw; when the record has moved on, nothing is done and
  * the list is read again.
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
@@ -92,8 +92,14 @@ const items = ref([])
 const loading = ref(false)
 const failed = ref(false)
 const busyId = ref(null)
-const errors = ref({})
 const notice = ref('')
+/**
+ * @typedef {{ id: number, tab: string, text: string, named: string, left: string }} Refusal
+ *   `text`: for the card itself; `named`: for a place without the card;
+ *   `left`: instead of both once the card is not in the queue, empty if the queue is not out of date
+ */
+/** The last refusal. Where it is said follows from what is on the page, so that no loading can swallow it. */
+const refused = shallowRef(null)
 const title = ref(null)
 const list = ref(null)
 let seq = 0
@@ -110,6 +116,8 @@ async function load() {
     const [{ data }] = await Promise.all([api.get(KINDS[tab.value].list), store.loadCounts()])
     if (own !== seq) return false
     items.value = Array.isArray(data) ? data : []
+    const no = refused.value
+    if (no?.left && no.tab === tab.value && placeOf(no.id) < 0) refused.value = { ...no, named: no.left }
     return true
   } catch {
     if (own === seq) failed.value = true
@@ -126,16 +134,27 @@ const KINDS = {
   deletions: { list: '/admin/deletions', card: DeletionCard, empty: () => t('moderation.emptyDeletions') },
 }
 
+const placeOf = (id) => items.value.findIndex((p) => p.id === id)
+const isOnCard = computed(() => !!refused.value && refused.value.tab === tab.value && !failed.value && placeOf(refused.value.id) >= 0)
+const message = computed(() => (refused.value && !isOnCard.value ? refused.value.named : notice.value))
+
+function hush() {
+  notice.value = ''
+  refused.value = null
+}
 function start() {
   items.value = []
-  errors.value = {}
-  notice.value = ''
   load()
 }
-watch(tab, start, { immediate: true })
+watch(tab, () => {
+  // Said a moment ago, with the queue still on its way: it goes along to the other tab.
+  if (!loading.value) hush()
+  start()
+}, { immediate: true })
 watch(() => auth.token, () => {
   busyId.value = null // the answer on its way is for the former account: it is dropped
   drafts.clear()
+  hush()
   start()
 }, { flush: 'sync' })
 onBeforeUnmount(() => {
@@ -173,27 +192,16 @@ async function decide(item, ok, note = '') {
   const { token } = auth
   const name = displayName(item)
   busyId.value = item.id
-  errors.value = {}
-  notice.value = ''
+  hush()
   try {
     await api.put((ok ? act.approve : act.refuse)(item.id), { version: item.updated_at, ...(note ? { note } : {}), ...(ok && act.seen?.(item)) })
   } catch (e) {
     if (auth.token !== token) return
     busyId.value = null
-    if (tab.value !== from) {
-      notice.value = `${name}. ${e.response?.status === 409 && !e.response.data?.reason ? t('moderation.changed') : act.failure(ok)}`
-      store.loadCounts()
-      return
-    }
-    if (e.response?.status === 409) {
-      if (!await load()) return // an error or another tab is on the page now
-      const still = items.value.some((p) => p.id === item.id)
-      // Blocked from restoring: the refreshed card itself says why.
-      if (still) errors.value = { [item.id]: e.response.data?.reason ? act.failure(ok) : t('moderation.changed') }
-      else notice.value = t('moderation.gone', { name })
-    } else {
-      errors.value = { [item.id]: act.failure(ok) }
-    }
+    const isStale = e.response?.status === 409
+    // Blocked from restoring: the refreshed card itself says why.
+    const text = isStale && !e.response.data?.reason ? t('moderation.changed') : act.failure(ok)
+    await refuse({ id: item.id, tab: from, text, named: `${name}. ${text}`, left: isStale ? t('moderation.gone', { name }) : '' })
     return
   }
   if (auth.token !== token) return
@@ -207,6 +215,18 @@ async function decide(item, ok, note = '') {
   await takeOut(item.id, act.done(ok, name))
 }
 
+/** Says the refusal first, then reads the queue again if it is out of date. @param {Refusal} refusal */
+async function refuse(refusal) {
+  if (isLeft) return
+  const at = placeOf(refusal.id)
+  refused.value = refusal
+  if (tab.value !== refusal.tab) {
+    store.loadCounts()
+    return
+  }
+  if (refusal.left && await load() && placeOf(refusal.id) < 0) await focusNear(at)
+}
+
 /** The card is decided: says so and reads the queue again. */
 async function takeOut(id, said) {
   const at = placeOf(id)
@@ -217,8 +237,6 @@ async function takeOut(id, said) {
   if (await load()) await focusNear(at)
 }
 
-const placeOf = (id) => items.value.findIndex((p) => p.id === id)
-
 /** A card that is gone took the focus with it; a moderator who is already typing elsewhere is left alone. */
 async function focusNear(at) {
   await nextTick()
@@ -227,14 +245,17 @@ async function focusNear(at) {
   ;(names[Math.min(Math.max(at, 0), names.length - 1)] || title.value)?.focus()
 }
 
-/** What the server says to a decision of a request, and whether the queue is out of date then. */
+/** What the server says to a decision of a request. @returns {Omit<Refusal, 'id' | 'tab'>} */
 function refusalOf(error, name) {
   const { status, data } = error.response ?? {}
-  if (status === 409) return { text: t('moderation.request.changed'), left: 'moderation.request.left' }
-  if (status === 404) return { text: t('moderation.request.gone', { name }), left: 'moderation.request.gone' }
-  if (status === 400 && data?.error === 'bad selection') return { text: t('moderation.request.badSelection'), left: 'moderation.request.left' }
-  if (status === 400 && data?.error === 'note too long') return { text: t('moderation.request.noteTooLong') }
-  return { text: t('moderation.request.failed') }
+  const gone = t('moderation.request.gone', { name })
+  if (status === 404) return { text: gone, named: gone, left: gone }
+  const say = (key, left = '') => ({ text: t(key), named: `${t('family.title', { name })}. ${t(key)}`, left })
+  const left = t('moderation.request.left', { name })
+  if (status === 409) return say('moderation.request.changed', left)
+  if (status === 400 && data?.error === 'bad selection') return say('moderation.request.badSelection', left)
+  if (status === 400 && data?.error === 'note too long') return say('moderation.request.noteTooLong')
+  return say('moderation.request.failed')
 }
 
 async function decideRequest(item, { accept, note }) {
@@ -242,8 +263,7 @@ async function decideRequest(item, { accept, note }) {
   const from = { tab: tab.value, token: auth.token }
   const name = item.family_name
   busyId.value = item.id
-  errors.value = {}
-  notice.value = ''
+  hush()
   let status = ''
   let refusal = null
   try {
@@ -256,30 +276,19 @@ async function decideRequest(item, { accept, note }) {
   if (!refusal) refreshShown(item)
   if (isLeft) return
   busyId.value = null
+  if (refusal) {
+    await refuse({ id: item.id, tab: from.tab, ...refusal })
+    return
+  }
   const DONE = { accepted: 'moderation.request.accepted', partial: 'moderation.request.partial', declined: 'moderation.request.declined' }
-  const done = refusal ? '' : t(DONE[status] ?? DONE.accepted, { name })
-  if (done) drafts.delete(item.id)
+  const done = t(DONE[status] ?? DONE.accepted, { name })
+  drafts.delete(item.id)
   if (tab.value !== from.tab) {
-    const isNamed = refusal?.left === 'moderation.request.gone'
-    notice.value = done || (isNamed ? refusal.text : `${t('family.title', { name })}. ${refusal.text}`)
+    notice.value = done
     store.loadCounts()
     return
   }
-  if (done) {
-    await takeOut(item.id, done)
-    return
-  }
-  const at = placeOf(item.id)
-  const isRead = !refusal.left || await load()
-  // Another tab, or a newer load, is on the page now. After a failure the card
-  // is only hidden: it says so once the queue can be read.
-  if (!isRead && !(failed.value && tab.value === from.tab)) return
-  if (placeOf(item.id) >= 0) {
-    errors.value = { [item.id]: refusal.text }
-    return
-  }
-  notice.value = t(refusal.left, { name })
-  await focusNear(at)
+  await takeOut(item.id, done)
 }
 
 /** The tree kept in memory, and the number in the menu when the moderator is the author. */

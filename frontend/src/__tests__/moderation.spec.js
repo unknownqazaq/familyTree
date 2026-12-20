@@ -297,8 +297,46 @@ describe('moderation page under load', () => {
     api.get.mockRejectedValue(new Error('net'))
     await btn(w, 'Publish').trigger('click')
     await flushPromises()
-    expect(w.find('[role=status]').text()).toBe('')
+    expect(w.find('[role=status]').text()).toBe('Сақаба. This record has just changed. Check it again.')
     expect(w.find('[role=alert]').text()).toBe('Could not load the queue')
+  })
+
+  it('a tab switch while the list is read again does not lose the refusal', async () => {
+    const w = await page()
+    const slow = later()
+    const rest = api.get.getMockImplementation()
+    api.put.mockRejectedValue({ response: { status: 409, data: { error: 'person changed' } } })
+    api.get.mockImplementation(async (url) => { if (url === '/admin/pending') await slow.p; return rest(url) })
+    await btn(w, 'Publish').trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toContain('just changed')
+    await w.vm.$router.push('/moderation?tab=deletions')
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Сақаба. This record has just changed. Check it again.')
+    slow.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Сақаба. This record has just changed. Check it again.')
+  })
+
+  it('leave and return before the answer: an old tab says the refusal too', async () => {
+    const w = await page()
+    const answer = later()
+    const slow = later()
+    const rest = api.get.getMockImplementation()
+    api.put.mockImplementation(async () => { await answer.p; throw { response: { status: 409 } } })
+    await btn(w, 'Publish').trigger('click')
+    await w.vm.$router.push('/moderation?tab=edits')
+    await flushPromises()
+    api.get.mockImplementation(async (url) => { if (url === '/admin/pending') await slow.p; return rest(url) })
+    await w.vm.$router.push('/moderation?tab=pending')
+    await flushPromises()
+    answer.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Сақаба. This record has just changed. Check it again.')
+    server.pending = []
+    slow.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toContain('no longer in the queue')
   })
 
   it('a late answer does not bring an accepted card back', async () => {
@@ -534,6 +572,99 @@ describe('requests', () => {
     // Decided: nothing of it is left for a request that would come back.
     await go('')
     expect(w.find('textarea').element.value).toBe('')
+  })
+
+  /** From now on the queue of requests waits for the gate; the other lists do not. */
+  const slowQueue = () => {
+    const gate = later()
+    const rest = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url) => { if (url === '/admin/requests') await gate.p; return rest(url) })
+    return gate
+  }
+
+  it.each([
+    [500, 'failed', 'Could not save the decision. Try again.'],
+    [400, 'note too long', 'The answer is longer than 500 characters. Shorten it.'],
+    [409, 'request changed', 'This request has changed. Check it again.'],
+  ])('left and returned while the queue is still loading: %i «%s» is said', async (status, error, text) => {
+    const w = await open()
+    const answer = later()
+    api.put.mockImplementation(async () => { await answer.p; throw { response: { status, data: { error } } } })
+    await accept().trigger('click')
+    await go('pending')
+    const queue = slowQueue()
+    await go('')
+    expect(cards()).toEqual([])
+    answer.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe(`Family: Сақаба. ${text}`)
+    queue.done()
+    await flushPromises()
+    // The card has come: it says so itself.
+    expect(w.findComponent({ name: 'RequestCard' }).find('[role=alert]').text()).toBe(text)
+    expect(w.find('.notice').text()).toBe('')
+  })
+
+  it('left and returned while the queue is loading: the request is not in it any more', async () => {
+    const w = await open()
+    const answer = later()
+    api.put.mockImplementation(async () => { await answer.p; throw { response: { status: 409, data: { error: 'request changed' } } } })
+    await accept().trigger('click')
+    await go('pending')
+    const queue = slowQueue()
+    await go('')
+    answer.done()
+    await flushPromises()
+    requests = [OTHER]
+    queue.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toContain('no longer in the queue')
+  })
+
+  it('a tab switch while the queue is read again does not lose the refusal', async () => {
+    const w = await open()
+    refuse(409, 'request changed')
+    const queue = slowQueue()
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toBe('This request has changed. Check it again.')
+    await go('pending')
+    expect(w.find('.notice').text()).toBe('Family: Сақаба. This request has changed. Check it again.')
+    queue.done()
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Family: Сақаба. This request has changed. Check it again.')
+    // Once read, it is not carried on to every other tab.
+    await go('edits')
+    expect(w.find('.notice').text()).toBe('')
+  })
+
+  it('there and back while the queue is read again: the card says it', async () => {
+    const w = await open()
+    refuse(409, 'request changed')
+    const gate = later()
+    const rest = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url) => { await gate.p; return rest(url) })
+    await accept().trigger('click')
+    await flushPromises()
+    await go('pending')
+    await go('')
+    gate.done()
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toBe('This request has changed. Check it again.')
+  })
+
+  it('the queue could not be read again and the request is gone after a retry', async () => {
+    const w = await open()
+    refuse(409, 'request changed', [OTHER])
+    const ok = api.get.getMockImplementation()
+    api.get.mockRejectedValue(new Error('net'))
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('Family: Сақаба. This request has changed. Check it again.')
+    api.get.mockImplementation(ok)
+    await btn(w, 'Retry').trigger('click')
+    await flushPromises()
+    expect(w.find('.notice').text()).toContain('no longer in the queue')
   })
 
   it('drafts are kept over the tabs by request, not for another account', async () => {

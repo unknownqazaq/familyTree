@@ -116,6 +116,8 @@ const note = ref(props.draft?.note ?? '')
 const picked = ref(props.draft?.picked ?? firstPicks(props.item.items))
 /** Items that came or changed after the moderator had seen the card. */
 const news = ref(props.draft?.news ?? new Set())
+/** Lines that were marked when ticked: without the mark they must not fold away from under the hand. */
+const looked = ref(new Set())
 const isUnfolded = ref(props.draft?.isUnfolded ?? false)
 /** What a tick has taken along. */
 const followed = ref('')
@@ -137,7 +139,7 @@ const byline = computed(() => {
 const lines = computed(() => reviewLines(t, props.item))
 const isWide = computed(() => byFamily(lines.value).length > 1)
 const isNews = (line) => line.itemIds.some((id) => news.value.has(id))
-const isFolded = (line, i) => !isUnfolded.value && i >= FOLD_AT && !isNews(line)
+const isFolded = (line, i) => !isUnfolded.value && i >= FOLD_AT && !isNews(line) && !looked.value.has(line.id)
 const folded = computed(() => lines.value.filter(isFolded))
 const families = computed(() => byFamily(lines.value.filter((l, i) => !isFolded(l, i))))
 const isTicked = (line) => picked.value.has(line.id)
@@ -154,6 +156,11 @@ const hasNotes = (line) => !!(isNews(line) || line.blocked || line.warnings.leng
 function toggle(line, isOn) {
   const before = picked.value
   picked.value = (isOn ? pick : unpick)(props.item.items, before, line.id)
+  // Ticked as it is now: the next change is news again. What is only taken along was not looked at.
+  if (isOn && isNews(line)) {
+    looked.value = new Set([...looked.value, line.id])
+    news.value = new Set([...news.value].filter((id) => !line.itemIds.includes(id)))
+  }
   const names = lines.value.filter((l) => l !== line && before.has(l.id) !== isTicked(l)).map((l) => l.name)
   followed.value = names.length ? t(isOn ? 'moderation.request.tickedToo' : 'moderation.request.untickedToo', { names: names.join(', ') }) : ''
 }

@@ -102,6 +102,32 @@ describe('what can be accepted together', () => {
     expect([...newsOf([born, end], [born, { ...end, blocked: 'has_children' }])]).toEqual([1, 2])
   })
 
+  it('somebody new who is to be deleted: a change in either half takes the tick off', () => {
+    const both = (one = {}, two = {}) => [item(1, 'add', 50, null, state('A'), one), item(2, 'delete', 50, state('A'), null, two)]
+    const keep = (now) => list(keepPicks(both(), now, new Set([2])))
+    expect(keep(both())).toEqual([2])
+    for (const now of [
+      both({ texts: { history: 'X' } }), both({ after: state('B') }), both({ warnings: ['changed'], now: state('C') }),
+      both({ blocked: 'parent_gone' }), both({ warnings: ['hidden_father'] }), both({}, { before: state('B') }), both().slice(1),
+    ]) {
+      expect(keep(now)).toEqual([])
+      expect([...newsOf(both(), now)]).toContain(2)
+    }
+  })
+
+  it('a new namesake or hidden father is a change, children who stay are not', () => {
+    const was = [add(1, 'A'), add(2, 'B', { warnings: ['namesake'] }), add(3, 'C')]
+    const warn = (id, ...warnings) => was.map((i) => (i.id === id ? { ...i, warnings } : i))
+    const news = (now) => list(newsOf(was, now))
+    expect(news(warn(1, 'namesake'))).toEqual([1])
+    expect(news(warn(1, 'hidden_father'))).toEqual([1])
+    expect(news(warn(2, 'namesake', 'hidden_father'))).toEqual([2])
+    expect(news(warn(1, 'children_stay'))).toEqual([])
+    // One that has gone leaves nothing to look at again.
+    expect(news(warn(2))).toEqual([])
+    expect(list(keepPicks(was, warn(1, 'namesake'), new Set([1, 2, 3])))).toEqual([2, 3])
+  })
+
   it('all that is on the card accepted is «accepted», whatever the server counts', () => {
     const both = [item(1, 'add', 50, null, state('A'), { blocked: 'parent_gone' }), item(2, 'delete', 50, state('A'), null)]
     expect(outcomeOf('partial', both, [2])).toBe('accepted')
@@ -333,6 +359,37 @@ describe('RequestCard', () => {
     expect(described(tickOf('N13'))).toContain('Изменилось')
     await tickOf('N13').setValue(true)
     expect(button('Принять').text()).toBe('Принять 13 из 15')
+  })
+
+  it('a marked line that is ticked again has been seen: the mark goes, a second change is news', async () => {
+    const items = idsOf(14).map((id) => rename(id, `N${id}`, `M${id}`))
+    const warned = (warning) => items.map((i) => (i.id === 13 ? { ...i, warnings: warning } : i))
+    await show(card(items))
+    await wrapper.setProps({ item: card(warned(['namesake']), { version: 'v2' }) })
+    expect(tickOf('N13').element.checked).toBe(false)
+    expect(described(tickOf('N13'))).toContain('Изменилось, пока вы смотрели заявку')
+    tickOf('N13').element.focus()
+    await tickOf('N13').setValue(true)
+    // It stays where it was ticked, though only marked lines are shown out of a folded list.
+    expect(document.activeElement).toBe(tickOf('N13').element)
+    expect(described(tickOf('N13'))).not.toContain('Изменилось, пока вы смотрели заявку')
+    expect([...wrapper.emitted('draft').at(-1)[0].news]).toEqual([])
+    await wrapper.setProps({ item: card(warned(['namesake', 'hidden_father']), { version: 'v3' }) })
+    expect(tickOf('N13').element.checked).toBe(false)
+    expect(described(tickOf('N13'))).toContain('Изменилось, пока вы смотрели заявку')
+    await tickOf('N13').setValue(true)
+    await tickOf('N13').setValue(false)
+    expect(described(tickOf('N13'))).not.toContain('Изменилось, пока вы смотрели заявку')
+  })
+
+  it('a marked line that is only taken along keeps its mark', async () => {
+    const items = [add(1, 'Әке'), add(2, 'Бала', { needs: [1] })]
+    await show(card(items))
+    await wrapper.setProps({ item: card([{ ...items[0], warnings: ['namesake'] }, items[1]], { version: 'v2' }) })
+    expect(ticked()).toEqual([])
+    await tickOf('Бала').setValue(true)
+    expect(ticked()).toHaveLength(2)
+    expect(described(tickOf('Әке'))).toContain('Изменилось, пока вы смотрели заявку')
   })
 
   it('goes on from a draft by the rules of a fresh card', async () => {

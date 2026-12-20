@@ -16,6 +16,10 @@ const hasChanged = (item) => item.warnings.includes('changed')
 const deletionOf = (items, item) =>
   isBrought(item) && item.person_id != null ? items.find((i) => i.action === 'delete' && !i.blocked && i.person_id === item.person_id) : undefined
 
+/** The other way round: what the deletion stands for. */
+const broughtOf = (items, item) =>
+  item.action === 'delete' && !item.blocked && item.person_id != null ? items.find((i) => isBrought(i) && i.person_id === item.person_id) : undefined
+
 /** Ticks the item and all it needs. @returns {Picked} */
 export function pick(items, picked, id) {
   const byId = new Map(items.map((i) => [i.id, i]))
@@ -59,16 +63,33 @@ export function firstPicks(items) {
  * What the moderator has looked at in an item. A parent called otherwise is
  * still the same one; an id of an item may come back with another wish.
  */
-function contentOf(items, item) {
+function contentOf(item) {
   const of = (s) => s && [s.name, s.gender, s.kind, s.parent_id ?? s.parent_name, s.order?.map((p) => p.id)]
   const { action, before, after, now, texts, blocked } = item
-  return JSON.stringify([action, of(before), of(after), of(now), Object.entries(texts).sort(), hasChanged(item), !!blocked, !!deletionOf(items, item)])
+  return [action, of(before), of(after), of(now), Object.entries(texts).sort(), hasChanged(item), !!blocked]
+}
+
+/** Warnings that make a moderator think again when they appear. */
+const ALARMS = ['namesake', 'hidden_father']
+
+/** Somebody new who is also to be deleted is one line: a change in either half is one of both. */
+function seenOf(items, item) {
+  const halves = [item, deletionOf(items, item) ?? broughtOf(items, item)].filter(Boolean)
+  return {
+    content: JSON.stringify(halves.map(contentOf)),
+    alarms: ALARMS.filter((w) => halves.some((i) => i.warnings.includes(w))),
+  }
 }
 
 /** The items of a fresh card that are new or not as the moderator saw them. @returns {Set<number>} */
 export function newsOf(was, now) {
-  const seen = new Map(was.map((i) => [i.id, contentOf(was, i)]))
-  return new Set(now.filter((i) => seen.get(i.id) !== contentOf(now, i)).map((i) => i.id))
+  const seen = new Map(was.map((i) => [i.id, seenOf(was, i)]))
+  const isNew = (item) => {
+    const before = seen.get(item.id)
+    const { content, alarms } = seenOf(now, item)
+    return before?.content !== content || alarms.some((w) => !before.alarms.includes(w))
+  }
+  return new Set(now.filter(isNew).map((i) => i.id))
 }
 
 /** The moderator's ticks over a card that was read again. What is news has none: they have not agreed to it. @returns {Picked} */
