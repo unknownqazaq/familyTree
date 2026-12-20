@@ -27,11 +27,14 @@
     </div>
 
     <div v-else-if="searchStore.results.length > 0" class="results-list">
-      <SearchResultCard
+      <router-link
         v-for="person in searchStore.results"
         :key="person.id"
-        :person="person"
-      />
+        :to="`/person/${person.id}`"
+        class="result-link"
+      >
+        <SearchResultCard :person="person" :duplicate="duplicates.has(person.id)" />
+      </router-link>
     </div>
 
     <EmptyState
@@ -42,12 +45,13 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSearchStore } from '../stores/search'
 import SearchResultCard from '../components/search/SearchResultCard.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import { duplicateIds } from '../utils/searchResults'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -55,6 +59,7 @@ const router = useRouter()
 const searchStore = useSearchStore()
 
 const searchQuery = ref(route.query.q || '')
+const duplicates = computed(() => duplicateIds(searchStore.results))
 
 function handleSearch() {
   if (!searchQuery.value.trim()) return
@@ -68,6 +73,8 @@ function clearSearch() {
 
 function doSearch() {
   if (!searchQuery.value.trim()) return
+  // name only: drop filters the search window may have left
+  searchStore.clear()
   searchStore.search(searchQuery.value)
 }
 
@@ -154,5 +161,6 @@ onMounted(() => {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.results-list { display: flex; flex-direction: column; }
+.results-list { display: flex; flex-direction: column; gap: 8px; }
+.result-link { text-decoration: none; color: inherit; }
 </style>
