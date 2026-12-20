@@ -19,9 +19,13 @@ type Actor struct {
 	Staff  bool
 }
 
-// Outside are people of other families whom the caller sees: those the changes
-// refer to and the children of the people being deleted. A son who becomes
-// a daughter needs his wives here too, or nobody notices that he has any.
+// Outside are people the caller sees who are not in the family. A rule about
+// someone missing here goes unnoticed, so it must hold:
+//   - everyone the changes refer to, and the husbands of the wives among them;
+//   - the parents of all resubmitted people, the rejected head included, and
+//     the husbands of the mothers among them;
+//   - the children of the people being deleted, of those whose gender becomes
+//     "f" and of those whose children are put in order.
 type Outside map[int]models.FamilyMember
 
 // FamilyError refuses a whole save. Ref is the person whose row is at fault.
@@ -67,6 +71,11 @@ func PlanFamily(f *models.Family, out Outside, ops []models.FamilyChange, who Ac
 			return models.FamilyPlan{}, &FamilyError{Code: code, Ref: rowOf(op)}
 		}
 	}
+	if head != nil {
+		if code := s.check(head); code != "" {
+			return models.FamilyPlan{}, &FamilyError{Code: code, Ref: head.ref}
+		}
+	}
 	return models.FamilyPlan{Steps: s.steps(ops, nodes, head)}, nil
 }
 
@@ -103,8 +112,16 @@ type state struct {
 // created at once all the same.
 func (n *node) waits() bool { return n.mode == models.ModeRequest && !n.added }
 
-func (n *node) moved() bool     { return !n.added && n.next.parent != n.was.parent }
-func (n *node) placed() bool    { return n.added || n.moved() }
+func (n *node) moved() bool  { return !n.added && n.next.parent != n.was.parent }
+func (n *node) placed() bool { return n.added || n.moved() }
+
+// same: the change changes nothing. For a rejected person it still means to
+// submit them again.
+func (n *node) same() bool {
+	return !n.added && n.next == n.was && n.Status != StatusRejected &&
+		(n.op.Name == nil || *n.op.Name == strings.TrimSpace(n.Name))
+}
+
 func (n *node) published() bool { return n.Access == AccessPublic && n.Status == StatusPublished }
 
 // before, after and meanwhile are the states to ask about: before the save,
@@ -148,8 +165,26 @@ func (s *familySave) know(m models.FamilyMember) {
 	s.people[n.ref] = n
 }
 
+// ownFields drops what does not belong to the operation, so that nobody later
+// acts on a stray value of the client.
+func ownFields(op models.FamilyChange) models.FamilyChange {
+	switch op.Op {
+	case "add":
+		op.ID, op.Children = 0, nil
+		return op
+	case "change":
+		return models.FamilyChange{Op: op.Op, ID: op.ID, Parent: op.Parent, Name: op.Name, Gender: op.Gender}
+	case "delete":
+		return models.FamilyChange{Op: op.Op, ID: op.ID}
+	case "order":
+		return models.FamilyChange{Op: op.Op, Parent: op.Parent, Children: op.Children}
+	}
+	return op
+}
+
 // take normalizes a change and notes what it leaves behind.
 func (s *familySave) take(op models.FamilyChange) (*node, string) {
+	op = ownFields(op)
 	var n *node
 	switch op.Op {
 	case "order":
@@ -305,15 +340,15 @@ func (s *familySave) check(n *node) string {
 			return "deleted_parent"
 		case s.locked(parent):
 			return "locked"
-		case n.Access == AccessPublic && parent.Access == AccessPrivate:
-			return "private_only"
-		case s.under(n, n, after), !n.waits() && s.under(n, n, meanwhile):
-			return "parent_is_descendant"
 		}
 	}
-	if n.Access == AccessPublic && (n.placed() || n.mode == models.ModeReadd) &&
-		parent != nil && parent.Status == StatusRejected && parent.mode != models.ModeReadd {
-		return "parent_rejected"
+	if n.Access == AccessPublic && parent != nil && (n.placed() || n.mode == models.ModeReadd) {
+		if code := s.checkPublicUnder(parent); code != "" {
+			return code
+		}
+	}
+	if n.placed() && (s.under(n, n, after) || !n.waits() && s.under(n, n, meanwhile)) {
+		return "parent_is_descendant"
 	}
 	if n.Kind == KindWife {
 		if n.placed() && (!canHaveWives(parent, after) || !n.waits() && !canHaveWives(parent, meanwhile)) {
@@ -328,6 +363,24 @@ func (s *familySave) check(n *node) string {
 		anyWife := func(*node) bool { return true }
 		if s.hasWife(n, after, anyWife) || !n.waits() && s.hasWife(n, meanwhile, anyWife) {
 			return "husband_must_be_male"
+		}
+	}
+	return ""
+}
+
+// checkPublicUnder: a public person can be put under the parent. The children of
+// a wife are of her husband's family, so he counts as well.
+func (s *familySave) checkPublicUnder(parent *node) string {
+	family := []*node{parent}
+	if husband := s.people[parent.next.parent]; parent.Kind == KindWife && husband != nil {
+		family = append(family, husband)
+	}
+	for _, p := range family {
+		if p.Access == AccessPrivate {
+			return "private_only"
+		}
+		if p.Status == StatusRejected && p.mode != models.ModeReadd {
+			return "parent_rejected"
 		}
 	}
 	return ""
@@ -418,9 +471,14 @@ func (s *familySave) checkOrder(op models.FamilyChange, ordered map[models.Ref]b
 	return ""
 }
 
+// orderMode: everyone sees the order of published children. One who leaves the
+// parent only by request is still among them until a moderator agrees.
 func (s *familySave) orderMode(op models.FamilyChange) string {
-	for _, ref := range op.Children {
-		if !s.who.Staff && s.people[ref].published() {
+	if s.who.Staff {
+		return models.ModeDirect
+	}
+	for _, c := range s.people {
+		if c.published() && (c.was.parent == *op.Parent || c.next.parent == *op.Parent) {
 			return models.ModeRequest
 		}
 	}
@@ -428,7 +486,7 @@ func (s *familySave) orderMode(op models.FamilyChange) string {
 }
 
 // steps puts the changes in an order that can be carried out: new people, moves
-// and edits, the order of the children, deletions.
+// and edits (those done at once first), the order of the children, deletions.
 func (s *familySave) steps(ops []models.FamilyChange, nodes []*node, head *node) []models.PlanStep {
 	steps := []models.PlanStep{}
 	emit := func(list []*node) {
@@ -443,24 +501,28 @@ func (s *familySave) steps(ops []models.FamilyChange, nodes []*node, head *node)
 	if head != nil {
 		emit([]*node{head})
 	}
-	var added, changed, deleted []*node
+	var added, atOnce, waiting, deleted []*node
 	for _, n := range nodes {
 		switch {
-		case n == nil:
+		case n == nil || n.same():
 		case n.added:
 			added = append(added, n)
 		case n.next.gone:
 			deleted = append(deleted, n)
+		case n.waits():
+			waiting = append(waiting, n)
 		default:
-			changed = append(changed, n)
+			atOnce = append(atOnce, n)
 		}
 	}
 	emit(s.parentsFirst(added, after))
-	// A new parent already in place: no move makes a cycle on the way.
-	emit(s.parentsFirst(changed, meanwhile))
+	// Whoever is above in the resulting tree moves first, or a move could make
+	// a cycle on the way. Those done at once result in another tree.
+	emit(s.parentsFirst(atOnce, meanwhile))
+	emit(s.parentsFirst(waiting, after))
 	for _, op := range ops {
 		if op.Op == "order" {
-			steps = append(steps, models.PlanStep{Change: op, Mode: s.orderMode(op)})
+			steps = append(steps, models.PlanStep{Change: ownFields(op), Mode: s.orderMode(op)})
 		}
 	}
 	deleted = s.parentsFirst(deleted, before)

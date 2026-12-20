@@ -233,6 +233,18 @@ func TestPlanFamily_Modes(t *testing.T) {
 			planOps{opOrder(toKey("a"), *toID(tPending)), opAdd("a", toID(tHead)), opMove(tPending, toKey("a")), opDelete(tPrivate), opOrder(toID(tHead), *toKey("a"))},
 			[]string{"add a request public/pending", "change 12 readd", "order a direct", "order 1 direct", "delete 11 direct"}},
 
+		{"order while a published one waits to be deleted", user, func(f *models.Family, _ Outside) {
+			f.Children, f.Wives, f.Head.ChildrenCount = f.Children[:3], nil, 3
+		}, planOps{opDelete(tPub), opOrder(toID(tHead), *toID(tPending), *toID(tPrivate))}, []string{"order 1 request", "delete 10 request"}},
+		{"order while a published one waits to move", user, func(f *models.Family, _ Outside) {
+			f.Children, f.Wives, f.Head.ChildrenCount = f.Children[:3], nil, 3
+		}, planOps{opMove(tPub, toID(tOutside)), opOrder(toID(tHead), *toID(tPending), *toID(tPrivate))}, []string{"change 10 request", "order 1 request"}},
+
+		{"nothing new", user, nil, planOps{
+			{Op: "change", ID: tPub}, {Op: "change", ID: tPrivate, Name: strp(" P11 ")}, opGender(tPending, "m"), opMove(tNew, toID(tHead)),
+		}, []string{}},
+		{"nothing new, staff", staff, nil, planOps{opMove(tPub, toID(tHead)), opGender(tWife, "f")}, []string{}},
+
 		{"staff", staff, nil, planOps{
 			opAdd("a", toID(tHead)), opAddPrivate("b", toKey("a")), opRename(tPub), opMove(tPending, toKey("a")), opRename(tRejected),
 			opDelete(tPrivate), opDelete(tEdited), opDelete(tHidden), opOrder(toKey("a"), *toKey("b"), *toID(tPending)),
@@ -342,6 +354,15 @@ func TestPlanFamily_Refuses(t *testing.T) {
 		{"pending moved under a new private one", user, nil, planOps{opMove(tPending, toKey("a")), opAddPrivate("a", toID(tHead))}, "private_only", id(tPending)},
 		{"public under a private one, staff", staff, privateHead, planOps{opAdd("a", toID(tHead))}, "private_only", key("a")},
 
+		{"public under the wife of a private one", user, privateHead, planOps{opAdd("a", toID(tWife))}, "private_only", key("a")},
+		{"moved under the wife of a private one", user, privateHead, planOps{opMove(tOutside, toID(tWife))}, "private_only", id(tOutside)},
+		{"public under the wife of a private one, staff", staff, privateHead, planOps{opAdd("a", toID(tWife))}, "private_only", key("a")},
+		{"resubmitted under a private one", user, privateHead, planOps{opRename(tRejected)}, "private_only", id(tRejected)},
+		{"resubmitted under the wife of a private one", user, func(f *models.Family, out Outside) {
+			privateHead(f, out)
+			out[50] = ownMember(50, tWife, "public", "rejected")
+		}, planOps{opRename(50)}, "private_only", id(50)},
+
 		{"under itself", user, nil, planOps{opMove(tPub, toID(tPub))}, "parent_is_descendant", id(tPub)},
 		{"under a child", user, nil, planOps{opMove(tHead, toID(tPub))}, "parent_is_descendant", id(tHead)},
 		{"under each other", user, nil, planOps{opMove(tPub, toID(tParent)), opMove(tParent, toID(tPub))}, "parent_is_descendant", id(tPub)},
@@ -351,6 +372,8 @@ func TestPlanFamily_Refuses(t *testing.T) {
 
 		{"new under a rejected one", user, nil, planOps{opAdd("a", toID(tRejected))}, "parent_rejected", key("a")},
 		{"moved under a rejected one", user, nil, planOps{opMove(tPub, toID(tRejected))}, "parent_rejected", id(tPub)},
+		{"moved under the wife of a rejected one", user, func(f *models.Family, _ Outside) { f.Head = ownMember(tHead, 0, "public", "rejected") },
+			planOps{opMove(tOutside, toID(tWife))}, "parent_rejected", id(tOutside)},
 		{"resubmitted without the rejected parent", user, func(_ *models.Family, out Outside) { out[50] = ownMember(50, tRejected, "public", "rejected") },
 			planOps{opRename(50)}, "parent_rejected", id(50)},
 
@@ -409,6 +432,14 @@ func TestPlanFamily_ParentsComeFirst(t *testing.T) {
 	f, out = testFamily()
 	checkPlan(t, f, out, planOps{opMove(tParent, toID(30)), opMove(30, toID(tHead))}, Actor{Staff: true},
 		"change 30 direct", "change 18 direct")
+	f, out = testFamily()
+	checkPlan(t, f, out, planOps{opMove(tParent, toID(30)), opMove(30, toID(tHead))}, Actor{UserID: 7},
+		"change 30 request", "change 18 request")
+
+	// What is done at once does not wait for what is not.
+	f, out = testFamily()
+	checkPlan(t, f, out, planOps{opMove(tPub, toID(tPending)), opMove(tPending, toID(tWife))}, Actor{UserID: 7},
+		"change 12 direct", "change 10 request")
 }
 
 func TestPlanFamily_RejectedHeadGoesAlong(t *testing.T) {
@@ -423,6 +454,25 @@ func TestPlanFamily_RejectedHeadGoesAlong(t *testing.T) {
 		if c := plan.Steps[0].Change; c.Name != nil || c.Parent != nil || c.Gender != nil {
 			t.Fatalf("the head is changed: %+v", c)
 		}
+	})
+	for _, c := range []struct{ access, status, code string }{
+		{"public", "rejected", "parent_rejected"},
+		{"private", "published", "private_only"},
+	} {
+		t.Run("refused as if it were asked for: "+c.code, func(t *testing.T) {
+			f, father := rejected(), 60
+			f.Head.ParentID = &father
+			out := Outside{father: ownMember(father, 0, c.access, c.status)}
+			for _, ops := range []planOps{{opAdd("a", toID(tHead))}, {opAdd("a", toID(tHead)), opRename(tHead)}} {
+				checkRefused(t, f, out, ops, user, c.code, models.Ref{ID: tHead})
+			}
+		})
+	}
+	t.Run("a faulty row is named first", func(t *testing.T) {
+		f, father := rejected(), 60
+		f.Head.ParentID = &father
+		out := Outside{father: ownMember(father, 0, "public", "rejected")}
+		checkRefused(t, f, out, planOps{opAdd("a", toID(tHead)), opRename(999)}, user, "bad_ref", models.Ref{ID: 999})
 	})
 	t.Run("with a child of his wife", func(t *testing.T) {
 		checkPlan(t, rejected(), nil, planOps{opAdd("a", toID(tWife))}, user, "change 1 readd", "add a request public/pending")
@@ -478,4 +528,36 @@ func TestPlanFamily_Normalizes(t *testing.T) {
 		t.Fatalf("300 changes: %d steps, %v", len(plan.Steps), err)
 	}
 	checkRefused(t, f, out, append(many, opRename(tPub)), user, "too_many", models.Ref{})
+}
+
+// A field that the operation does not have must not reach the executor.
+func TestPlanFamily_DropsForeignFields(t *testing.T) {
+	f, out := testFamily()
+	f.Children, f.Wives, f.Head.ChildrenCount = f.Children[:2], nil, 2
+	full := func(op string) models.FamilyChange {
+		return models.FamilyChange{Op: op, ID: tPub, Key: "a", Parent: toID(tHead), Name: strp("Ер"), Gender: strp("f"),
+			Kind: KindPerson, Private: true, Children: []models.Ref{{ID: tPrivate}, {Key: "a"}}}
+	}
+	remove := full("delete")
+	remove.ID = tPrivate
+	order := full("order")
+	order.Children = []models.Ref{{ID: tPub}, {Key: "a"}}
+	plan, err := PlanFamily(f, out, planOps{full("add"), full("change"), remove, order}, Actor{Staff: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := planOps{
+		{Op: "add", Key: "a", Parent: toID(tHead), Name: strp("Ер"), Gender: strp("f"), Kind: KindPerson, Private: true},
+		{Op: "change", ID: tPub, Name: strp("Ер"), Gender: strp("f")},
+		{Op: "order", Parent: toID(tHead), Children: order.Children},
+		{Op: "delete", ID: tPrivate},
+	}
+	for i, step := range plan.Steps {
+		if !reflect.DeepEqual(step.Change, want[i]) {
+			t.Errorf("step %d\n got %+v\nwant %+v", i, step.Change, want[i])
+		}
+	}
+	if len(plan.Steps) != len(want) {
+		t.Fatalf("steps %q", planLines(plan))
+	}
 }

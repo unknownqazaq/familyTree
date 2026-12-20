@@ -83,7 +83,8 @@ type FamilyPlan struct {
 
 type PlanStep struct {
 	// Change is normalized: the name is trimmed, an 'add' has a kind and
-	// a gender, a 'change' has a parent only when it moves the person.
+	// a gender, a 'change' has a parent only when it moves the person, and
+	// fields of other operations are empty.
 	Change FamilyChange
 	Mode   string
 	// Access and Status of the new record, for 'add'.
