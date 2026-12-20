@@ -121,14 +121,11 @@ describe('TreeCanvas columns (Tree A)', () => {
     })
   })
 
-  it('draws the edges as brackets without curves', () => {
-    const layout = layoutFor(6)
-    const w = mountCanvas({ layout, selectedId: 6 })
+  it('draws the edges as smooth curves', () => {
+    const w = mountCanvas({ layout: layoutFor(6), selectedId: 6 })
     const ds = w.findAll('svg path').map((p) => p.attributes('d'))
     expect(ds.length).toBeGreaterThan(0)
-    ds.forEach((d) => expect(d).not.toContain('C'))
-    // a bracket: M x y H x V y H x (horizontal, vertical, horizontal)
-    ds.forEach((d) => expect(d).toMatch(/^M\s*-?[\d.]+[ ,]-?[\d.]+\s*H\s*-?[\d.]+\s*V\s*-?[\d.]+\s*H\s*-?[\d.]+$/))
+    ds.forEach((d) => expect(d).toMatch(/^M\S+ C\S+ \S+ \S+$/))
   })
 })
 

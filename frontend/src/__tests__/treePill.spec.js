@@ -164,3 +164,27 @@ describe('TreePill — Tree A look', () => {
     expect(w.find('.pill__count').exists()).toBe(false)
   })
 })
+
+describe('TreePill open state', () => {
+  const btn = (over) => mountPill(node(over)).find('button')
+
+  it('tells an open branch from a closed one: aria-expanded, no ›, its own look', () => {
+    const open = btn({ open: true })
+    expect(open.attributes('aria-expanded')).toBe('true')
+    expect(open.classes()).toContain('pill--open')
+    expect(open.find('.pill__chevron').exists()).toBe(false)
+    const closed = btn({ open: false })
+    expect(closed.attributes('aria-expanded')).toBe('false')
+    expect(closed.classes()).not.toContain('pill--open')
+  })
+
+  it('a closed selected node shows › again', () => {
+    const b = btn({ kind: 'selected', open: false })
+    expect(b.find('.pill__chevron').exists()).toBe(true)
+    expect(b.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('a person without children has no aria-expanded', () => {
+    expect(btn({ kind: 'leaf', hasChildren: false, childCount: 0, open: false }).attributes('aria-expanded')).toBeUndefined()
+  })
+})

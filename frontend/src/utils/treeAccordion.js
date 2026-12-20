@@ -1,8 +1,9 @@
 /**
  * treeAccordion.js
  *
- * Pure "accordion" visibility model: only the roots, the path to the selected
- * person and the children of every path node are visible.
+ * Pure visibility model: the roots and the children of every open node
+ * (`openIds`) are visible. Without `openIds` only the path to the selected
+ * person is open.
  */
 import { isWife } from './lineage.js'
 
@@ -37,6 +38,7 @@ export function buildPathIds(selectedId, personById) {
  *   lists when all are loaded, else the API's `children_count`, else null;
  *   for a husband, the number of sons over all his groups
  * @property {boolean} hasChildren
+ * @property {boolean} [open]  its children are on screen
  * @property {object|null} person
  * @property {number} [motherId]  sons of a wife: the wife's id
  * @property {boolean} [selected]  mother nodes: the wife herself is selected
@@ -67,7 +69,8 @@ const apiCount = (person) => (Number.isInteger(person?.children_count) ? person.
  * husband she gives a `mother` label node in his sons' column (same depth),
  * followed by her sons (`parentId` = husband, `motherId` = wife). The
  * husband's direct non-wife children come first, then each wife's group, in
- * the order of `childrenByParentId`.
+ * the order of `childrenByParentId`. `openIds`: the open nodes; ids inside a
+ * closed branch are kept by the caller and take effect when it opens again.
  * @returns {{ pathIds: number[], nodes: VisibleNode[] }}
  */
 export function computeVisibleNodes({
@@ -76,6 +79,7 @@ export function computeVisibleNodes({
   rootIds,
   loadedParentIds,
   selectedId,
+  openIds = null,
   collapseBeforeDepth = 0,
 }) {
   const focusId = effectiveSelectedId(selectedId, personById)
@@ -83,7 +87,10 @@ export function computeVisibleNodes({
   const pathSet = new Set(pathIds)
   const hasSelection = pathIds.length > 0
   const rootSet = new Set(rootIds)
-  const isOpen = (id) => (hasSelection ? pathSet.has(id) : rootSet.has(id))
+  const isOpen = (id) => {
+    if (openIds) return openIds.has(id)
+    return hasSelection ? pathSet.has(id) : rootSet.has(id)
+  }
   const childIdsOf = (id) => (childrenByParentId.get(id) || []).filter((c) => personById.has(c))
   // A childless wife is never fetched (the store loads wives with children
   // only), so her children are known — none — without being loaded.
@@ -113,11 +120,12 @@ export function computeVisibleNodes({
       ? sons.length + wives.reduce((n, w) => n + childIdsOf(w).length, 0)
       : apiCount(person)
 
-    const node = { id, label: person.name, depth, parentId, kind, childCount, hasChildren, person }
+    const open = isOpen(id) && childIds.length > 0
+    const node = { id, label: person.name, depth, parentId, kind, childCount, hasChildren, open, person }
     if (motherId != null) node.motherId = motherId
     nodes.push(node)
 
-    if (!isOpen(id)) return
+    if (!open) return
     sons.forEach((c) => visit(c, depth + 1, id))
     wives.forEach((w) => {
       if (seen.has(w)) return
@@ -165,6 +173,7 @@ export function computeVisibleNodes({
           kind: 'collapsed',
           childCount: null,
           hasChildren: true,
+          open: true,
           person: null,
           collapsedIds,
         },
@@ -174,4 +183,15 @@ export function computeVisibleNodes({
   }
 
   return { pathIds, nodes }
+}
+
+/**
+ * Depth of the shallowest open node outside the line to the selection;
+ * Infinity when only the line is open. Columns above it can be folded into
+ * the «Алаш › … › X» pill without losing a branch.
+ * @param {VisibleNode[]} nodes
+ * @returns {number}
+ */
+export function sideBranchDepth(nodes) {
+  return nodes.reduce((min, n) => (n.open && n.kind === 'branch' ? Math.min(min, n.depth) : min), Infinity)
 }

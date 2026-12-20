@@ -2,12 +2,13 @@
   <button
     type="button"
     class="pill"
-    :class="`pill--${node.kind}`"
+    :class="[`pill--${node.kind}`, { 'pill--open': open && node.kind === 'branch' }]"
     :style="boxStyle"
     :tabindex="focused ? 0 : -1"
     :title="node.label"
     :aria-label="ariaLabel"
     :aria-current="node.kind === 'selected' ? 'true' : undefined"
+    :aria-expanded="node.hasChildren && node.kind !== 'collapsed' ? open : undefined"
     :data-node-id="node.id"
     @click="emit('select', node.id)"
     @focus="emit('focus', node.id)"
@@ -33,7 +34,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { visibilityBadge } from '../../utils/permissions.js'
-import { PILL, isOpenKind, pillEnd } from '../../utils/treeLayout.js'
+import { PILL, isOpenNode, pillEnd } from '../../utils/treeLayout.js'
 
 const props = defineProps({
   /** PlacedNode from layoutAccordion (VisibleNode + x, y, w, h). */
@@ -46,7 +47,8 @@ const emit = defineEmits(['select', 'focus'])
 const { t } = useI18n()
 
 const badge = computed(() => visibilityBadge(props.node.person))
-const end = computed(() => pillEnd(props.node.childCount, props.node.hasChildren, isOpenKind(props.node.kind)))
+const open = computed(() => isOpenNode(props.node))
+const end = computed(() => pillEnd(props.node.childCount, props.node.hasChildren, open.value))
 
 // Padding, gap and label size come from PILL so layout widths match the render.
 const boxStyle = computed(() => ({
@@ -145,6 +147,14 @@ const ariaLabel = computed(() => {
   color: var(--node-branch-text);
 }
 .pill--branch:hover { border-color: var(--node-path-border); }
+
+/* An open branch outside the line to the selection: quieter than .pill--path. */
+.pill--open {
+  background: var(--node-leaf-bg);
+  border-color: var(--tree-link);
+  color: var(--text);
+  font-weight: 600;
+}
 
 .pill--leaf {
   background: var(--node-leaf-bg);

@@ -3,8 +3,9 @@
  *
  * Pure layout for the horizontal "accordion" tree (board «Дерево A»): one
  * column per depth, every pill of a column as wide as the column, pills
- * stacked vertically, children groups centred on their parent, square
- * bracket edges. Also viewport fitting and keyboard navigation.
+ * stacked vertically, every parent centred on its children, branches of
+ * different parents in their own rows, smooth edges. Also viewport fitting
+ * and keyboard navigation.
  */
 
 import { visibilityBadge } from './permissions.js'
@@ -16,7 +17,9 @@ export const LAYOUT = {
   motherH: 25,
   /** Extra space above the 2nd and later branch-mother groups of a column. */
   groupGap: 19,
-  /** Between columns; the bracket's trunk stands in the middle of it. */
+  /** Least vertical gap between the children of different parents. */
+  branchGap: 16,
+  /** Between columns; the edges run in it. */
   colGap: 56,
   pad: 24,
   /** Desktop minimum column width (board: 170–190 even for short names). */
@@ -113,9 +116,9 @@ export function pillEnd(childCount, hasChildren, open) {
   return { count: childCount > 0 ? childCount : null, chevron: Boolean(hasChildren) && !open }
 }
 
-/** Kinds whose children are on screen: no '›' on them. */
 const OPEN_KINDS = new Set(['path', 'selected', 'collapsed'])
-export const isOpenKind = (kind) => OPEN_KINDS.has(kind)
+/** The node's children are on screen: no '›' on it. Without `open` the kind decides. */
+export const isOpenNode = (node) => node.open ?? OPEN_KINDS.has(node.kind)
 
 /**
  * Natural pill width: padding + borders + label [+ gap + badge] [+ gap + count [+ › ]].
@@ -177,21 +180,81 @@ const heightOf = (n) => (n.kind === 'mother' ? (n.empty ? 2 : 1) * LAYOUT.mother
 const stepOf = (n) => (n.kind === 'mother' ? heightOf(n) : LAYOUT.rowStep)
 
 /**
- * Tops of a parent's group relative to its first node, and its height. A
- * label sits right on its first son; every label but a leading one gets
- * `groupGap` above it, so mother groups stand apart.
+ * Tops of all nodes (any origin), as a Map id → top.
+ *
+ * Every subtree is measured as vertical spans per depth. Siblings stand one
+ * step apart (a label right on its first son, groupGap above every label but
+ * a leading one) and move further apart only where their subtrees would come
+ * closer than branchGap in some deeper column. A parent is centred on its
+ * children, labels included.
  */
-function stackOffsets(group) {
-  const tops = []
-  let top = 0
-  group.forEach((n, i) => {
-    if (i > 0) {
-      top += stepOf(group[i - 1])
-      if (n.kind === 'mother') top += LAYOUT.groupGap
-    }
-    tops.push(top)
+function layoutRows(nodes) {
+  const ids = new Set(nodes.map((n) => n.id))
+  const childrenOf = new Map()
+  const topLevel = []
+  nodes.forEach((n) => {
+    if (!ids.has(n.parentId)) topLevel.push(n)
+    else if (childrenOf.has(n.parentId)) childrenOf.get(n.parentId).push(n)
+    else childrenOf.set(n.parentId, [n])
   })
-  return { tops, extent: top + heightOf(group[group.length - 1]) }
+
+  /** Node id → its children's tops, relative to its own top. */
+  const childTops = new Map()
+
+  // Spans are relative to the top of the group's first node.
+  function stackGroup(group) {
+    const tops = []
+    const spans = new Map()
+    group.forEach((n, i) => {
+      const prev = group[i - 1]
+      const sub = subtreeSpans(n)
+      const step = prev ? tops[i - 1] + stepOf(prev) + (n.kind === 'mother' ? LAYOUT.groupGap : 0) : 0
+      let top = step
+      sub.forEach((s, depth) => {
+        if (depth !== n.depth && spans.has(depth)) {
+          top = Math.max(top, spans.get(depth).bottom + LAYOUT.branchGap - s.top)
+        }
+      })
+      if (prev?.kind === 'mother') tops[i - 1] += top - step
+      tops.push(top)
+      sub.forEach((s, depth) => {
+        const all = spans.get(depth)
+        spans.set(depth, {
+          top: Math.min(all?.top ?? Infinity, top + s.top),
+          bottom: Math.max(all?.bottom ?? -Infinity, top + s.bottom),
+        })
+      })
+    })
+    return { tops, spans, extent: tops[tops.length - 1] + heightOf(group[group.length - 1]) }
+  }
+
+  // Spans are relative to the node's own top.
+  function subtreeSpans(n) {
+    const h = heightOf(n)
+    const spans = new Map([[n.depth, { top: 0, bottom: h }]])
+    const children = childrenOf.get(n.id)
+    if (!children) return spans
+    const group = stackGroup(children)
+    const offset = (h - group.extent) / 2
+    childTops.set(n.id, group.tops.map((top) => top + offset))
+    group.spans.forEach((s, depth) => spans.set(depth, { top: s.top + offset, bottom: s.bottom + offset }))
+    return spans
+  }
+
+  const result = new Map()
+  const place = (n, top) => {
+    result.set(n.id, top)
+    childrenOf.get(n.id)?.forEach((c, i) => place(c, top + childTops.get(n.id)[i]))
+  }
+  const { tops } = stackGroup(topLevel)
+  topLevel.forEach((n, i) => place(n, tops[i]))
+  return result
+}
+
+/** A smooth edge: leaves the parent and enters the child horizontally. */
+export function edgePath(x1, y1, x2, y2) {
+  const mx = (x1 + x2) / 2
+  return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`
 }
 
 /**
@@ -199,11 +262,10 @@ function stackOffsets(group) {
  * @param {PillMeasureOptions} [options] text measurement for pill widths
  * @returns {{ nodes: object[], edges: {from:*,to:*,d:string}[], columns: {depth:number,x:number,w:number,band:boolean}[], bounds: {x:number,y:number,w:number,h:number} }}
  *   Every node gets `w` = its column's width. `band`: the column is shaded
- *   (every other one, starting with the first). Edges are square brackets:
- *   `M{parent right},{py} H{middle of the gap} V{cy} H{child left}`.
+ *   (every other one, starting with the first). Edges: see edgePath.
  */
 export function layoutAccordion(nodes, options = {}) {
-  const { pillH, rowStep, colGap, pad } = LAYOUT
+  const { colGap, pad } = LAYOUT
   if (!nodes.length) return { nodes: [], edges: [], columns: [], bounds: { x: 0, y: 0, w: 0, h: 0 } }
 
   const widthOf = new Map(
@@ -214,7 +276,7 @@ export function layoutAccordion(nodes, options = {}) {
         : estimatePillWidth(n.label, n.childCount, n.hasChildren, {
             ...options,
             badge: visibilityBadge(n.person),
-            open: isOpenKind(n.kind),
+            open: isOpenNode(n),
           }),
     ]),
   )
@@ -238,67 +300,24 @@ export function layoutAccordion(nodes, options = {}) {
     x += w + colGap
   })
 
-  // Groups are stacked top to bottom (stackOffsets): rowStep between pills, a
-  // label right on its first son, groupGap before the 2nd and later labels.
-  // y is the node's centre. Groups of different parents keep at least the
-  // usual row gap (rowStep - pillH) between them.
-  const placed = new Map()
-  const extentOf = (group) => stackOffsets(group).extent
-  depths.forEach((depth, ci) => {
-    const col = columns[ci]
-    const members = byDepth.get(depth)
-    const stack = (group, startTop) => {
-      const { tops, extent } = stackOffsets(group)
-      group.forEach((n, i) => {
-        const h = heightOf(n)
-        placed.set(n.id, { ...n, x: col.x, y: startTop + tops[i] + h / 2, w: col.w, h })
-      })
-      return startTop + extent + rowStep - pillH
-    }
-
-    if (ci === 0) {
-      stack(members, -pillH / 2)
-      return
-    }
-
-    const groups = new Map()
-    members.forEach((n) => {
-      if (!groups.has(n.parentId)) groups.set(n.parentId, [])
-      groups.get(n.parentId).push(n)
-    })
-    const parentY = (pid) => (placed.has(pid) ? placed.get(pid).y : Infinity)
-    const ordered = [...groups.entries()].sort((a, b) => parentY(a[0]) - parentY(b[0]))
-
-    let nextFree = -Infinity
-    ordered.forEach(([pid, group]) => {
-      const desired = placed.has(pid)
-        ? placed.get(pid).y - extentOf(group) / 2
-        : Number.isFinite(nextFree)
-          ? nextFree
-          : -pillH / 2
-      nextFree = stack(group, Math.max(desired, nextFree))
-    })
-  })
-
-  const minTop = Math.min(...[...placed.values()].map((n) => n.y - n.h / 2))
-  const shift = pad - minTop
+  // y is the node's centre.
+  const rowTops = layoutRows(nodes)
+  const shift = pad - Math.min(...rowTops.values())
+  const columnAt = new Map(columns.map((c) => [c.depth, c]))
   const out = nodes.map((n) => {
-    const p = placed.get(n.id)
-    return { ...p, y: p.y + shift }
+    const { x, w } = columnAt.get(n.depth)
+    const h = heightOf(n)
+    return { ...n, x, y: rowTops.get(n.id) + shift + h / 2, w, h }
   })
   const outById = new Map(out.map((n) => [n.id, n]))
 
-  // Square brackets: the parent's stub to the middle of the gap, a trunk
-  // along the children (the union of the vertical runs), a stub to each child.
-  // No edges to labels: the husband's edges go straight to the sons.
+  // No edges to labels: the husband's edges go straight to the sons. Edges in
+  // one gap share their x range, so with branches in order they never cross.
   const edges = []
   out.forEach((c) => {
     if (c.kind === 'mother') return
     const p = outById.get(c.parentId)
-    if (!p) return
-    const sx = p.x + p.w
-    const mx = (sx + c.x) / 2
-    edges.push({ from: p.id, to: c.id, d: `M${sx},${p.y} H${mx} V${c.y} H${c.x}` })
+    if (p) edges.push({ from: p.id, to: c.id, d: edgePath(p.x + p.w, p.y, c.x, c.y) })
   })
 
   const right = Math.max(...out.map((n) => n.x + n.w))
@@ -369,6 +388,39 @@ export function fitToBox(
   const focusX = useAnchor && box.w * scale > availW ? anchor.x : box.x + box.w / 2
   const focusY = useAnchor && box.h * scale > availH ? anchor.y : box.y + box.h / 2
   return { scale, panX: cx - focusX * scale, panY: cy - focusY * scale }
+}
+
+/**
+ * Least screen shift of one axis that brings [boxLo, boxHi] into [lo, hi]
+ * (fills it, when the box is longer) and keeps [nodeLo, nodeHi] inside.
+ */
+function axisShift(boxLo, boxHi, nodeLo, nodeHi, lo, hi) {
+  const toLo = lo - boxLo
+  const toHi = hi - boxHi
+  // between the two ends nothing is missing, or nothing more can be shown
+  let d = clamp(0, Math.min(toLo, toHi), Math.max(toLo, toHi))
+  if (nodeHi + d > hi) d = hi - nodeHi
+  if (nodeLo + d < lo) d = lo - nodeLo
+  return d
+}
+
+/**
+ * Least pan (screen px) that shows `box` (scene space: a node and its
+ * children) in the viewport minus insets without losing the node itself.
+ * @param {{x:number,y:number,w:number,h:number}} node placed node (y = centre)
+ * @param {{ scale: number, panX: number, panY: number }} camera
+ * @returns {{ dx: number, dy: number }}
+ */
+export function revealShift(node, box, viewport, insets, { scale, panX, panY }) {
+  const sx = (x) => x * scale + panX
+  const sy = (y) => y * scale + panY
+  return {
+    dx: axisShift(sx(box.x), sx(box.x + box.w), sx(node.x), sx(node.x + node.w), insets.left, viewport.width - insets.right),
+    dy: axisShift(
+      sy(box.y), sy(box.y + box.h), sy(node.y - node.h / 2), sy(node.y + node.h / 2),
+      insets.top, viewport.height - insets.bottom,
+    ),
+  }
 }
 
 /**
