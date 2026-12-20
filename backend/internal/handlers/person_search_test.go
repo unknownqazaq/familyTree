@@ -47,7 +47,7 @@ func TestSearchPersons_RequiresQueryOrFather(t *testing.T) {
 }
 
 func TestSearchPersons_InvalidFilter(t *testing.T) {
-	for _, q := range []string{"?q=a&zhuz_id=x", "?q=a&ru_id=1.5"} {
+	for _, q := range []string{"?q=ab&zhuz_id=x", "?q=ab&ru_id=1.5"} {
 		w, repo := doSearch(t, q)
 		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid filter") || repo.calls != 0 {
 			t.Fatalf("%s: code=%d body=%s", q, w.Code, w.Body)
