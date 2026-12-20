@@ -294,6 +294,16 @@ describe('RequestCard', () => {
     expect(links('Бабышан')).toEqual([])
   })
 
+  it('the head deleted by the old button: no link to him, no promise to publish', async () => {
+    // As the server gives it: the family_id is gone with him, the child has no father now.
+    const orphan = add(1, 'Жетім', { family_id: null, blocked: 'parent_gone', warnings: ['changed'], now: state('Жетім', { parent_id: null, parent_name: '' }) },
+      { parent_id: 50, parent_name: 'Жайнагүл' })
+    await show(card([orphan], { family_id: null, family_name: 'Жайнагүл' }))
+    expect(row('Жетім').findAll('a').map((a) => a.attributes('href'))).toEqual(['/person/101'])
+    expect(described(row('Жетім'))).toContain('отца или матери')
+    expect(described(row('Жетім'))).not.toContain('Опубликуется')
+  })
+
   it('groups by family when there are several', async () => {
     await show(card(four()))
     expect(wrapper.findAll('h3')).toHaveLength(0)

@@ -142,7 +142,8 @@ export function reviewLines(t, request) {
       ...line,
       id,
       blocked: item.blocked ? blockedText(t, item, namesOf(stuck, line)) : '',
-      warnings: item.warnings.map((w) => warningText(t, w, item)).filter(Boolean),
+      // «Changed since» explains a tick taken away; what cannot be ticked says why itself.
+      warnings: item.warnings.filter((w) => !(item.blocked && w === 'changed')).map((w) => warningText(t, w, item)).filter(Boolean),
       together: item.blocked ? '' : namesOf(item.needs, line),
       texts: Object.entries(TEXTS).filter(([field]) => item.texts[field]).map(([field, label]) => ({ label: t(label), text: item.texts[field] })),
       links: linksOf(t, item, line),
@@ -199,7 +200,8 @@ function linksOf(t, item, line) {
   if (item.person_id != null) links.push({ to: `/person/${item.person_id}`, text: t('moderation.request.page', { name: line.name }) })
   const isPlaced = isBrought(item) || line.action === 'move'
   const { parent_id: parent, parent_name: name } = item.after ?? {}
-  if (isPlaced && parent != null && name && parent !== item.family_id && !line.isHead) {
+  // A parent who is gone or hidden from all has nothing to show in the tree.
+  if (isPlaced && parent != null && name && parent !== item.family_id && !line.isHead && item.blocked !== 'parent_gone') {
     links.push({ to: `/tree/${parent}`, text: t('moderation.request.inTree', { name }) })
   }
   return links
