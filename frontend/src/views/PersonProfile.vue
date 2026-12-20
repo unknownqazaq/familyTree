@@ -37,7 +37,7 @@
         />
 
         <div class="profile__main">
-          <ModerationNote :person="person" />
+          <ModerationNote class="profile__note" :person="person" />
           <header class="card profile__head">
             <div class="profile__title-row">
               <h1 class="profile__name">{{ person.name }}</h1>
@@ -695,6 +695,7 @@ onBeforeUnmount(() => {
   font-size: 15px;
   color: var(--text-2);
 }
+.profile__note { margin-bottom: 0; }
 .profile__badge { align-self: center; }
 .profile__badge--pending { color: var(--warn); }
 .profile__badge--rejected { color: var(--danger); }

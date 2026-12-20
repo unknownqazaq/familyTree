@@ -285,6 +285,18 @@ func (row moderationRow) user() *models.UserRef {
 	return &models.UserRef{ID: *row.UserRefID, Name: strings.Join(parts, " ")}
 }
 
+// setRowCounts fills the children counts as staff sees them.
+func (r *PersonRepository) setRowCounts(rows []moderationRow) {
+	persons := make([]models.Person, len(rows))
+	for i := range rows {
+		persons[i] = rows[i].Person
+	}
+	r.setCounts(persons, AllViewer())
+	for i := range rows {
+		rows[i].Person = persons[i]
+	}
+}
+
 // GetPending returns the records awaiting moderation, oldest first, so that a
 // father comes before the sons added after him. For staff only: it shows
 // hidden relatives and who added the record.
@@ -295,6 +307,7 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 		WHERE p.status = 'pending' ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
+	r.setRowCounts(rows)
 	places, err := r.places(rows)
 	if err != nil {
 		return nil, err
@@ -328,6 +341,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 		ORDER BY e.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
+	r.setRowCounts(rows)
 	places, err := r.places(rows)
 	if err != nil {
 		return nil, err

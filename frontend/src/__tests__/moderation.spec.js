@@ -92,7 +92,7 @@ afterEach(() => { wrapper?.unmount(); wrapper = null })
 describe('moderation page', () => {
   it('shows whose child it is, the line, who added it and the filled fields', async () => {
     const text = (await page()).text()
-    for (const s of ['Сақаба', 'son of Сеңге · Generation 4', 'Орта жүз › Сеңге', 'Added by: Асан', 'History']) expect(text).toContain(s)
+    for (const s of ['Сақаба', 'son of Сеңге · Generation 4 · no children', 'Орта жүз › Сеңге', 'Added by: Асан', 'History']) expect(text).toContain(s)
     expect(text).not.toContain('Designation')
     expect(wrapper.find('.mod-card__warnings').exists()).toBe(false)
   })
@@ -103,7 +103,7 @@ describe('moderation page', () => {
       { ...PENDING, id: 11, parent_id: null, father: null, path: [] },
     ]
     const w = (await page()).findAll('.mod-card__warnings').map((x) => x.text())
-    expect(w[0]).toContain('Күн, above in the line, is not published yet')
+    expect(w[0]).toContain('“Күн”, higher in the line, is not published yet')
     expect(w[0]).toContain('Сеңге already has a child named Сақаба')
     expect(w[1]).toContain('separate root')
   })

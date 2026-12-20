@@ -244,6 +244,9 @@ func TestPending_Place(t *testing.T) {
 	if x.Creator == nil || x.Creator.Name != "Асан Сәрсен" {
 		t.Fatalf("creator = %+v", x.Creator)
 	}
+	if c := items[0].ChildrenCount; c == nil || *c != 1 {
+		t.Fatalf("children of the mother = %v", c)
+	}
 	if items[0].Generation != nil || items[0].HiddenAncestor != nil {
 		t.Fatalf("wife: %+v", items[0])
 	}
