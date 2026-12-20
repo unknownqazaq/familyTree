@@ -884,3 +884,143 @@ func TestDelete_UnauthorizedBeforeWivesCheck(t *testing.T) {
 		t.Fatalf("non-owner must get auth error, got %v", err)
 	}
 }
+
+// ─── gender ──────────────────────────────────────────────────────────────────
+
+func TestCreate_GenderDefaultsToMale(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1)
+	if err != nil || p.Gender != "m" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+func TestCreate_GenderFemaleKept(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Gender: "f"}, 1)
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+func TestCreate_WifeIsAlwaysFemale(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+func TestCreate_WifeMaleRejected(t *testing.T) {
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1), Gender: "m"}, 1)
+	if err == nil || err.Error() != "wife must be female" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreate_InvalidGender(t *testing.T) {
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Gender: "x"}, 1)
+	if err == nil || err.Error() != "invalid gender" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_GenderFromRequestOrKept(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewPersonService(repo)
+	p, err := svc.Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin")
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+	p, err = svc.Update(2, &models.UpdatePersonParams{Name: strp("N")}, 1, "admin")
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("gender must be kept, got %+v %v", p, err)
+	}
+}
+
+func TestUpdate_InvalidGender(t *testing.T) {
+	_, err := NewPersonService(newMockRepo()).Update(2, &models.UpdatePersonParams{Gender: strp("z")}, 1, "admin")
+	if err == nil || err.Error() != "invalid gender" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_ToWifeBecomesFemale(t *testing.T) {
+	p, err := NewPersonService(newMockRepo()).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "admin")
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+func TestUpdate_WifeMaleRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(1), Access: "private", Status: "published", CreatedBy: intp(1)}
+	_, err := NewPersonService(repo).Update(3, &models.UpdatePersonParams{Gender: strp("m")}, 1, "admin")
+	if err == nil || err.Error() != "wife must be female" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_WifeToPersonResetsToMale(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(1), Access: "private", Status: "published", CreatedBy: intp(1)}
+	svc := NewPersonService(repo)
+	p, err := svc.Update(3, &models.UpdatePersonParams{Kind: strp("person")}, 1, "admin")
+	if err != nil || p.Gender != "m" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(1), Access: "private", Status: "published", CreatedBy: intp(1)}
+	p, err = svc.Update(3, &models.UpdatePersonParams{Kind: strp("person"), Gender: strp("f")}, 1, "admin")
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("explicit f must win, got %+v %v", p, err)
+	}
+}
+
+func TestUpdate_HusbandCannotBecomeFemale(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(2), Access: "private", Status: "published", CreatedBy: intp(1)}
+	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin")
+	if err == nil || err.Error() != "husband must be male" {
+		t.Fatalf("got %v", err)
+	}
+	if repo.persons[2].Gender == "f" {
+		t.Fatal("must not be saved as female")
+	}
+}
+
+func TestUpdate_FemaleWithoutWivesAllowed(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[3] = &models.Person{ID: 3, Name: "C", Kind: "person", Gender: "m", ParentID: intp(2), Access: "private", Status: "published", CreatedBy: intp(1)}
+	p, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin")
+	if err != nil || p.Gender != "f" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+}
+
+func TestUpdate_ExistingFemaleWithWivesNotLockedOut(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[2].Gender = "f"
+	repo.persons[3] = &models.Person{ID: 3, Name: "W", Kind: "wife", Gender: "f", ParentID: intp(2), Access: "private", Status: "published", CreatedBy: intp(1)}
+	p, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Name: strp("N")}, 1, "admin")
+	if err != nil || p.Name != "N" {
+		t.Fatalf("got %+v %v", p, err)
+	}
+	if _, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Gender: strp("f")}, 1, "admin"); err != nil {
+		t.Fatalf("re-sending f must not be blocked: %v", err)
+	}
+}
+
+func TestCreate_WifeUnderFemaleRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Gender = "f"
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	if err == nil || err.Error() != "wife's parent must be male" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_WifeUnderFemaleRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.persons[1].Gender = "f"
+	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "admin")
+	if err == nil || err.Error() != "wife's parent must be male" {
+		t.Fatalf("got %v", err)
+	}
+}

@@ -28,13 +28,21 @@ const (
 
 func (r *PersonRepository) Create(person *models.Person) error {
 	query := `
-		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by, kind, alt_name)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by, kind, alt_name, gender)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		RETURNING id, created_at, updated_at`
+	gender := person.Gender
+	if gender == "" {
+		gender = "m"
+		if person.Kind == "wife" {
+			gender = "f"
+		}
+		person.Gender = gender
+	}
 	return r.db.QueryRow(query,
 		person.Name, person.ParentID, person.Reference,
 		person.Designation, person.History, person.Access, person.Status, person.CreatedBy,
-		person.Kind, person.AltName,
+		person.Kind, person.AltName, gender,
 	).Scan(&person.ID, &person.CreatedAt, &person.UpdatedAt)
 }
 
@@ -52,13 +60,13 @@ func (r *PersonRepository) Update(person *models.Person) error {
 		UPDATE persons SET
 			name = $1, parent_id = $2, reference = $3,
 			designation = $4, history = $5, access = $6, status = $7,
-			kind = $8, alt_name = $9, sort_order = $10,
+			kind = $8, alt_name = $9, sort_order = $10, gender = $11,
 			updated_at = NOW()
-		WHERE id = $11`
+		WHERE id = $12`
 	_, err := r.db.Exec(query,
 		person.Name, person.ParentID, person.Reference,
 		person.Designation, person.History, person.Access, person.Status,
-		person.Kind, person.AltName, person.SortOrder, person.ID)
+		person.Kind, person.AltName, person.SortOrder, person.Gender, person.ID)
 	return err
 }
 

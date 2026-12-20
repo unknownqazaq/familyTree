@@ -112,6 +112,10 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 	if err := s.validateKind(0, kind, req.ParentID); err != nil {
 		return nil, err
 	}
+	gender, err := resolveGender(kind, req.Gender, "")
+	if err != nil {
+		return nil, err
+	}
 
 	person := &models.Person{
 		Name:        req.Name,
@@ -122,6 +126,7 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 		Access:      access,
 		Status:      status,
 		Kind:        kind,
+		Gender:      gender,
 		AltName:     altName,
 		CreatedBy:   &userID,
 	}
@@ -148,6 +153,7 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 
 	oldAccess := person.Access
 	oldParent := person.ParentID
+	oldKind := person.Kind
 
 	if req.Name != nil {
 		person.Name = *req.Name
@@ -184,6 +190,35 @@ func (s *PersonService) Update(id int, req *models.UpdatePersonParams, userID in
 	if err := s.validateKind(person.ID, person.Kind, person.ParentID); err != nil {
 		return nil, err
 	}
+	explicitGender := ""
+	if req.Gender != nil {
+		explicitGender = *req.Gender
+		if explicitGender == "" {
+			return nil, errors.New("invalid gender")
+		}
+	}
+	prevGender := person.Gender
+	if oldKind == KindWife && person.Kind != KindWife && explicitGender == "" {
+		prevGender = "m" // a former wife is no longer implicitly female
+	}
+	gender, err := resolveGender(person.Kind, explicitGender, prevGender)
+	if err != nil {
+		return nil, err
+	}
+	if gender == "f" && person.Kind != KindWife && (person.Gender != "f" || oldKind == KindWife) {
+		// Write-side integrity check: unfiltered on purpose, the error only
+		// reveals that wives exist.
+		kids, err := s.repo.GetChildren(person.ID)
+		if err != nil {
+			return nil, errors.New("failed to update person")
+		}
+		for _, k := range kids {
+			if k.Kind == KindWife {
+				return nil, errors.New("husband must be male")
+			}
+		}
+	}
+	person.Gender = gender
 	if !sameParent(oldParent, person.ParentID) {
 		person.SortOrder = nil
 	}
@@ -247,6 +282,28 @@ func normalizeAltName(v *string) (*string, error) {
 	return &t, nil
 }
 
+// resolveGender derives the stored gender. requested is what the client sent
+// ("" = not sent); prev is the current value for updates ("" = none).
+// Wives are always female; a client asking for a male wife gets an error.
+func resolveGender(kind, requested, prev string) (string, error) {
+	if requested != "" && requested != "m" && requested != "f" {
+		return "", errors.New("invalid gender")
+	}
+	if kind == KindWife {
+		if requested == "m" {
+			return "", errors.New("wife must be female")
+		}
+		return "f", nil
+	}
+	if requested != "" {
+		return requested, nil
+	}
+	if prev != "" {
+		return prev, nil
+	}
+	return "m", nil
+}
+
 // validateKind checks kind/parent consistency. id is 0 for a new person.
 func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 	if kind != KindPerson && kind != KindWife {
@@ -264,6 +321,9 @@ func (s *PersonService) validateKind(id int, kind string, parentID *int) error {
 	}
 	if parent.Kind == KindWife {
 		return errors.New("parent cannot be a wife")
+	}
+	if parent.Gender == "f" {
+		return errors.New("wife's parent must be male")
 	}
 	if id != 0 {
 		children, err := s.repo.GetChildren(id)

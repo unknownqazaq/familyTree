@@ -87,6 +87,23 @@ describe('SearchResultCard', () => {
   })
 })
 
+describe('SearchResultCard daughter', () => {
+  const daughter = { ...sakabaSon, name: 'Ақбала', gender: 'f' }
+
+  it('a daughter gets «daughter of» in every locale', () => {
+    expect(mountCard({ person: daughter }, 'kk').find('.meta').text()).toBe('Сақаба қызы · 13-буын · 11 бала')
+    expect(mountCard({ person: daughter }, 'ru').find('.meta').text()).toBe('отец — Сақаба · 13 колено · 11 детей')
+    expect(mountCard({ person: daughter }, 'en').find('.meta').text()).toBe(
+      'daughter of Сақаба · Generation 13 · 11 children',
+    )
+  })
+
+  it('a wife stays «wife of» whatever her gender', () => {
+    const wife = { ...daughter, kind: 'wife', generation: null }
+    expect(mountCard({ person: wife }, 'kk').find('.meta').text()).toBe('Сақаба әйелі · 11 бала')
+  })
+})
+
 describe('SearchResultCard long path', () => {
   // happy-dom does no layout, so assert the wrapping rules in the SFC style.
   it('lets a long path wrap instead of overflowing the phone sheet', async () => {

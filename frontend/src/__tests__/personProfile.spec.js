@@ -262,6 +262,27 @@ describe('PersonProfile layout (boards ProfileB, P3Profile, ProfilePhone)', () =
     expect(wrapper.find('.profile__kin').text()).not.toContain('Сын')
   })
 
+  it('a daughter: «daughter of» on the kin line and the phone meta (kk: «{name} қызы»)', async () => {
+    seed([P(1013, 'Ақбала', 952, { gender: 'f' })])
+    i18n.global.locale.value = 'kk'
+    await mountAt('/person/1013')
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^Сеңге қызы/)
+    wrapper.unmount()
+    await mountAsPhone('/person/1013')
+    expect(wrapper.find('.profile__meta').text()).toMatch(/^7-буын · Сеңге қызы/)
+    wrapper.unmount()
+    i18n.global.locale.value = 'en'
+    await mountAt('/person/1013')
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^Daughter of Сеңге/)
+    wrapper.unmount()
+    await mountAsPhone('/person/1013')
+    expect(wrapper.find('.profile__meta').text()).toMatch(/^Generation 7 · daughter of Сеңге/)
+    wrapper.unmount()
+    i18n.global.locale.value = 'ru'
+    await mountAt('/person/1013')
+    expect(wrapper.find('.profile__kin').text()).toMatch(/^Отец — Сеңге/)
+  })
+
   it('the root has no son-of line', async () => {
     await mountAt('/person/84')
     expect(wrapper.find('.profile__kin').exists()).toBe(false)

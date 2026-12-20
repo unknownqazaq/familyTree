@@ -129,6 +129,8 @@ const SERVER_ERRORS = {
   'wife must have a parent': 'personForm.errors.wifeNeedsParent',
   'parent cannot be a wife': 'personForm.errors.parentIsWife',
   'wife cannot have wives': 'personForm.errors.wifeHasWives',
+  'husband must be male': 'personForm.errors.husbandMustBeMale',
+  "wife's parent must be male": 'personForm.errors.wifeParentMustBeMale',
   'alt_name too long': 'personForm.errors.altNameTooLong',
   'parent not found': 'personForm.errors.parentNotFound',
   'invalid kind': 'person.saveFailed',

@@ -240,6 +240,7 @@ import { useAuthStore } from '../stores/auth'
 import { buildPersonById, compareSiblings } from '../utils/treeUtils'
 import { buildLineage, collapseLineage, displayName, generationNumbers, isWife } from '../utils/lineage'
 import { canAddChild, canEditPerson, visibilityBadge } from '../utils/permissions'
+import { genderOf } from '../utils/kinship'
 import { shareLink } from '../utils/share'
 import { parseId } from '../utils/treeNav'
 import LineageCard from '../components/profile/LineageCard.vue'
@@ -408,7 +409,7 @@ const clan = computed(() => {
 /** The alternative name, trimmed; '' when there is none. */
 const altName = computed(() => (typeof person.value?.alt_name === 'string' ? person.value.alt_name.trim() : ''))
 /**
- * «Сын {отец}» or, for a wife, «жена {муж}» (board ProfileB), from the line the
+ * «Сын {отец}» (a daughter: «дочь»), or for a wife «жена {муж}» (board ProfileB), from the line the
  * page already loads. The father of a wife's son is her husband, the record
  * above her. None for the root, or while the record above is hidden.
  */
@@ -420,10 +421,16 @@ const kinPerson = computed(() => {
   const father = isWife(parent) ? l.at(-3) : parent
   return father && !isWife(father) ? father : null
 })
+/** «Сын» / «Дочь» / «жена» line keys: a daughter is a non-wife with gender 'f'. */
+const kinKeys = computed(() => {
+  if (isMother.value) return { full: 'profile.wifeOf', inline: 'profile.wifeOfInline' }
+  if (genderOf(person.value) === 'f') return { full: 'profile.daughterOf', inline: 'profile.daughterOfInline' }
+  return { full: 'profile.sonOf', inline: 'profile.sonOfInline' }
+})
 const kinText = computed(() => {
   if (!kinPerson.value) return ''
   const name = displayName(kinPerson.value)
-  return isMother.value ? t('profile.wifeOf', { name }) : t('profile.sonOf', { name })
+  return t(kinKeys.value.full, { name })
 })
 /** The parent is hidden when the line is cut right above the person. */
 const parentHidden = computed(() => lineStatus.value === 'hidden' && line.value.length === 1)
@@ -453,7 +460,7 @@ const phoneMeta = computed(() => {
   if (generation.value) parts.push(t('tree.generation', { n: generation.value }))
   if (kinPerson.value) {
     const name = displayName(kinPerson.value)
-    const key = isMother.value ? 'profile.wifeOfInline' : 'profile.sonOfInline'
+    const key = kinKeys.value.inline
     parts.push(t(key, { name }))
     // kk puts the name first («{name} әйелі»): never capitalise a name
     if (parts.length === 1) leadsWithName = t(key, { name: NAME_MARK }).startsWith(NAME_MARK)
