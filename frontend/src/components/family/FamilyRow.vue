@@ -108,8 +108,14 @@
       </div>
 
       <template v-if="!phone">
-        <button v-if="row.deleted" type="button" class="row__btn" :aria-label="t('family.restore', { name: label })" @click="emit('restore')">↩</button>
-        <button v-else type="button" class="row__btn row__btn--danger" :aria-label="t('family.remove', { name: label })" :disabled="!canDelete" @click="emit('remove')">×</button>
+        <!-- One button for both: the focus stays on it. -->
+        <button
+          type="button"
+          :class="['row__btn', { 'row__btn--danger': !row.deleted }]"
+          :aria-label="t(row.deleted ? 'family.restore' : 'family.remove', { name: label })"
+          :disabled="!row.deleted && !canDelete"
+          @click="row.deleted ? emit('restore') : emit('remove')"
+        >{{ row.deleted ? '↩' : '×' }}</button>
       </template>
     </div>
 

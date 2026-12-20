@@ -218,6 +218,28 @@ describe('FamilyPanel: opening', () => {
     expect(api.put.mock.calls[0][1].changes[0]).toMatchObject({ op: 'add', parent: { id: 2 } })
   })
 
+  it('?add=1 while the panel is open: one empty row, the same one the next time', async () => {
+    await open()
+    await inputOf(rowOf('Абай')).setValue('Абайхан')
+    await router.replace('/tree/1/family?add=1')
+    await flushPromises()
+    expect(rows()).toHaveLength(4)
+    expect(document.activeElement).toBe(inputOf(rows()[3]).element)
+    inputOf(rows()[0]).element.focus()
+    await router.replace('/tree/1/family')
+    await router.replace('/tree/1/family?add=1')
+    await flushPromises()
+    expect(rows()).toHaveLength(4)
+    expect(document.activeElement).toBe(inputOf(rows()[3]).element)
+    await inputOf(rows()[3]).setValue('Ержан')
+    await toReview()
+    await router.replace('/tree/1/family')
+    await router.replace('/tree/1/family?add=1')
+    await flushPromises()
+    expect(rows()).toHaveLength(5) // back from the review
+    expect(rowOf('Абайхан')).toBeDefined()
+  })
+
   it('a daughter has no «+ Добавить жену», nor has a wife', async () => {
     await open()
     expect(button('+ Добавить жену')).toBeDefined()
@@ -270,6 +292,17 @@ describe('FamilyPanel: the list', () => {
     expect(wrapper.find('.family__main').text()).toBe('Проверить и отправить · 3')
     await byLabel('Вернуть: Рахым').trigger('click')
     expect(mark(rowOf('Рахым')).text()).toBe('изменено')
+  })
+
+  it('deleting and putting back keep the focus on the button', async () => {
+    await open()
+    byLabel('Удалить: Рахым').element.focus()
+    await byLabel('Удалить: Рахым').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(byLabel('Вернуть: Рахым').element)
+    await byLabel('Вернуть: Рахым').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(byLabel('Удалить: Рахым').element)
   })
 
   it('an empty new row just goes, focus stays in the list', async () => {
@@ -511,7 +544,7 @@ describe('FamilyPanel: the open request and a decided one', () => {
     expect(wrapper.text()).toContain('Изменений не осталось')
     api.put.mockResolvedValue({ data: { request_id: null, created: {} } })
     await send()
-    expect(api.put).toHaveBeenCalledWith('/families/1', { base: 'v1', source: 'Дед', changes: [] })
+    expect(api.put).toHaveBeenCalledWith('/families/1', { base: 'v1', source: 'Дед', changes: [] }, expect.anything())
   })
 })
 
@@ -527,7 +560,7 @@ describe('FamilyPanel: sending', () => {
     expect(wrapper.text()).toContain('Ответ придёт в «Мои заявки».')
     await wrapper.find('.review__source input').setValue(' Шежіре деда ')
     await send()
-    expect(api.put.mock.calls).toEqual([['/families/1', {
+    expect(api.put.mock.calls.map(([url, sent]) => [url, sent])).toEqual([['/families/1', {
       base: 'v1',
       source: 'Шежіре деда',
       changes: [
@@ -579,18 +612,133 @@ describe('FamilyPanel: sending', () => {
     expect(wrapper.emitted('saved')).toHaveLength(1)
   })
 
-  it('an answer after the panel was closed is dropped', async () => {
+  describe('leaving while it is being sent', () => {
     let answer
-    api.put.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    let refuseIt
+    const ways = [
+      ['×', () => byLabel('Закрыть').trigger('click')],
+      ['the scrim', () => wrapper.find('.family__scrim').trigger('click')],
+      ['Esc', () => esc()],
+    ]
+    const start = async () => {
+      api.put.mockImplementation(() => new Promise((resolve, reject) => { answer = resolve; refuseIt = reject }))
+      await open()
+      await addChild('Ерболат')
+      await toReview()
+      await send()
+    }
+
+    it.each(ways)('%s: nothing is offered to be lost, the answer closes the panel', async (_, leave) => {
+      await start()
+      await leave()
+      await flushPromises()
+      expect(dialog().exists()).toBe(false)
+      expect(wrapper.emitted('close')).toBeUndefined()
+      expect(wrapper.find('.family__foot [role="status"]').text()).toBe('Правки отправляются. Панель закроется, когда придёт ответ.')
+      answer({ data: { request_id: 7, created: {} } })
+      await flushPromises()
+      expect(wrapper.emitted('saved')).toHaveLength(1)
+      expect(dialog().exists()).toBe(false)
+    })
+
+    it('a way out is held: it opens after `saved`', async () => {
+      await start()
+      const seen = []
+      wrapper.vm.confirmLeave().then((ok) => seen.push(ok, wrapper.emitted('saved')?.length))
+      await flushPromises()
+      expect(seen).toEqual([])
+      expect(wrapper.vm.isSending()).toBe(true)
+      answer({ data: { request_id: 7, created: {} } })
+      await flushPromises()
+      expect(seen).toEqual([true, 1])
+    })
+
+    it('an error keeps the author here with the message and the rows', async () => {
+      await start()
+      const held = wrapper.vm.confirmLeave()
+      refuseIt({ response: { status: 503 } })
+      expect(await held).toBe(false)
+      await flushPromises()
+      expect(dialog().exists()).toBe(false)
+      expect(wrapper.find('.family__foot [role="alert"]').text()).toContain('Сайт сейчас не принимает правки')
+      // Nothing is sent any more: the usual question again.
+      await esc()
+      expect(dialog().exists()).toBe(true)
+    })
+  })
+
+  describe('no answer', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    const start = async () => {
+      await open()
+      await addChild('Ерболат')
+      await toReview()
+      api.put.mockImplementation(() => new Promise(() => {}))
+      await send()
+    }
+    const wait = async () => {
+      vi.advanceTimersByTime(60_000)
+      await flushPromises()
+    }
+
+    it('the family is as before: says that it does not know, the same can be sent again', async () => {
+      await start()
+      const held = wrapper.vm.confirmLeave()
+      await wait()
+      expect(await held).toBe(false)
+      expect(api.put.mock.calls[0][2].signal.aborted).toBe(true)
+      expect(api.get).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.family__foot [role="alert"]').text()).toContain('неизвестно, приняты ли правки. В семье пока ничего не изменилось')
+      expect(wrapper.find('.family__main').element.disabled).toBe(false)
+      expect(wrapper.emitted('changed')).toBeUndefined()
+    })
+
+    it('the family has changed: it is read anew, the saved one is marked, the tree is told', async () => {
+      await start()
+      answers['/families/1'] = family({ version: 'v2', children: [...family().children, person(13, 'Ерболат', { status: 'pending', mine: true, owner: true })] })
+      await wait()
+      expect(wrapper.find('.family__status').text()).toContain('неизвестно, приняты ли правки. Семья загружена заново')
+      expect(mark(rows().at(-1)).text()).toBe('дубль?')
+      expect(wrapper.emitted('changed')).toEqual([[{ parentIds: [1] }]])
+    })
+
+    it('the family does not come either: nobody is held for ever', async () => {
+      await start()
+      api.get.mockImplementation(() => new Promise(() => {}))
+      await wait()
+      await wait()
+      expect(wrapper.find('.family__foot [role="alert"]').text()).toContain('Загрузить семью заново не удалось')
+      expect(wrapper.find('.family__main').element.disabled).toBe(false)
+    })
+
+    it.each([502, 504])('a %s of the proxy is no answer either', async (status) => {
+      await open()
+      await addChild('Ерболат')
+      await toReview()
+      api.put.mockImplementationOnce(() => refuse(status, {}))
+      await send()
+      expect(wrapper.find('.family__foot [role="alert"]').text()).toContain('неизвестно, приняты ли правки')
+    })
+  })
+
+  it('a failed send gives the focus back to the button', async () => {
     await open()
     await addChild('Ерболат')
     await toReview()
+    let fail
+    api.put.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    wrapper.find('.family__main').element.focus()
     await send()
-    wrapper.unmount()
-    answer({ data: { request_id: 7, created: {} } })
+    document.activeElement.blur() // browsers do it to a button that is disabled
+    expect(document.activeElement).toBe(document.body)
+    fail({ response: { status: 500 } })
     await flushPromises()
-    expect(wrapper.emitted('saved')).toBeUndefined()
-    wrapper = null
+    expect(document.activeElement).toBe(wrapper.find('.family__main').element)
   })
 
   it.each([

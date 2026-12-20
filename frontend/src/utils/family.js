@@ -101,9 +101,10 @@ const rowsByKey = (draft) => new Map(allRows(draft).map((r) => [r.key, r]))
 const parentOf = (row) => (row.movedTo ? refKey(row.movedTo) : row.parentKey)
 const isWife = (p) => p.kind === 'wife'
 const wivesFirst = (list) => [...list.filter(isWife), ...list.filter((p) => !isWife(p))]
-/** The children of the parent as the server has them, in its order. */
-const standing = (family, parentKey) =>
-  [...family.wives, ...family.children].filter((m) => keyOf(m.parent_id) === parentKey).map((m) => keyOf(m.id))
+/** The children of the parent in the order of the server, which a state of an item keeps as well. */
+const sentUnder = (family, parentKey) => [...family.wives, ...family.children].filter((m) => keyOf(m.parent_id) === parentKey)
+/** Keys of the children of the parent as they stand in the tree and in the panel. */
+const standing = (family, parentKey) => wivesFirst(sentUnder(family, parentKey).sort(compareSiblings)).map((m) => keyOf(m.id))
 /** The rows shown under the parent, in their present order. */
 const shownUnder = (draft, parentKey) => wivesFirst(draft.rows.filter((r) => r.parentKey === parentKey))
 
@@ -128,7 +129,7 @@ function rowOf(member) {
 }
 
 /**
- * The family in the order of the panel: the wives, the children of each, the
+ * The members in the order of the panel: the wives, the children of each, the
  * rest. Siblings stand as in the tree: the collation of the database may know
  * no Kazakh alphabet.
  */
@@ -136,24 +137,33 @@ function inOrder(family) {
   const wives = [...family.wives].sort(compareSiblings)
   const ids = [...wives.map((w) => w.id), family.head.id]
   const group = (p) => ids.indexOf(p.parent_id)
-  const children = [...family.children].sort((a, b) => group(a) - group(b) || compareSiblings(a, b))
-  return { ...family, wives, children }
+  return [...wives, ...[...family.children].sort((a, b) => group(a) - group(b) || compareSiblings(a, b))]
+}
+
+/**
+ * The children of the parent still stand as they did. Without places they go by
+ * the alphabet, whichever it is: then only who they are counts.
+ */
+function standsAs(family, parentKey, keys) {
+  const now = sentUnder(family, parentKey)
+  const nowKeys = now.map((m) => keyOf(m.id))
+  if (now.some((m) => m.sort_order != null)) return same(nowKeys, keys)
+  return same(nowKeys.sort(), [...keys].sort())
 }
 
 const isEdited = (row) =>
   row.deleted || row.resubmit || clean(row.name) !== clean(row.was.name) || row.gender !== row.was.gender || parentOf(row) !== row.was.parentKey
 
 /**
- * @param {object} answer  of GET /api/families/:id
+ * @param {object} family  answer of GET /api/families/:id
  * @param {{ declined?: object[] }} [options]  items of a decided request to put
  *   back into the draft where they still apply; only rows of this family are
  * @returns {Draft}
  */
-export function buildDraft(answer, { declined = [] } = {}) {
-  const family = inOrder(answer)
+export function buildDraft(family, { declined = [] } = {}) {
   const draft = {
     head: rowOf(family.head),
-    rows: [...family.wives, ...family.children].map(rowOf),
+    rows: inOrder(family).map(rowOf),
     outside: new Map(),
     source: family.request?.source ?? '',
     version: family.version,
@@ -359,7 +369,7 @@ function layDeclined(draft, items) {
     const ids = (state) => (state?.order ?? []).map((p) => keyOf(p.id))
     const now = standing(draft.family, key)
     if (same(now, ids(item.after)) || same(draft.orders.get(key), ids(item.after))) continue
-    if (!draft.orders.has(key) && inFamily(draft, key) && same(now, ids(item.before))) layOrder(draft, item)
+    if (!draft.orders.has(key) && inFamily(draft, key) && standsAs(draft.family, key, ids(item.before))) layOrder(draft, item)
     else skip(item)
   }
   markMovedFor(draft)
@@ -835,7 +845,7 @@ function orderOf(draft, people, parentKey) {
  */
 function untouched(draft, parentKey, children) {
   const stood = standing(draft.family, parentKey)
-  const members = [...draft.family.wives, ...draft.family.children].map((m) => keyOf(m.id))
+  const members = inOrder(draft.family).map((m) => keyOf(m.id))
   const at = (list, key) => (list.includes(key) ? list.indexOf(key) : list.length)
   const rank = ({ key }) => {
     if (stood.includes(key)) return [0, stood.indexOf(key)]

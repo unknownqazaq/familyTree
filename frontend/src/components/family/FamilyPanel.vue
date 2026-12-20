@@ -113,14 +113,18 @@
           </div>
         </footer>
         <footer v-else-if="draft" class="family__foot">
-          <p v-if="goesToModerator" class="family__note">{{ t('family.treeLater') }}</p>
+          <!-- Stays on the page while empty, or screen readers miss the message. -->
+          <div role="status" aria-live="polite">
+            <p v-if="sending" class="family__note">{{ t('family.sendingWait') }}</p>
+          </div>
+          <p v-if="goesToModerator && !sending" class="family__note">{{ t('family.treeLater') }}</p>
           <div v-if="sendError" class="family__note family__note--error" role="alert">
             {{ sendError.text }}
             <a v-if="sendError.signIn" href="/login" target="_blank" rel="noopener">{{ t('family.signIn') }}</a>
           </div>
           <div class="family__actions">
             <button type="button" class="btn btn-ghost" :disabled="sending" @click="toEdit()">← {{ t(phone ? 'family.backShort' : 'family.back') }}</button>
-            <button type="button" class="btn btn-primary family__main" :disabled="sending" :aria-busy="sending ? 'true' : undefined" @click="send">{{ sendLabel }}</button>
+            <button ref="sendBtn" type="button" class="btn btn-primary family__main" :disabled="sending" :aria-busy="sending ? 'true' : undefined" @click="send">{{ sendLabel }}</button>
           </div>
         </footer>
       </section>
@@ -158,7 +162,7 @@
  * `?add=1` starts with an empty row, `?from=<id>` puts back what was declined
  * in that request.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '../../api'
@@ -181,9 +185,13 @@ const props = defineProps({
   /** Whose family: a wife opens that of her husband at her block. */
   personId: { type: Number, required: true },
 })
-const emit = defineEmits(['close', 'saved'])
+/** `changed`: nobody knows whether it was this save, but the children of these are others now. */
+const emit = defineEmits(['close', 'saved', 'changed'])
 
 const MAX_SOURCE = 500
+/** A save that takes longer has an unknown outcome. */
+const SEND_MS = 30_000
+const READ_MS = 15_000
 const PHONE_QUERY = '(max-width: 640px)'
 
 const { t, te } = useI18n()
@@ -195,6 +203,7 @@ const panel = ref(null)
 const body = ref(null)
 const titleEl = ref(null)
 const reviewEl = ref(null)
+const sendBtn = ref(null)
 
 const draft = ref(null)
 const loading = ref(false)
@@ -244,10 +253,32 @@ async function load() {
   }
   await nextTick()
   if (!alive) return
-  const wife = wives.value.find((w) => w.id === props.personId)
+  const wife = openedWife()
   if (wife) rowEls.get(wife.key)?.$el?.scrollIntoView?.({ block: 'start' })
-  if (route.query.add && canAdd.value && !wife?.locked) add({ parentKey: wife ? wife.key : draft.value.head.key })
+  if (route.query.add) startAdding()
 }
+
+/** The wife whose page or pill has led here. */
+const openedWife = () => wives.value.find((w) => w.id === props.personId)
+
+/** `?add=1`: an empty row to type in, the one that is there already if any. */
+function startAdding() {
+  const wife = openedWife()
+  if (!canAdd.value || wife?.locked || wife?.deleted) return
+  const parentKey = wife ? wife.key : draft.value.head.key
+  const empty = childrenOf(parentKey).find((r) => !r.id && !r.deleted && !r.movedTo && !r.name.trim())
+  if (empty) focusRow(empty.key)
+  else add({ parentKey })
+}
+watch(
+  () => route.query.add,
+  (isOn) => {
+    // The address may already be of another family, whose panel comes next.
+    if (!isOn || !draft.value || sending.value || parseId(route.params.id) !== props.personId) return
+    view.value = 'edit'
+    startAdding()
+  },
+)
 
 // ─── What is shown ───────────────────────────────────────────────────────────
 const headName = computed(() => (draft.value ? nameOf(draft.value, draft.value.head.key) : ''))
@@ -583,14 +614,15 @@ async function send() {
     return
   }
   const d = draft.value
+  const body = {
+    base: d.version,
+    source: hasSource.value ? d.source.trim() : null, // null: as it was
+    changes: toChanges(d, { staff: staff.value }),
+  }
   sending.value = true
   sendError.value = null
   try {
-    const { data } = await api.put(`/families/${d.head.id}`, {
-      base: d.version,
-      source: hasSource.value ? d.source.trim() : null, // null: as it was
-      changes: toChanges(d, { staff: staff.value }),
-    })
+    const { data } = await inTime((signal) => api.put(`/families/${d.head.id}`, body, { signal }), SEND_MS)
     if (!alive) return
     hasLeft = true
     emit('saved', {
@@ -599,18 +631,44 @@ async function send() {
       parentIds: affectedParents(d, { staff: staff.value, created: data?.created ?? {} }),
     })
   } catch (e) {
-    if (alive) await onRefused(e?.response)
+    if (alive) await onRefused(e)
   } finally {
     sending.value = false
+    release(hasLeft)
   }
+  // The button was disabled and has dropped the focus.
+  await nextTick()
+  if (alive && !hasLeft && !panel.value?.contains(document.activeElement)) sendBtn.value?.focus()
+}
+
+const NO_ANSWER = new Error('no answer in time')
+
+/**
+ * The request, given up after `ms`. Also when the session is being renewed
+ * first: the signal keeps the request itself from going out later.
+ * @param {(signal: AbortSignal) => Promise<any>} request
+ */
+function inTime(request, ms) {
+  const controller = new AbortController()
+  let timer
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(NO_ANSWER)
+      controller.abort()
+    }, ms)
+  })
+  return Promise.race([request(controller.signal), late]).finally(() => clearTimeout(timer))
 }
 
 const SEND_ERRORS = { 401: 'session', 403: 'denied', 503: 'busy' }
 const codeText = (code) => (te(`family.code.${code}`) ? t(`family.code.${code}`) : t('family.error.failed'))
 
-async function onRefused(response) {
+async function onRefused(error) {
+  const response = error?.response
   const { status, data } = response ?? {}
   if (status === 409) return readAnew()
+  // The proxy has given up, the server may have saved all the same.
+  if (error === NO_ANSWER || status === 502 || status === 504) return readAnew({ isUnknown: true })
   if (status === 400) {
     const key = refKey(data?.ref)
     const text = codeText(data?.code ?? data?.error)
@@ -646,17 +704,28 @@ function dropChange(key) {
   titleEl.value?.focus()
 }
 
-/** Somebody has changed the family: put the edits over the new one. */
-async function readAnew() {
+/**
+ * Somebody has changed the family: put the edits over the new one.
+ * `isUnknown`: there was no answer, so it may have been this save.
+ */
+async function readAnew({ isUnknown = false } = {}) {
   const old = draft.value
   let fresh
   try {
-    ;({ data: fresh } = await api.get(`/families/${old.head.id}`))
+    ;({ data: fresh } = await inTime((signal) => api.get(`/families/${old.head.id}`, { signal }), READ_MS))
   } catch (e) {
-    if (alive) sendError.value = { text: t(e?.response?.status === 403 ? 'family.error.denied' : 'family.error.reload') }
+    const reason = e?.response?.status === 403 ? 'denied' : isUnknown ? 'unknownReload' : 'reload'
+    if (alive) sendError.value = { text: t(`family.error.${reason}`) }
     return
   }
   if (!alive) return
+  if (isUnknown) {
+    if (fresh.version === old.version) {
+      sendError.value = { text: t('family.error.unknown') }
+      return
+    }
+    emit('changed', { parentIds: affectedParents(old, { staff: staff.value }) })
+  }
   const { draft: next, conflicts: marked } = rebase(old, fresh)
   loadedKids.clear()
   draft.value = next
@@ -665,7 +734,7 @@ async function readAnew() {
   refused.value = null
   const isHere = (key) => key === next.head.key || next.rows.some((r) => r.key === key)
   const gone = [...marked].filter((key) => !isHere(key)).map((key) => nameOf(old, key)).filter(Boolean)
-  notice.value = [t('family.conflict'), gone.length && t('family.gone', { names: gone.join(', ') })].filter(Boolean).join(' ')
+  notice.value = [t(isUnknown ? 'family.unknownOutcome' : 'family.conflict'), gone.length && t('family.gone', { names: gone.join(', ') })].filter(Boolean).join(' ')
   await toEdit(0)
 }
 
@@ -677,8 +746,20 @@ let answer = null
 
 const hasEdits = () => !hasLeft && dirty.value
 
-/** Resolves to true when the panel may go; asks if there is something to lose. */
+/** Those who want to leave while the edits are on their way. */
+let held = []
+function release(ok) {
+  held.forEach((resolve) => resolve(ok))
+  held = []
+}
+
+/**
+ * Resolves to true when the panel may go; asks if there is something to lose.
+ * While the edits are being sent nobody can say whether they are lost: waits
+ * for the answer, and an error keeps the author here.
+ */
 function confirmLeave() {
+  if (sending.value) return new Promise((resolve) => { held.push(resolve) })
   if (!hasEdits()) return Promise.resolve(true)
   answer?.(false) // a newer question
   asking.value = true
@@ -692,6 +773,7 @@ function answerLeave(ok) {
 }
 
 async function requestClose() {
+  if (sending.value) return // a save closes the panel itself
   if (!(await confirmLeave())) return
   hasLeft = true
   emit('close')
@@ -720,12 +802,13 @@ onMounted(() => {
 onBeforeUnmount(() => {
   alive = false
   answer?.(false)
+  release(true)
   phoneQuery?.removeEventListener?.('change', onPhoneChange)
   window.removeEventListener('beforeunload', onBeforeUnload)
   if (opener?.isConnected && opener !== document.body) opener.focus()
 })
 
-defineExpose({ confirmLeave, hasEdits })
+defineExpose({ confirmLeave, hasEdits, isSending: () => sending.value })
 </script>
 
 <style scoped>
@@ -839,6 +922,7 @@ defineExpose({ confirmLeave, hasEdits })
 .family__dashed--foot { flex: none; padding: 6px 16px; margin-right: auto; }
 
 .family__foot { display: flex; flex-direction: column; gap: 12px; padding: 12px 28px 24px; }
+.family__foot > [role='status']:not(:has(p)) { margin-bottom: -12px; }
 .family__actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .family__actions .btn { min-height: 44px; }
 

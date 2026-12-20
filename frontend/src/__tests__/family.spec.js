@@ -366,6 +366,70 @@ describe('declined changes', () => {
   })
 })
 
+describe('an order in a family nobody has put in order: the database has Қ after Т, the tree before', () => {
+  const names = { 10: 'Абай', 11: 'Рахым', 12: 'Қасым' }
+  // As the server sends them: by bytes.
+  const kids = (extra = {}) => [10, 11, 12].map((id) => person(id, names[id], { ...extra[id] }))
+  const byBytes = (extra = {}, rest = {}) => family({ wives: [], children: kids(extra), ...rest })
+  const head = family().head
+
+  it('a declined order is put back', () => {
+    const d = buildDraft(byBytes(), { declined: [orderItem(head, [10, 11, 12], [12, 10, 11])] })
+    expect(d.skipped).toEqual([])
+    expect(keys(d, 'p1')).toEqual(['p12', 'p10', 'p11'])
+    expect(toChanges(d)).toEqual([{ op: 'order', parent: { id: 1 }, children: [{ id: 12 }, { id: 10 }, { id: 11 }] }])
+  })
+
+  it('also when one was renamed since, the alphabet alone has moved them', () => {
+    const f = byBytes()
+    f.children = [person(11, 'Арман'), person(10, 'Әбіш'), person(12, 'Қасым')]
+    const d = buildDraft(f, { declined: [orderItem(head, [10, 11, 12], [12, 10, 11])] })
+    expect(d.skipped).toEqual([])
+    expect(keys(d, 'p1')).toEqual(['p12', 'p10', 'p11'])
+  })
+
+  it('not when somebody came, or put them in order meanwhile', () => {
+    const declined = [orderItem(head, [10, 11, 12], [12, 10, 11])]
+    const skipped = [{ name: 'Сақаба', action: 'order' }]
+    const came = byBytes()
+    came.children = [...came.children, person(15, 'Ұлан')]
+    expect(buildDraft(came, { declined }).skipped).toEqual(skipped)
+    const ordered = byBytes({ 11: { sort_order: 1 }, 10: { sort_order: 2 }, 12: { sort_order: 3 } })
+    ordered.children = [ordered.children[1], ordered.children[0], ordered.children[2]]
+    expect(buildDraft(ordered, { declined }).skipped).toEqual(skipped)
+  })
+
+  it('with places for some of them the rest is compared as the database has it', () => {
+    const f = byBytes({ 10: { sort_order: 1 } })
+    const d = buildDraft(f, { declined: [orderItem(head, [10, 11, 12], [12, 10, 11])] })
+    expect(d.skipped).toEqual([])
+    expect(keys(d, 'p1')).toEqual(['p12', 'p10', 'p11'])
+  })
+
+  it('an order that waits is shown and sent again, and a rebase makes no conflict of the collation', () => {
+    const f = () => byBytes({}, { request: { id: 4 }, changes: [orderItem(head, [10, 11, 12], [12, 10, 11])] })
+    const d = buildDraft(f())
+    expect(keys(d, 'p1')).toEqual(['p12', 'p10', 'p11'])
+    expect(isDirty(d)).toBe(false)
+    row(d, 'p10').name = 'Абайхан'
+    const { draft: next, conflicts } = rebase(d, { ...f(), version: 'v2' })
+    expect(conflicts.size).toBe(0)
+    expect(keys(next, 'p1')).toEqual(['p12', 'p10', 'p11'])
+    expect(toChanges(next).map((c) => c.op)).toEqual(['change', 'order'])
+  })
+
+  it('what the author has put in order by hand survives a rebase', () => {
+    const d = buildDraft(byBytes())
+    expect(keys(d, 'p1')).toEqual(['p10', 'p12', 'p11'])
+    moveRow(d, 'p12', -1)
+    const { draft: next, conflicts } = rebase(d, { ...byBytes(), version: 'v2' })
+    expect(conflicts.size).toBe(0)
+    expect(keys(next, 'p1')).toEqual(['p12', 'p10', 'p11'])
+    moveRow(next, 'p12', 1)
+    expect(toChanges(next)).toEqual([])
+  })
+})
+
 describe('toChanges', () => {
   it('sends only what was changed, trimmed', () => {
     const d = buildDraft(family())

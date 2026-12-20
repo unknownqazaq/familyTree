@@ -1053,6 +1053,84 @@ describe('TreePage with the family panel', () => {
     expect(path()).toBe('/person/100')
   })
 
+  it('?from of another request is another draft: asks before the edits go', async () => {
+    await mountAt('/tree/6/family')
+    await type()
+    router.push('/tree/6/family?add=1') // the same draft
+    await flushPromises()
+    expect(question().exists()).toBe(false)
+    expect(wrapper.find('.row__name input').element.value).toBe('Басқа')
+    router.push('/tree/6/family?from=9')
+    await vi.waitFor(() => expect(question().exists()).toBe(true))
+    expect(path()).toBe('/tree/6/family?add=1')
+    await question().findAll('button').find((b) => b.text() === messages.en.family.close).trigger('click')
+    await vi.waitFor(() => expect(path()).toBe('/tree/6/family?from=9'))
+    expect(wrapper.find('.row__name input').element.value).toBe('Абай')
+  })
+
+  describe('leaving while the edits are being sent', () => {
+    let answer
+    let refuse
+    const start = async () => {
+      await type()
+      vi.spyOn(api, 'put').mockImplementation(() => new Promise((resolve, reject) => { answer = resolve; refuse = reject }))
+      await wrapper.find('.family__main').trigger('click')
+      await wrapper.find('.family__main').trigger('click')
+      await flushPromises()
+    }
+    const saved = { data: { request_id: 7, created: {} } }
+
+    it('«Back» waits for the answer, then goes there once, with the toast and a fresh tree', async () => {
+      await mountAt('/tree/4')
+      await go('/tree/6')
+      await go('/tree/6/family')
+      await start()
+      router.back()
+      await flushPromises()
+      expect(question().exists()).toBe(false)
+      expect(panel().exists()).toBe(true)
+      answer(saved)
+      await vi.waitFor(() => expect(panel().exists()).toBe(false))
+      await new Promise((resolve) => setTimeout(resolve, 20)) // a second step back would show by now
+      expect(path()).toBe('/tree/6')
+      expect(wrapper.find('.tree-page__toast').text()).toBe(messages.en.family.sent)
+      expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)
+    })
+
+    it('a link out of the tree waits too; what happened is said on the other page', async () => {
+      await mountAt('/tree/6/family')
+      await start()
+      router.push('/person/100')
+      await flushPromises()
+      expect(path()).toBe('/tree/6/family')
+      answer(saved)
+      await vi.waitFor(() => expect(path()).toBe('/person/100'))
+      expect(useUiStore().toast).toBe(messages.en.family.sent)
+      expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)
+    })
+
+    it('an error keeps the author at the edits', async () => {
+      await mountAt('/tree/6')
+      await go('/tree/6/family')
+      await start()
+      router.push('/person/100')
+      await flushPromises()
+      refuse({ response: { status: 500 } })
+      await flushPromises()
+      expect(path()).toBe('/tree/6/family')
+      expect(question().exists()).toBe(false)
+      expect(wrapper.find('.family__foot [role="alert"]').text()).toBe(messages.en.family.error.failed)
+    })
+
+    it('the family was read anew after no answer: the tree under the panel as well', async () => {
+      await mountAt('/tree/6/family')
+      panel().vm.$emit('changed', { parentIds: [6] })
+      await flushPromises()
+      expect(treeStore.refreshChildren.mock.calls).toEqual([[[6]]])
+      expect(panel().exists()).toBe(true)
+    })
+  })
+
   it('a session that ended does not throw the edits away', async () => {
     await mountAt('/tree/6/family')
     await type()

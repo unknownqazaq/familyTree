@@ -64,11 +64,12 @@
 
     <FamilyPanel
       v-if="familyId != null"
-      :key="`${familyId}-${route.query.from ?? ''}`"
+      :key="draftOf(route)"
       ref="familyPanel"
       :person-id="familyId"
       @close="closeFamily()"
       @saved="onFamilySaved"
+      @changed="refreshFamilies($event.parentIds)"
     />
 
     <ConfirmDialog
@@ -563,6 +564,8 @@ async function onShare() {
 // ─── Family panel ────────────────────────────────────────────────────────────
 const familyPanel = ref(null)
 const familyId = computed(() => (route.name === 'tree-family' ? parseId(route.params.id) : null))
+/** Each family and each `?from` have a draft, and a panel, of their own. */
+const draftOf = (to) => `${parseId(to.params.id)}-${to.query.from ?? ''}`
 /** The page the panel was opened from, where the history does not say it. */
 let openedFrom = null
 /** Pages that closing the panel does not lead back to. */
@@ -593,8 +596,11 @@ async function refreshFamilies(parentIds) {
 }
 
 async function onFamilySaved({ requestId, parentIds, waits = true }) {
-  closeFamily(true)
-  showToast(t(requestId != null && waits ? 'family.sent' : 'family.saved'), LONG_TOAST_MS)
+  const text = t(requestId != null && waits ? 'family.sent' : 'family.saved')
+  // Somebody on the way out goes on to where they were going.
+  if (!heldFor) closeFamily(true)
+  if (heldFor && !TREE_ROUTES.has(heldFor.name)) ui.showToast(text, LONG_TOAST_MS)
+  else showToast(text, LONG_TOAST_MS)
   await refreshFamilies(parentIds)
   const shown = person.value
   if (!alive || !shown) return
@@ -608,13 +614,20 @@ async function onFamilySaved({ requestId, parentIds, waits = true }) {
   if (parseId(route.params.id) === shown.id) router.replace(afterDeleteRoute(shown))
 }
 
+/** Where the author wants to go while the edits are being sent. */
+let heldFor = null
+
 /** Any way out of the panel, the browser's «Back» too, asks about unsent edits. */
 const stopBeforeEach = router.beforeEach((to, from) => {
   const panel = familyPanel.value
-  if (!panel || (to.name === 'tree-family' && to.params.id === from.params.id)) return true
+  if (!panel || (to.name === 'tree-family' && draftOf(to) === draftOf(from))) return true
   // The session has ended under the author's hands: the panel says so and keeps the edits.
   if (to.name === 'login' && !authStore.isAuthenticated) return !panel.hasEdits()
-  return panel.confirmLeave()
+  if (!panel.isSending()) return panel.confirmLeave()
+  heldFor = to
+  return panel.confirmLeave().finally(() => {
+    if (heldFor === to) heldFor = null
+  })
 })
 const stopFamilyOrigin = router.afterEach((to, from, failure) => {
   if (!failure && to.name === 'tree-family' && from.name !== 'tree-family') openedFrom = from.name ? from.fullPath : null
