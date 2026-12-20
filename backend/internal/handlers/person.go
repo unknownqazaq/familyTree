@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"family-tree/internal/middleware"
 	"family-tree/internal/models"
@@ -148,6 +149,12 @@ func (h *PersonHandler) SearchPersons(c *gin.Context) {
 	if params.Q == "" && params.Father == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "search query required"})
 		return
+	}
+	for _, term := range []string{params.Q, params.Father} {
+		if term != "" && utf8.RuneCountInString(term) < 2 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "query too short"})
+			return
+		}
 	}
 	for key, dst := range map[string]**int{"zhuz_id": &params.ZhuzID, "ru_id": &params.RuID} {
 		raw := c.Query(key)

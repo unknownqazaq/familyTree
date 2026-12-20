@@ -86,6 +86,9 @@ func TestSearch_WifeResultFatherIsHusband(t *testing.T) {
 	if len(res) != 1 || res[0].Father == nil || res[0].Father.ID != f.senge {
 		t.Fatalf("res = %+v", res)
 	}
+	if res[0].Generation != nil {
+		t.Fatalf("wife generation = %d, want nil", *res[0].Generation)
+	}
 }
 
 func TestSearch_ByFather(t *testing.T) {
@@ -202,5 +205,78 @@ func TestSearch_NullGenerationSortsLast(t *testing.T) {
 	res, _ := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 20}, PublicViewer())
 	if len(res) != 3 || res[0].ID != f.qus3 || res[1].Generation != nil || res[2].Generation != nil {
 		t.Fatalf("unexpected: %+v", res)
+	}
+}
+
+func TestSearch_LikeWildcardsEscaped(t *testing.T) {
+	f := newSearchFx(t)
+	for _, q := range []string{"_", "%", `\`, "Қ_сайын"} {
+		res, err := f.r.SearchV2(SearchParams{Q: q, Limit: 20}, PublicViewer())
+		if err != nil || len(res) != 0 {
+			t.Fatalf("q=%q res=%d err=%v", q, len(res), err)
+		}
+	}
+	res, _ := f.r.SearchV2(SearchParams{Father: "_", Limit: 20}, PublicViewer())
+	if len(res) != 0 {
+		t.Fatalf("father wildcard matched %d", len(res))
+	}
+	// a literal underscore is still findable
+	if _, err := f.r.db.Exec("UPDATE persons SET name='A_b' WHERE id=$1", f.burkit); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = f.r.SearchV2(SearchParams{Q: "a_b", Limit: 20}, PublicViewer())
+	if len(res) != 1 || res[0].ID != f.burkit {
+		t.Fatalf("literal underscore: %+v", res)
+	}
+}
+
+func TestSearch_FatherThroughWifeInAnchor(t *testing.T) {
+	f := newSearchFx(t)
+	res, _ := f.r.SearchV2(SearchParams{Father: "сеңге", Limit: 20}, PublicViewer())
+	// Сеңге's direct non-wife child Шаңырақ, wife Күн, and Сақаба (via wife)
+	got := map[int]bool{}
+	for _, x := range res {
+		got[x.ID] = true
+	}
+	if len(res) != 3 || !got[f.shany] || !got[f.kun] || !got[f.saqaba] {
+		t.Fatalf("res = %+v", got)
+	}
+}
+
+func TestSearch_HiddenFatherIsNil(t *testing.T) {
+	f := newSearchFx(t)
+	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.saqaba); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.r.SearchV2(SearchParams{Q: "Құсайын", Limit: 20}, PublicViewer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range res {
+		if x.ID == f.qus3 {
+			continue
+		}
+		if x.Father != nil || x.Generation != nil {
+			t.Fatalf("hidden father leaked: %+v gen=%v", x.Father, x.Generation)
+		}
+	}
+	b, _ := json.Marshal(res)
+	if strings.Contains(string(b), "Сақаба") {
+		t.Fatalf("hidden name leaked: %s", b)
+	}
+}
+
+func TestSearch_HiddenRecordNeverReturned(t *testing.T) {
+	f := newSearchFx(t)
+	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.kerey); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.r.SearchV2(SearchParams{Q: "Керей", Limit: 20}, PublicViewer())
+	if err != nil || len(res) != 0 {
+		t.Fatalf("res=%d err=%v", len(res), err)
+	}
+	res, _ = f.r.SearchV2(SearchParams{Q: "Керей", Limit: 20}, UserViewer(9))
+	if len(res) != 1 {
+		t.Fatalf("owner: %d", len(res))
 	}
 }

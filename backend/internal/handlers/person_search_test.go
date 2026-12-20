@@ -65,3 +65,15 @@ func TestSearchPersons_PassesParams(t *testing.T) {
 		t.Fatalf("params = %+v", g)
 	}
 }
+
+func TestSearchPersons_TooShort(t *testing.T) {
+	for _, q := range []string{"?q=a", "?q=%20a%20", "?q=ab&father=x", "?father=%D2%A3"} {
+		w, repo := doSearch(t, q)
+		if w.Code != 400 || !strings.Contains(w.Body.String(), "query too short") || repo.calls != 0 {
+			t.Fatalf("%s: code=%d body=%s", q, w.Code, w.Body)
+		}
+	}
+	if w, _ := doSearch(t, "?q=%D2%B1%D2%B1"); w.Code != 200 { // 2 runes, 4 bytes
+		t.Fatalf("two runes rejected: %d", w.Code)
+	}
+}
