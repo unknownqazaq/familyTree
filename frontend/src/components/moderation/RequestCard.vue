@@ -91,7 +91,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { userLabel } from '../../utils/moderation'
 import { ancestorPath } from '../../utils/personMeta'
-import { firstPicks, keepPicks, newsOf, pick, reviewLines, toAccept, unpick } from '../../utils/requestReview'
+import { firstPicks, keepPicks, newsOf, reviewLines, toAccept, toggleTick } from '../../utils/requestReview'
 import { actionText, byFamily, sentAt } from '../../utils/requests'
 import ChangeLine from '../requests/ChangeLine.vue'
 import NewTabLink from '../ui/NewTabLink.vue'
@@ -114,6 +114,8 @@ const uid = `request-${useId()}`
 const heading = ref(null)
 const note = ref(props.draft?.note ?? '')
 const picked = ref(props.draft?.picked ?? firstPicks(props.item.items))
+/** Items unticked only along with another, not by hand: a tick given back to it gives theirs back. */
+const along = ref(props.draft?.along ?? new Set())
 /** Items that came or changed after the moderator had seen the card. */
 const news = ref(props.draft?.news ?? new Set())
 /** Lines that were marked when ticked: without the mark they must not fold away from under the hand. */
@@ -155,7 +157,9 @@ const hasNotes = (line) => !!(isNews(line) || line.blocked || line.warnings.leng
 // ─── The choice ──────────────────────────────────────────────────────────────
 function toggle(line, isOn) {
   const before = picked.value
-  picked.value = (isOn ? pick : unpick)(props.item.items, before, line.id)
+  const next = toggleTick(props.item.items, before, along.value, line.id, isOn)
+  picked.value = next.picked
+  along.value = next.along
   // Ticked as it is now: the next change is news again. What is only taken along was not looked at.
   if (isOn && isNews(line)) {
     looked.value = new Set([...looked.value, line.id])
@@ -171,7 +175,11 @@ function takeFresh(was) {
   if (now.version === was.version) return
   const before = picked.value
   picked.value = keepPicks(was.items, now.items, before)
-  news.value = new Set([...news.value, ...newsOf(was.items, now.items)])
+  const fresh = newsOf(was.items, now.items)
+  news.value = new Set([...news.value, ...fresh])
+  // Nothing comes back unawares: what is news, or cannot be accepted any more, keeps no tick to return.
+  const isOpen = (id) => !fresh.has(id) && now.items.some((i) => i.id === id && !i.blocked)
+  along.value = new Set([...along.value].filter(isOpen))
   const names = lines.value.filter((l) => before.has(l.id) && !isTicked(l)).map((l) => l.name)
   followed.value = names.length ? t('moderation.request.dropped', { names: names.join(', ') }) : ''
 }
@@ -179,9 +187,9 @@ if (props.draft) takeFresh(props.draft)
 watch(() => props.item, (now, was) => takeFresh(was))
 
 // At once: a card may go in the same moment, with its tab.
-watch([note, picked, news, isUnfolded], () => {
+watch([note, picked, along, news, isUnfolded], () => {
   const { version, items } = props.item
-  emit('draft', { version, items, note: note.value, picked: picked.value, news: news.value, isUnfolded: isUnfolded.value })
+  emit('draft', { version, items, note: note.value, picked: picked.value, along: along.value, news: news.value, isUnfolded: isUnfolded.value })
 }, { immediate: true, flush: 'sync' })
 
 const decide = (accept) => emit('decide', { accept, note: note.value.trim() })

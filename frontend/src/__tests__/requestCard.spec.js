@@ -10,7 +10,7 @@ vi.mock('../api', () => ({ default: { get: vi.fn(), put: vi.fn(), delete: vi.fn(
 
 import i18n from '../i18n'
 import RequestCard from '../components/moderation/RequestCard.vue'
-import { firstPicks, keepPicks, newsOf, outcomeOf, pick, toAccept, touchedParents, unpick } from '../utils/requestReview'
+import { firstPicks, keepPicks, newsOf, outcomeOf, pick, toAccept, toggleTick, touchedParents, unpick } from '../utils/requestReview'
 
 const FATHER = { parent_id: 1, parent_name: 'Сақаба', parent_kind: 'person', parent_gender: 'm' }
 const state = (name, extra = {}) => ({ name, gender: 'm', kind: 'person', ...FATHER, sort_order: null, status: '', note: null, ...extra })
@@ -48,6 +48,28 @@ describe('what can be accepted together', () => {
     expect(list(pick(line, new Set([4]), 3))).toEqual([1, 2, 3, 4])
     expect(list(unpick(line, new Set([1, 2, 3, 4]), 1))).toEqual([4])
     expect(list(unpick(line, new Set([1, 2, 3, 4]), 3))).toEqual([1, 2, 4])
+  })
+
+  it('a tick given back gives back those that lost theirs only along with it', () => {
+    // A father, his sons B and C, B's son D; E apart.
+    const kin = [add(1, 'A'), add(2, 'B', { needs: [1] }), add(3, 'C', { needs: [1] }), add(4, 'D', { needs: [2] }), add(5, 'E')]
+    let ticks = { picked: new Set([1, 2, 3, 4, 5]), along: new Set() }
+    const turn = (id, isOn) => { ticks = toggleTick(kin, ticks.picked, ticks.along, id, isOn) }
+    turn(3, false) // by hand
+    turn(1, false)
+    expect(list(ticks.picked)).toEqual([5])
+    turn(1, true)
+    expect(list(ticks.picked)).toEqual([1, 2, 4, 5])
+    expect(list(ticks.along)).toEqual([])
+    // A grandson unticked by hand stays so; his father comes back with the grandfather.
+    turn(4, false)
+    turn(1, false)
+    turn(1, true)
+    expect(list(ticks.picked)).toEqual([1, 2, 5])
+    // What is taken along by a tick of another brings back the rest.
+    turn(1, false)
+    turn(3, true)
+    expect(list(ticks.picked)).toEqual([1, 2, 3, 5])
   })
 
   it('needs may be mutual', () => {
@@ -223,6 +245,28 @@ describe('RequestCard', () => {
     await tickOf('Немере').setValue(true)
     expect(ticked()).toHaveLength(3)
     expect(wrapper.find('[role=status]').text()).toBe('Вместе с этим отмечено: Әке, Бала')
+  })
+
+  it('ticking a father again gives back the children unticked only along with him', async () => {
+    const under = (name, id) => add(id, name, { needs: [1] }, { parent_id: 101, parent_name: 'Әке' })
+    await show(card([add(1, 'Әке'), under('Бала', 2), under('Қыз', 3)]))
+    await tickOf('Қыз').setValue(false)
+    await tickOf('Әке').setValue(false)
+    expect(ticked()).toEqual([])
+    await tickOf('Әке').setValue(true)
+    expect(ticked()).toHaveLength(2)
+    expect(tickOf('Қыз').element.checked).toBe(false)
+    expect(wrapper.find('[role=status]').text()).toBe('Вместе с этим отмечено: Бала')
+  })
+
+  it('a fresh card gives back no tick of what is news', async () => {
+    const items = [add(1, 'Әке'), add(2, 'Бала', { needs: [1] })]
+    await show(card(items))
+    await tickOf('Әке').setValue(false)
+    await wrapper.setProps({ item: card([items[0], { ...items[1], warnings: ['namesake'] }], { version: 'v2' }) })
+    await tickOf('Әке').setValue(true)
+    expect(ticked()).toHaveLength(1)
+    expect(tickOf('Бала').element.checked).toBe(false)
   })
 
   it('a deletion takes along the moves of the children', async () => {

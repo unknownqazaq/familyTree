@@ -53,6 +53,22 @@ export function unpick(items, picked, id) {
   return settled(items, out)
 }
 
+/**
+ * The moderator puts the tick of the item on or takes it off. `along`: those
+ * that lost theirs only along with another; once all they need is ticked again,
+ * so are they. What was unticked by hand stays so.
+ * @returns {{ picked: Picked, along: Set<number> }}
+ */
+export function toggleTick(items, picked, along, id, isOn) {
+  if (!isOn) {
+    const out = unpick(items, picked, id)
+    const lost = [...picked].filter((i) => i !== id && !out.has(i))
+    return { picked: out, along: new Set([...along, ...lost]) }
+  }
+  const out = settled(items, new Set([...pick(items, picked, id), ...along]))
+  return { picked: out, along: new Set([...along].filter((i) => !out.has(i))) }
+}
+
 /** All that can be accepted, but for what has changed since and what needs that. @returns {Picked} */
 export function firstPicks(items) {
   const free = items.filter((i) => !i.blocked)
