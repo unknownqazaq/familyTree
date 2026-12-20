@@ -135,7 +135,11 @@ func (h *AdminHandler) ApproveDelete(c *gin.Context) {
 	if !ok {
 		return
 	}
-	answerDecision(c, h.personService.ApproveDelete(id, *req.Version), "person deleted", "failed to delete person")
+	if req.Children == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "children required"})
+		return
+	}
+	answerDecision(c, h.personService.ApproveDelete(id, *req.Version, *req.Children), "person deleted", "failed to delete person")
 }
 
 func (h *AdminHandler) RefuseDelete(c *gin.Context) {

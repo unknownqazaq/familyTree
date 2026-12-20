@@ -40,17 +40,20 @@ func TestDeletion_RequestAndApprove(t *testing.T) {
 	if len(d) != 1 || d[0].ID != id || d[0].Requester.Name != "Асан Сәрсен" || d[0].HasWives || *d[0].ChildrenCount != 1 || d[0].Father.ID != root {
 		t.Fatalf("deletions = %+v", d)
 	}
-	if err := f.r.ApproveDelete(id, d[0].UpdatedAt.Add(time.Second)); !errors.Is(err, ErrPersonChanged) {
+	if err := f.r.ApproveDelete(id, d[0].UpdatedAt.Add(time.Second), 1); !errors.Is(err, ErrPersonChanged) {
 		t.Fatalf("stale version: %v", err)
 	}
-	f.must(f.r.ApproveDelete(id, d[0].UpdatedAt))
+	if err := f.r.ApproveDelete(id, d[0].UpdatedAt, 0); !errors.Is(err, ErrPersonChanged) {
+		t.Fatalf("a son the moderator did not see: %v", err)
+	}
+	f.must(f.r.ApproveDelete(id, d[0].UpdatedAt, 1))
 	if _, err := f.r.GetByID(id); err == nil {
 		t.Fatal("still there")
 	}
 	if f.get(son).ParentID != nil || len(f.deletions()) != 0 {
 		t.Fatal("the son must lose his parent and the request must go")
 	}
-	if err := f.r.ApproveDelete(id, d[0].UpdatedAt); !errors.Is(err, ErrPersonChanged) {
+	if err := f.r.ApproveDelete(id, d[0].UpdatedAt, 1); !errors.Is(err, ErrPersonChanged) {
 		t.Fatalf("deleted already: %v", err)
 	}
 }
@@ -58,7 +61,7 @@ func TestDeletion_RequestAndApprove(t *testing.T) {
 func TestDeletion_WivesAndNoRequestBlockApproval(t *testing.T) {
 	f := newModFx(t)
 	id := f.live("Man", 0)
-	if err := f.r.ApproveDelete(id, f.get(id).UpdatedAt); !errors.Is(err, ErrPersonChanged) {
+	if err := f.r.ApproveDelete(id, f.get(id).UpdatedAt, 0); !errors.Is(err, ErrPersonChanged) {
 		t.Fatalf("nobody asked: %v", err)
 	}
 	f.must(f.r.RequestDelete(id, 7))
@@ -66,7 +69,7 @@ func TestDeletion_WivesAndNoRequestBlockApproval(t *testing.T) {
 	if d := f.deletions(); !d[0].HasWives {
 		t.Fatal("has_wives not set")
 	}
-	if err := f.r.ApproveDelete(id, f.get(id).UpdatedAt); !errors.Is(err, ErrHasWives) {
+	if err := f.r.ApproveDelete(id, f.get(id).UpdatedAt, 0); !errors.Is(err, ErrHasWives) {
 		t.Fatalf("want ErrHasWives, got %v", err)
 	}
 	if len(f.deletions()) != 1 {
@@ -122,5 +125,19 @@ func TestDeletion_OnlyRecordsOnceShownNeedAModerator(t *testing.T) {
 		t.Fatalf("shown = %v, %v", shown, err)
 	}
 	f.must(f.r.RequestDelete(live, 7))
-	f.must(f.r.ApproveDelete(live, f.get(live).UpdatedAt))
+	f.must(f.r.ApproveDelete(live, f.get(live).UpdatedAt, 0))
+}
+
+func TestDeletion_RefuseKeepsTheReasonOfARejection(t *testing.T) {
+	f := newModFx(t)
+	id := f.live("P", 0)
+	f.edit(id, author, func(p *models.Person) { p.Access = "private" })
+	f.edit(id, author, func(p *models.Person) { p.Access, p.Status = "public", "pending" })
+	why := "Нет отца"
+	f.must(f.r.Reject(id, f.get(id).UpdatedAt, &why))
+	f.must(f.r.RequestDelete(id, 7))
+	f.must(f.r.RefuseDelete(id, f.get(id).UpdatedAt, nil))
+	if n, _ := f.r.GetModerationNote(id); n == nil || n.Action != "rejected" || *n.Note != why {
+		t.Fatalf("note = %+v", n)
+	}
 }

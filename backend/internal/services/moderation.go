@@ -88,9 +88,10 @@ func (s *PersonService) GetDeletions() ([]models.DeletionItem, error) {
 	return s.repo.GetDeletions(moderationLimit)
 }
 
-// ApproveDelete deletes a person as its author asked.
-func (s *PersonService) ApproveDelete(id int, version time.Time) error {
-	return s.repo.ApproveDelete(id, version)
+// ApproveDelete deletes a person as its author asked. children is how many the
+// moderator saw: each of them loses the parent.
+func (s *PersonService) ApproveDelete(id int, version time.Time, children int) error {
+	return s.repo.ApproveDelete(id, version, children)
 }
 
 // RefuseDelete keeps the person and tells its author why.

@@ -14,7 +14,7 @@ export function visibilityBadge(person) {
   return null
 }
 
-const isCreator = (person, user) =>
+export const isCreator = (person, user) =>
   !!person && !!user && person.created_by != null && person.created_by === user.id
 
 /** Creator, staff or admin. */
@@ -29,9 +29,13 @@ export function canDeletePerson(person, user) {
   return isCreator(person, user) || user.role === 'admin'
 }
 
-/** Deleting a record that everyone sees is up to the moderators, unless it is one of them. */
+/**
+ * Deleting a record that everyone sees, or saw before it was hidden (the server
+ * says so), is up to the moderators, unless it is one of them.
+ */
 export function deleteNeedsReview(person, user) {
-  return person?.access === 'public' && person?.status === 'published' && !['staff', 'admin'].includes(user?.role)
+  if (!person || ['staff', 'admin'].includes(user?.role)) return false
+  return !!person.delete_needs_review || (person.access === 'public' && person.status === 'published')
 }
 
 /** Any signed-in user. */

@@ -221,7 +221,7 @@ describe('requests to delete', () => {
     api.put.mockImplementation(async () => { deletions = []; return { data: {} } })
     await btn(w, 'Delete').trigger('click')
     await flushPromises()
-    expect(api.put).toHaveBeenCalledWith('/admin/deletions/30/approve', { version: 'v1' })
+    expect(api.put).toHaveBeenCalledWith('/admin/deletions/30/approve', { version: 'v1', children: 2 })
     expect(w.find('[role=status]').text()).toBe('Deleted: Құсайын')
     expect(w.text()).toContain('Nobody asks to delete anything')
   })

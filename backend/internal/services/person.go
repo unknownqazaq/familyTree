@@ -22,7 +22,7 @@ type PersonRepository interface {
 	CancelDelete(id int) error
 	HasDeleteRequest(id int) (bool, error)
 	GetDeletions(limit int) ([]models.DeletionItem, error)
-	ApproveDelete(id int, version time.Time) error
+	ApproveDelete(id int, version time.Time, children int) error
 	RefuseDelete(id int, version time.Time, note *string) error
 	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error)
 	GetChildren(parentID int) ([]models.Person, error)
@@ -106,6 +106,9 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		// A failed read only hides the note; the record itself is fine.
 		person.ModerationNote, _ = s.repo.GetModerationNote(person.ID)
 		person.DeletionRequested, _ = s.repo.HasDeleteRequest(person.ID)
+		if !isStaff(role) {
+			person.DeleteNeedsReview, _ = s.repo.WasShown(person.ID)
+		}
 	}
 
 	return person, nil
@@ -448,9 +451,10 @@ func (s *PersonService) ownPerson(id, userID int, role string) (*models.Person, 
 	return person, nil
 }
 
-// CancelDelete withdraws a request to delete.
-func (s *PersonService) CancelDelete(id, userID int, role string) error {
-	if _, err := s.ownPerson(id, userID, role); err != nil {
+// CancelDelete withdraws the author's own request to delete. A moderator
+// answers it instead, so that the author learns of it.
+func (s *PersonService) CancelDelete(id, userID int) error {
+	if _, err := s.ownPerson(id, userID, ""); err != nil {
 		return err
 	}
 	if err := s.repo.CancelDelete(id); err != nil {

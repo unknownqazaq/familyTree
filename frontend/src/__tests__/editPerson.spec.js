@@ -159,7 +159,7 @@ describe('EditPerson delete', () => {
   it('a request keeps the page, shows the notice and can be withdrawn', async () => {
     vi.stubGlobal('confirm', vi.fn(() => true))
     useAuthStore().user = { id: 1, role: 'user' }
-    treeStore.fetchPerson = vi.fn(async () => ({ ...live }))
+    treeStore.fetchPerson = vi.fn(async () => ({ ...live, moderation_note: { action: 'kept', note: null } }))
     treeStore.deletePerson = vi.fn(async () => true)
     treeStore.cancelDeletion = vi.fn(async () => {})
     await mountAt('/person/6/edit')
@@ -170,12 +170,21 @@ describe('EditPerson delete', () => {
     expect(router.currentRoute.value.fullPath).toBe('/person/6/edit')
     expect(wrapper.find('.mod-note').text()).toContain('Waiting for a moderator')
     expect(danger().exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('decided to keep')
 
     await wrapper.find('.mod-note__cancel').trigger('click')
     await flushPromises()
     expect(treeStore.cancelDeletion).toHaveBeenCalledWith(6)
     expect(wrapper.find('.mod-note').exists()).toBe(false)
     expect(danger().exists()).toBe(true)
+  })
+
+  it('an admin answers the request in the queue, not here', async () => {
+    useAuthStore().user = { id: 2, role: 'admin' }
+    treeStore.fetchPerson = vi.fn(async () => ({ ...live, deletion_requested: true }))
+    await mountAt('/person/6/edit')
+    expect(wrapper.find('.mod-note__cancel').exists()).toBe(false)
+    expect(wrapper.find('.mod-note a').attributes('href')).toBe('/moderation?tab=deletions')
   })
 
   it('a real deletion leaves for the tree', async () => {

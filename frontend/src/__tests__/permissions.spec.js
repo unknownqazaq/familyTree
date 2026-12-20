@@ -49,6 +49,7 @@ describe('canEditPerson / canDeletePerson', () => {
     expect(deleteNeedsReview(live, admin)).toBe(false)
     expect(deleteNeedsReview({ ...live, status: 'pending' }, owner)).toBe(false)
     expect(deleteNeedsReview({ ...live, access: 'private' }, owner)).toBe(false)
+    expect(deleteNeedsReview({ ...live, access: 'private', delete_needs_review: true }, owner)).toBe(true)
   })
   it('delete: nobody, not even admin, when the record has no creator (backend refuses)', () => {
     expect(canDeletePerson({ id: 5, created_by: null }, admin)).toBe(false)

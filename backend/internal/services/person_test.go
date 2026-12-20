@@ -137,7 +137,7 @@ func (m *mockPersonRepo) HasDeleteRequest(id int) (bool, error) {
 	return has, nil
 }
 func (m *mockPersonRepo) GetDeletions(int) ([]models.DeletionItem, error)      { return nil, nil }
-func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time) error              { return m.Delete(id) }
+func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time, _ int) error              { return m.Delete(id) }
 func (m *mockPersonRepo) RefuseDelete(id int, _ time.Time, note *string) error { return nil }
 
 func (m *mockPersonRepo) CanAccess(personID, userID int) (bool, error) {
@@ -564,14 +564,14 @@ func TestDelete_PublishedMeanwhile(t *testing.T) {
 	}
 }
 
-func TestCancelDelete_OnlyByWhoMayDelete(t *testing.T) {
+func TestCancelDelete_OnlyByTheAuthor(t *testing.T) {
 	repo := newMockRepo()
 	repo.deleteRequests[1] = 1
 	svc := NewPersonService(repo)
-	if err := svc.CancelDelete(1, 999, "user"); err == nil || len(repo.deleteRequests) != 1 {
+	if err := svc.CancelDelete(1, 999); err == nil || len(repo.deleteRequests) != 1 {
 		t.Fatalf("a stranger cancelled: %v", err)
 	}
-	if err := svc.CancelDelete(1, 1, "user"); err != nil || len(repo.deleteRequests) != 0 {
+	if err := svc.CancelDelete(1, 1); err != nil || len(repo.deleteRequests) != 0 {
 		t.Fatalf("author: %v", err)
 	}
 }

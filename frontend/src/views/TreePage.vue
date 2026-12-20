@@ -107,6 +107,8 @@ const MIN_SCALE = 0.75
 /** Below this viewport width the tree uses LAYOUT.phoneMinPillW for its columns. */
 const NARROW_VIEWPORT = 600
 const TOAST_MS = 2000
+/** Two sentences to read. */
+const LONG_TOAST_MS = 7000
 const TREE_ROUTES = new Set(['tree', 'tree-person'])
 
 const treeStore = useTreeStore()
@@ -506,7 +508,7 @@ async function confirmDelete() {
     if (!alive) return
     deleting.value = false
     confirmOpen.value = false
-    showToast(t('tree.deleteRequested'))
+    showToast(t('tree.deleteRequested'), LONG_TOAST_MS)
     return
   }
   treeStore.removePersonFromStore(target.id)
@@ -523,12 +525,12 @@ async function confirmDelete() {
 const toast = ref('')
 let toastTimer = null
 
-function showToast(text) {
+function showToast(text, ms = TOAST_MS) {
   clearTimeout(toastTimer)
   toast.value = text
   toastTimer = setTimeout(() => {
     toast.value = ''
-  }, TOAST_MS)
+  }, ms)
 }
 
 async function onShare() {

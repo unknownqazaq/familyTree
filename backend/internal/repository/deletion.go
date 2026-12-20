@@ -115,10 +115,11 @@ func settleDeletion(tx *sqlx.Tx, id int) error {
 }
 
 // ApproveDelete deletes the person as requested. version is the updated_at the
-// moderator saw; if the record or the request moved on, ErrPersonChanged.
-func (r *PersonRepository) ApproveDelete(id int, version time.Time) error {
+// moderator saw and children the number of children they were told about; if
+// any of it or the request moved on, ErrPersonChanged.
+func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
-		// FOR UPDATE also keeps a new wife from being added meanwhile.
+		// FOR UPDATE also keeps new wives and children from being added.
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
 			return err
 		}
@@ -128,24 +129,36 @@ func (r *PersonRepository) ApproveDelete(id int, version time.Time) error {
 		if err := settleDeletion(tx, id); err != nil {
 			return err
 		}
-		var wives bool
-		if err := tx.Get(&wives, "SELECT EXISTS (SELECT 1 FROM persons WHERE parent_id = $1 AND kind = 'wife')", id); err != nil {
+		var now struct {
+			Wives    int `db:"wives"`
+			Children int `db:"children"`
+		}
+		if err := tx.Get(&now, `SELECT COUNT(*) FILTER (WHERE kind = 'wife') AS wives,
+			COUNT(*) FILTER (WHERE kind <> 'wife') AS children FROM persons WHERE parent_id = $1`, id); err != nil {
 			return err
 		}
-		if wives {
+		if now.Wives > 0 {
 			return ErrHasWives
+		}
+		if now.Children != children {
+			return ErrPersonChanged
 		}
 		return deletePerson(tx, id)
 	})
 }
 
-// RefuseDelete keeps the person; the note (may be nil) is for its author.
+// RefuseDelete keeps the person; the note (may be nil) is for its author. A
+// rejected record keeps the reason of the rejection: that is what they must fix.
 func (r *PersonRepository) RefuseDelete(id int, version time.Time, note *string) error {
 	return r.inTx(func(tx *sqlx.Tx) error {
 		if _, err := lockVersion(tx, id, version); err != nil {
 			return err
 		}
 		if err := settleDeletion(tx, id); err != nil {
+			return err
+		}
+		var rejected bool
+		if err := tx.Get(&rejected, "SELECT status = 'rejected' FROM persons WHERE id = $1", id); err != nil || rejected {
 			return err
 		}
 		return saveNote(tx, id, "kept", note)

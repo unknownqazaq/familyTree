@@ -137,6 +137,8 @@ const ACTIONS = {
   deletions: {
     approve: (id) => `/admin/deletions/${id}/approve`,
     refuse: (id) => `/admin/deletions/${id}/refuse`,
+    // a child added since would lose its parent unnoticed
+    seen: (item) => ({ children: item.children_count ?? 0 }),
     done: (ok, name) => (ok ? t('moderation.deleted', { name }) : t('moderation.kept', { name })),
     failure: (ok) => (ok ? t('moderation.deleteFailed') : t('moderation.keepFailed')),
   },
@@ -151,7 +153,7 @@ async function decide(item, ok, note = '') {
   errors.value = {}
   notice.value = ''
   try {
-    await api.put((ok ? act.approve : act.refuse)(item.id), { version: item.updated_at, ...(note ? { note } : {}) })
+    await api.put((ok ? act.approve : act.refuse)(item.id), { version: item.updated_at, ...(note ? { note } : {}), ...(ok && act.seen?.(item)) })
   } catch (e) {
     busyId.value = null
     if (tab.value !== from) return

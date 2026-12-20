@@ -159,7 +159,7 @@ func (h *PersonHandler) CancelDelete(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
 		return
 	}
-	if err := h.personService.CancelDelete(id, middleware.GetUserID(c), middleware.GetRole(c)); err != nil {
+	if err := h.personService.CancelDelete(id, middleware.GetUserID(c)); err != nil {
 		answerDeleteError(c, err)
 		return
 	}

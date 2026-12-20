@@ -461,6 +461,9 @@ export const messages = {
         invalid: 'The old version cannot be restored: it no longer fits the related records.',
       },
       note: {
+        deletionHintHidden: 'A moderator will decide. The record is hidden from others now.',
+        alreadyDeleted: 'The record has already been deleted.',
+        openQueue: 'Open the requests',
         kept: 'A moderator decided to keep this record',
         deletion: 'Waiting for a moderator to delete it',
         deletionHint: 'Until they decide, the record stays on the site.',
@@ -1005,6 +1008,9 @@ export const messages = {
         invalid: 'Вернуть нельзя: прежний вариант больше не подходит к связанным записям.',
       },
       note: {
+        deletionHintHidden: 'Решит модератор. Сейчас запись скрыта от остальных.',
+        alreadyDeleted: 'Запись уже удалена.',
+        openQueue: 'Открыть запросы на удаление',
         kept: 'Модератор решил оставить эту запись',
         deletion: 'Запись ждёт удаления',
         deletionHint: 'Решит модератор. До этого запись остаётся на сайте.',
@@ -1549,6 +1555,9 @@ export const messages = {
         invalid: 'Қайтару мүмкін емес: бұрынғы нұсқа байланысты жазбаларға сәйкес келмейді.',
       },
       note: {
+        deletionHintHidden: 'Модератор шешеді. Қазір жазба басқалардан жасырын.',
+        alreadyDeleted: 'Жазба жойылып қойған.',
+        openQueue: 'Жою туралы сұрауларды ашу',
         kept: 'Модератор бұл жазбаны қалдыруды шешті',
         deletion: 'Жазба жоюды күтіп тұр',
         deletionHint: 'Модератор шешеді. Оған дейін жазба сайтта қалады.',
