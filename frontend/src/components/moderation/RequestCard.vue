@@ -34,7 +34,7 @@
           <div class="row__body">
             <ChangeLine class="row__change" :line="line" />
             <div v-if="hasNotes(line)" :id="`${uid}-${line.id}-notes`" class="row__notes">
-              <p v-if="newsText(line)" class="row__news">{{ newsText(line) }}</p>
+              <p v-if="isNews(line)" class="row__news">{{ t('moderation.request.newsChanged') }}</p>
               <p v-if="line.blocked" class="row__blocked">{{ line.blocked }}</p>
               <p v-for="warning in line.warnings" :key="warning" class="row__warning">{{ warning }}</p>
               <p v-if="line.together" class="row__together">{{ t('moderation.request.together', { names: line.together }) }}</p>
@@ -115,7 +115,7 @@ const heading = ref(null)
 const note = ref(props.draft?.note ?? '')
 const picked = ref(props.draft?.picked ?? firstPicks(props.item.items))
 /** Items that came or changed after the moderator had seen the card. */
-const news = ref(props.draft?.news ?? new Map())
+const news = ref(props.draft?.news ?? new Set())
 const isUnfolded = ref(props.draft?.isUnfolded ?? false)
 /** What a tick has taken along. */
 const followed = ref('')
@@ -136,8 +136,8 @@ const byline = computed(() => {
 
 const lines = computed(() => reviewLines(t, props.item))
 const isWide = computed(() => byFamily(lines.value).length > 1)
-const newsOfLine = (line) => line.itemIds.map((id) => news.value.get(id)).find(Boolean)
-const isFolded = (line, i) => !isUnfolded.value && i >= FOLD_AT && !newsOfLine(line)
+const isNews = (line) => line.itemIds.some((id) => news.value.has(id))
+const isFolded = (line, i) => !isUnfolded.value && i >= FOLD_AT && !isNews(line)
 const folded = computed(() => lines.value.filter(isFolded))
 const families = computed(() => byFamily(lines.value.filter((l, i) => !isFolded(l, i))))
 const isTicked = (line) => picked.value.has(line.id)
@@ -148,11 +148,7 @@ const foldedText = computed(() => t('moderation.request.folded', {
   picked: folded.value.filter(isTicked).length,
   marked: folded.value.filter((l) => l.blocked || l.warnings.length).length,
 }))
-function newsText(line) {
-  const kind = newsOfLine(line)
-  return kind ? t(kind === 'new' ? 'moderation.request.newsNew' : 'moderation.request.newsChanged') : ''
-}
-const hasNotes = (line) => !!(newsOfLine(line) || line.blocked || line.warnings.length || line.together)
+const hasNotes = (line) => !!(isNews(line) || line.blocked || line.warnings.length || line.together)
 
 // ─── The choice ──────────────────────────────────────────────────────────────
 function toggle(line, isOn) {
@@ -168,8 +164,7 @@ function takeFresh(was) {
   if (now.version === was.version) return
   const before = picked.value
   picked.value = keepPicks(was.items, now.items, before)
-  const ids = new Set(now.items.map((i) => i.id))
-  news.value = new Map([...news.value, ...newsOf(was.items, now.items)].filter(([id]) => ids.has(id)))
+  news.value = new Set([...news.value, ...newsOf(was.items, now.items)])
   const names = lines.value.filter((l) => before.has(l.id) && !isTicked(l)).map((l) => l.name)
   followed.value = names.length ? t('moderation.request.dropped', { names: names.join(', ') }) : ''
 }

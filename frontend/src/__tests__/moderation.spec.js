@@ -545,7 +545,7 @@ describe('requests', () => {
     requests = [OTHER, { ...REQUEST, version: 'r2', items: [REQUEST.items[0], child(2, 'Рахымжан')] }]
     await go('')
     expect(w.findAll('textarea').map((x) => x.element.value)).toEqual(['Екінші', ''])
-    expect(w.findAll('input[type=checkbox]').map((x) => x.element.checked)).toEqual([true, false, true])
+    expect(w.findAll('input[type=checkbox]').map((x) => x.element.checked)).toEqual([true, false, false])
     expect(w.text()).toContain('Changed while you were looking')
     useAuthStore().token = 'y'
     await flushPromises()

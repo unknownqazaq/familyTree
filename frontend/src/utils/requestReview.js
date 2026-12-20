@@ -65,24 +65,17 @@ function contentOf(items, item) {
   return JSON.stringify([action, of(before), of(after), of(now), Object.entries(texts).sort(), hasChanged(item), !!blocked, !!deletionOf(items, item)])
 }
 
-/** The items of a fresh card that are not as the moderator saw them. @returns {Map<number, 'new'|'changed'>} */
+/** The items of a fresh card that are new or not as the moderator saw them. @returns {Set<number>} */
 export function newsOf(was, now) {
-  const before = new Map(was.map((i) => [i.id, i]))
-  const news = new Map()
-  for (const item of now) {
-    const old = before.get(item.id)
-    if (!old) news.set(item.id, 'new')
-    else if (contentOf(was, old) !== contentOf(now, item)) news.set(item.id, 'changed')
-  }
-  return news
+  const seen = new Map(was.map((i) => [i.id, contentOf(was, i)]))
+  return new Set(now.filter((i) => seen.get(i.id) !== contentOf(now, i)).map((i) => i.id))
 }
 
-/** The moderator's ticks over a card that was read again: what is news starts anew. @returns {Picked} */
+/** The moderator's ticks over a card that was read again. What is news has none: they have not agreed to it. @returns {Picked} */
 export function keepPicks(was, now, picked) {
   const news = newsOf(was, now)
-  const fresh = firstPicks(now)
-  const isKept = ({ id }) => (news.has(id) ? fresh : picked).has(id)
-  return settled(now, new Set(now.filter((i) => !i.blocked && !deletionOf(now, i) && isKept(i)).map((i) => i.id)))
+  const isKept = (item) => !item.blocked && !deletionOf(now, item) && !news.has(item.id) && picked.has(item.id)
+  return settled(now, new Set(now.filter(isKept).map((i) => i.id)))
 }
 
 /** What to send: somebody new who is deleted is accepted as well, if he can be. @returns {number[]} */

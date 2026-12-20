@@ -62,7 +62,7 @@ describe('what can be accepted together', () => {
     expect(keep(was, [1, 3])).toEqual([1, 3])
     // Blocked by now; changed by now; new; not blocked any more.
     const now = [{ ...was[0], blocked: 'gone' }, { ...was[1], blocked: 'needs' }, { ...was[2], warnings: ['changed'] }, was[3], { ...was[4], blocked: '' }, add(6, 'F')]
-    expect(keep(now, [1, 2, 3, 4])).toEqual([4, 5, 6])
+    expect(keep(now, [1, 2, 3, 4])).toEqual([4])
     // Seen as changed already and ticked all the same.
     const changed = [add(1, 'A', { warnings: ['changed'] })]
     expect(list(keepPicks(changed, changed, new Set([1])))).toEqual([1])
@@ -70,31 +70,36 @@ describe('what can be accepted together', () => {
     expect(keep([was[0], was[1], { ...was[2], needs: [1] }, was[3], was[4]], [3, 4])).toEqual([4])
   })
 
-  it('a tick is for what was shown: another state or another wish starts anew', () => {
+  it('a tick is for what was shown: another state or another wish has none', () => {
     const was = [rename(1, 'A', 'B', { warnings: ['changed'], now: state('Y') }), rename(2, 'C', 'D'), rename(3, 'E', 'F'), add(4, 'G', { needs: [1] })]
     const keep = (now, picked) => list(keepPicks(was, now, new Set(picked)))
-    const news = (now) => [...newsOf(was, now)]
+    const news = (now) => list(newsOf(was, now))
     // «Сейчас Y» was ticked, it is Z by now: he and who needs him lose their ticks.
     const other = was.map((i) => (i.id === 1 ? { ...i, now: state('Z') } : i))
     expect(keep(other, [1, 2, 3, 4])).toEqual([2, 3])
-    expect(news(other)).toEqual([[1, 'changed']])
+    expect(news(other)).toEqual([1])
     // The rename is a deletion under the same id.
     const deleted = was.map((i) => (i.id === 2 ? { ...i, action: 'delete', after: null } : i))
-    expect(news(deleted)).toEqual([[2, 'changed']])
+    expect(news(deleted)).toEqual([2])
+    expect(keep(deleted, [1, 2, 3, 4])).toEqual([1, 3, 4])
+    expect(keep(deleted, [1, 3, 4])).toEqual([1, 3, 4])
+    // Who needs what has changed goes with it.
+    expect(keep(was.map((i) => (i.id === 1 ? { ...i, after: state('X') } : i)), [1, 2, 3, 4])).toEqual([2, 3])
     // Who was unticked on purpose stays so, also when only the father is called otherwise.
     const renamed = was.map((i) => (i.id === 3 ? rename(3, 'E', 'F', { before: state('E', { parent_name: 'X' }) }) : i))
     expect(keep(renamed, [2])).toEqual([2])
     expect(news(renamed)).toEqual([])
-    expect(news([...was, add(5, 'H')])).toEqual([[5, 'new']])
-    expect(news(was.map((i) => (i.id === 4 ? { ...i, texts: { history: 'X' } } : i)))).toEqual([[4, 'changed']])
+    expect(news([...was, add(5, 'H')])).toEqual([5])
+    expect(keep([...was, add(5, 'H')], [2])).toEqual([2])
+    expect(news(was.map((i) => (i.id === 4 ? { ...i, texts: { history: 'X' } } : i)))).toEqual([4])
   })
 
   it('a tick of a deletion is not one for publishing, and the other way round', () => {
     const born = item(1, 'add', 50, null, state('A'))
     const end = item(2, 'delete', 50, state('A'), null)
-    expect([...newsOf([born, end], [born]).keys()]).toEqual([1])
-    expect([...newsOf([born], [born, end]).keys()]).toContain(2)
-    expect([...newsOf([born, end], [born, { ...end, blocked: 'has_children' }]).keys()]).toEqual([1, 2])
+    expect([...newsOf([born, end], [born])]).toEqual([1])
+    expect([...newsOf([born], [born, end])]).toContain(2)
+    expect([...newsOf([born, end], [born, { ...end, blocked: 'has_children' }])]).toEqual([1, 2])
   })
 
   it('all that is on the card accepted is «accepted», whatever the server counts', () => {
@@ -289,6 +294,8 @@ describe('RequestCard', () => {
     expect(wrapper.emitted('decide')[0][0].accept).toEqual([1, 2])
     await wrapper.setProps({ item: card(both({ blocked: 'has_children' }), { version: 'v2' }) })
     expect(rows()).toHaveLength(2)
+    expect(ticked()).toEqual([])
+    await tickOf('Ерболат').setValue(true)
     await button('Принять').trigger('click')
     expect(wrapper.emitted('decide')[1][0].accept).toEqual([1])
   })
@@ -314,14 +321,18 @@ describe('RequestCard', () => {
     expect(rows()).toHaveLength(13)
     expect(described(tickOf('N13'))).toContain('Изменилось, пока вы смотрели заявку')
     expect(described(tickOf('N12'))).toContain('Изменилось, пока вы смотрели заявку')
-    expect(described(tickOf('Жаңа'))).toContain('Появилось, пока вы смотрели заявку')
+    expect(described(tickOf('Жаңа'))).toContain('Изменилось, пока вы смотрели заявку')
     expect(described(tickOf('N1'))).toBe('')
     expect(wrapper.text()).toContain('Не показано: 2.')
-    expect(tickOf('N12').element.checked).toBe(false)
-    expect(wrapper.find('[role=status]').text()).toBe('После обновления снято: N12')
+    expect(['N12', 'N13', 'Жаңа'].map((name) => tickOf(name).element.checked)).toEqual([false, false, false])
+    expect(wrapper.find('[role=status]').text()).toBe('После обновления снято: N12, N13')
+    await button('Принять').trigger('click')
+    expect(wrapper.emitted('decide')[0][0].accept).toEqual([...idsOf(11), 14])
     // Another reading with nothing new: the marks stay.
     await wrapper.setProps({ item: card([...fresh, add(15, 'Жаңа')], { version: 'v3' }) })
     expect(described(tickOf('N13'))).toContain('Изменилось')
+    await tickOf('N13').setValue(true)
+    expect(button('Принять').text()).toBe('Принять 13 из 15')
   })
 
   it('goes on from a draft by the rules of a fresh card', async () => {
@@ -337,6 +348,8 @@ describe('RequestCard', () => {
     await show(card([...four().slice(0, 2), gone(3, 'Зейнолла'), four()[3]], { version: 'v2' }), { draft })
     expect(tickOf('Рахым').element.checked).toBe(false)
     expect(described(tickOf('Зейнолла'))).toContain('Изменилось')
+    expect(tickOf('Зейнолла').element.checked).toBe(false)
+    expect(button('Принять').text()).toBe('Принять 2 из 4')
   })
 
   it('new and to be deleted, neither possible: both are said, each with its reason', async () => {
