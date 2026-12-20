@@ -6,11 +6,11 @@
       <router-link
         v-for="x in tabs"
         :key="x.key"
-        :to="{ path: '/moderation', query: x.key === 'pending' ? {} : { tab: x.key } }"
+        :to="{ path: '/moderation', query: x.key === 'requests' ? {} : { tab: x.key } }"
         replace
         :class="['tab', { 'is-active': tab === x.key }]"
         :aria-current="tab === x.key ? 'page' : undefined"
-      >{{ x.label }}<span v-if="x.count" class="tab__count">{{ x.count }}</span></router-link>
+      >{{ x.count ? `${x.label} ${x.count}` : x.label }}</router-link>
     </nav>
 
     <p class="notice" role="status" aria-live="polite">{{ notice }}</p>
@@ -20,7 +20,8 @@
       <button type="button" class="btn btn-primary" @click="load">{{ t('tree.retry') }}</button>
     </div>
     <p v-else-if="loading && !items.length" class="state">{{ t('moderation.loading') }}</p>
-    <template v-else-if="items.length">
+    <!-- Only hidden after a failure: what is typed in the cards must not be lost. -->
+    <div v-if="items.length" v-show="!failed">
       <p v-if="count > items.length" class="part">{{ t('moderation.firstN', { n: items.length, total: count }) }}</p>
       <ul ref="list" class="cards">
         <li v-for="item in items" :key="item.id">
@@ -31,11 +32,12 @@
             :error="errors[item.id] || ''"
             @approve="decide(item, true)"
             @refuse="(note) => decide(item, false, note)"
+            @decide="(choice) => decideRequest(item, choice)"
           />
         </li>
       </ul>
-    </template>
-    <div v-else class="card">
+    </div>
+    <div v-else-if="!failed && !loading" class="card">
       <EmptyState
         type="moderation"
         :message="KINDS[tab].empty()"
@@ -47,29 +49,37 @@
 
 <script setup>
 /**
- * The moderation queue: new records, edits of published ones («было →
- * стало») and requests to delete them. Every decision names the version the moderator saw; when the record
- * has moved on, nothing is done and the list is read again.
+ * The moderation queue: change requests, new records, edits of published ones
+ * («было → стало») and requests to delete them. Every decision names the
+ * version the moderator saw; when the record has moved on, nothing is done and
+ * the list is read again.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
+import { useAuthStore } from '../stores/auth'
 import { useModerationStore } from '../stores/moderation'
+import { useRequestsStore } from '../stores/requests'
 import { useTreeStore } from '../stores/tree'
 import { displayName } from '../utils/lineage'
+import { touchedParents } from '../utils/requestReview'
 import EmptyState from '../components/ui/EmptyState.vue'
+import RequestCard from '../components/moderation/RequestCard.vue'
 import PendingCard from '../components/moderation/PendingCard.vue'
 import EditCard from '../components/moderation/EditCard.vue'
 import DeletionCard from '../components/moderation/DeletionCard.vue'
 
 const { t } = useI18n()
 const route = useRoute()
+const auth = useAuthStore()
 const store = useModerationStore()
+const myRequests = useRequestsStore()
 const tree = useTreeStore()
 
-const tab = computed(() => (['edits', 'deletions'].includes(route.query.tab) ? route.query.tab : 'pending'))
+const tab = computed(() => (['pending', 'edits', 'deletions'].includes(route.query.tab) ? route.query.tab : 'requests'))
 const tabs = computed(() => [
+  { key: 'requests', label: t('moderation.tabRequests'), count: store.requests },
   { key: 'pending', label: t('moderation.tabNew'), count: store.pending },
   { key: 'edits', label: t('moderation.tabEdits'), count: store.edits },
   { key: 'deletions', label: t('moderation.tabDeletions'), count: store.deletions },
@@ -85,41 +95,48 @@ const notice = ref('')
 const title = ref(null)
 const list = ref(null)
 let seq = 0
+let isLeft = false
 
 /** Resolves to true when this load's answer is the one on the page. */
 async function load() {
-  const mine = ++seq
+  const own = ++seq
   loading.value = true
   failed.value = false
   try {
     const [{ data }] = await Promise.all([api.get(KINDS[tab.value].list), store.loadCounts()])
-    if (mine !== seq) return false
+    if (own !== seq) return false
     items.value = Array.isArray(data) ? data : []
     return true
   } catch {
-    if (mine === seq) {
-      items.value = []
-      failed.value = true
-    }
+    if (own === seq) failed.value = true
     return false
   } finally {
-    if (mine === seq) loading.value = false
+    if (own === seq) loading.value = false
   }
 }
 
 const KINDS = {
+  requests: { list: '/admin/requests', card: RequestCard, empty: () => t('moderation.emptyRequests') },
   pending: { list: '/admin/pending', card: PendingCard, empty: () => t('moderation.empty') },
   edits: { list: '/admin/edits', card: EditCard, empty: () => t('moderation.emptyEdits') },
   deletions: { list: '/admin/deletions', card: DeletionCard, empty: () => t('moderation.emptyDeletions') },
 }
 
-watch(tab, () => {
+function start() {
   items.value = []
   errors.value = {}
   notice.value = ''
   load()
-}, { immediate: true })
-onBeforeUnmount(() => { seq++ })
+}
+watch(tab, start, { immediate: true })
+watch(() => auth.token, () => {
+  busyId.value = null // the answer on its way is for the former account: it is dropped
+  start()
+}, { flush: 'sync' })
+onBeforeUnmount(() => {
+  isLeft = true
+  seq++
+})
 
 const ACTIONS = {
   pending: {
@@ -148,6 +165,7 @@ async function decide(item, ok, note = '') {
   if (busyId.value != null) return
   const from = tab.value
   const act = ACTIONS[from]
+  const { token } = auth
   const name = displayName(item)
   busyId.value = item.id
   errors.value = {}
@@ -155,6 +173,7 @@ async function decide(item, ok, note = '') {
   try {
     await api.put((ok ? act.approve : act.refuse)(item.id), { version: item.updated_at, ...(note ? { note } : {}), ...(ok && act.seen?.(item)) })
   } catch (e) {
+    if (auth.token !== token) return
     busyId.value = null
     if (tab.value !== from) return
     if (e.response?.status === 409) {
@@ -168,44 +187,109 @@ async function decide(item, ok, note = '') {
     }
     return
   }
+  if (auth.token !== token) return
   busyId.value = null
   if (from === 'deletions' && ok) tree.removePersonFromStore(item.id)
   if (tab.value !== from) {
     store.loadCounts()
     return
   }
-  const at = items.value.findIndex((p) => p.id === item.id)
-  notice.value = act.done(ok, name)
-  items.value = items.value.filter((p) => p.id !== item.id)
+  await takeOut(item.id, act.done(ok, name))
+}
+
+/** The card is decided: says so and reads the queue again. */
+async function takeOut(id, said) {
+  const at = placeOf(id)
+  notice.value = said
+  items.value = items.value.filter((p) => p.id !== id)
   // A decision can change other cards (a father was published), and a full
   // page may hide more. An older load still on its way is dropped.
-  if (!await load()) return
+  if (await load()) await focusNear(at)
+}
+
+const placeOf = (id) => items.value.findIndex((p) => p.id === id)
+
+/** A card that is gone took the focus with it; a moderator who is already typing elsewhere is left alone. */
+async function focusNear(at) {
   await nextTick()
-  // The decided card is gone and took the focus with it; a moderator who is
-  // already typing elsewhere is left alone.
   if (document.activeElement !== document.body) return
-  const cards = list.value?.querySelectorAll('.mod-card__name') || []
-  ;(cards[Math.min(Math.max(at, 0), cards.length - 1)] || title.value)?.focus()
+  const names = list.value?.querySelectorAll('h2') || []
+  ;(names[Math.min(Math.max(at, 0), names.length - 1)] || title.value)?.focus()
+}
+
+/** What the server says to a decision of a request, and whether the queue is out of date then. */
+function refusalOf(error) {
+  const { status, data } = error.response ?? {}
+  if (status === 409) return { text: t('moderation.request.changed'), left: 'moderation.request.left' }
+  if (status === 404) return { text: t('moderation.request.gone'), left: 'moderation.request.gone' }
+  if (status === 400 && data?.error === 'bad selection') return { text: t('moderation.request.badSelection'), left: 'moderation.request.left' }
+  if (status === 400 && data?.error === 'note too long') return { text: t('moderation.request.noteTooLong') }
+  return { text: t('moderation.request.failed') }
+}
+
+async function decideRequest(item, { accept, note }) {
+  if (busyId.value != null) return
+  const from = { tab: tab.value, token: auth.token }
+  const name = item.family_name
+  busyId.value = item.id
+  errors.value = {}
+  notice.value = ''
+  let status = ''
+  let refusal = null
+  try {
+    const { data } = await api.put(`/admin/requests/${item.id}`, { version: item.version, accept, ...(note ? { note } : {}) })
+    status = data?.status
+  } catch (e) {
+    refusal = refusalOf(e)
+  }
+  if (auth.token !== from.token) return
+  if (!refusal) refreshShown(item)
+  if (isLeft) return
+  busyId.value = null
+  if (tab.value !== from.tab) {
+    if (!refusal) store.loadCounts()
+    return
+  }
+  if (!refusal) {
+    const said = { accepted: 'moderation.request.accepted', partial: 'moderation.request.partial', declined: 'moderation.request.declined' }
+    await takeOut(item.id, t(said[status] ?? said.accepted, { name }))
+    return
+  }
+  const at = placeOf(item.id)
+  const isRead = !refusal.left || await load()
+  // Another tab, or a newer load, is on the page now. After a failure the card
+  // is only hidden: it says so once the queue can be read.
+  if (!isRead && !(failed.value && tab.value === from.tab)) return
+  if (placeOf(item.id) >= 0) {
+    errors.value = { [item.id]: refusal.text }
+    return
+  }
+  notice.value = t(refusal.left, { name })
+  await focusNear(at)
+}
+
+/** The tree kept in memory, and the number in the menu when the moderator is the author. */
+function refreshShown(request) {
+  const loaded = new Set(tree.persons.map((p) => p.id))
+  const parents = touchedParents(request).filter((id) => loaded.has(id))
+  // On a failure the store reads them the next time the branch is opened.
+  if (parents.length) tree.refreshChildren(parents).catch(() => {})
+  if (request.author && request.author.id === auth.user?.id) myRequests.loadUnseen()
 }
 </script>
 
 <style scoped>
-.moderation-page { max-width: 800px; margin: 0 auto; }
+.moderation-page { max-width: 868px; margin: 0 auto; padding: 32px 24px 48px; }
 .moderation-page h1 { margin: 0 0 16px; font-size: 28px; outline: none; }
-.tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .tab {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 10px 14px; margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  color: var(--text-2); font-size: 15px; font-weight: 600;
+  display: inline-flex; align-items: center;
+  min-height: 36px; padding: 6px 14px;
+  border-radius: 999px; background: var(--line);
+  color: var(--text); font-size: 14px; font-weight: 500;
 }
 .tab:hover { color: var(--text); }
-.tab.is-active { border-color: var(--accent); color: var(--accent); }
-.tab__count {
-  min-width: 22px; padding: 1px 7px;
-  border-radius: 999px; background: var(--node-branch-bg); color: var(--node-branch-text);
-  font-size: 12px; text-align: center;
-}
+.tab.is-active { background: var(--text); color: var(--bg); font-weight: 600; }
 .notice { margin: 0 0 16px; font-size: 14px; color: var(--accent); }
 /* kept on the page while empty, or screen readers miss the first message */
 .notice:empty { margin: 0; }
@@ -213,4 +297,8 @@ async function decide(item, ok, note = '') {
 .cards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px; }
 .state { padding: 40px 20px; text-align: center; color: var(--text-2); }
 .state p { margin: 0 0 16px; }
+@media (max-width: 640px) {
+  .moderation-page { padding: 20px 14px 32px; }
+  .tab { min-height: 44px; }
+}
 </style>

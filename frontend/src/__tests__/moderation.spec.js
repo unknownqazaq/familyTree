@@ -7,6 +7,8 @@ import { messages } from '../i18n/index.js'
 import { editRows, longDate, splitDiff, userLabel } from '../utils/moderation'
 import { useAuthStore } from '../stores/auth'
 import { useModerationStore } from '../stores/moderation'
+import { useRequestsStore } from '../stores/requests'
+import { useTreeStore } from '../stores/tree'
 import ModerationView from '../views/ModerationView.vue'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
 import api from '../api'
@@ -68,7 +70,7 @@ const EDIT = {
 
 let wrapper
 let server
-async function page(path = '/moderation') {
+async function page(path = '/moderation?tab=pending') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/moderation', component: ModerationView }, { path: '/:x(.*)*', component: { template: '<i/>' } }] })
   await router.push(path)
   wrapper = mount(ModerationView, { global: { plugins: [i18n(), router] }, attachTo: document.body })
@@ -308,6 +310,225 @@ describe('moderation page under load', () => {
     await flushPromises()
     expect(w.find('textarea').exists()).toBe(false)
     expect(btn(w, 'Accept').exists()).toBe(true)
+  })
+})
+
+describe('requests', () => {
+  const FATHER = { parent_id: 4, parent_name: 'Сақаба', parent_kind: 'person', parent_gender: 'm' }
+  const state = (name) => ({ name, gender: 'm', kind: 'person', ...FATHER, sort_order: null, status: '', note: null })
+  const child = (id, name, extra = {}) => ({
+    id, action: 'add', family_id: 4, family_name: 'Сақаба', person_id: 50 + id, before: null, after: state(name), result: null,
+    now: null, texts: {}, warnings: [], children_count: 0, blocked: '', needs: [], ...extra,
+  })
+  const REQUEST = {
+    id: 40, family_id: 4, family_name: 'Сақаба', source: null, status: 'open', note: null, created_at: '2026-12-20T10:00:00Z', seen: true,
+    author: { id: 7, name: 'Асан' }, generation: 3, path: [], version: 'r1', items: [child(1, 'Ерболат'), child(2, 'Рахым')],
+  }
+  const OTHER = { ...REQUEST, id: 41, family_name: 'Қасен', version: 'o1', items: [child(3, 'Серік')] }
+  let requests
+  beforeEach(() => {
+    requests = [REQUEST, OTHER]
+    const rest = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url) => {
+      if (url === '/admin/requests') return { data: requests }
+      if (url === '/admin/moderation/counts') return { data: { requests: requests.length, pending: 1, edits: 1, deletions: 1 } }
+      return rest(url)
+    })
+    api.put.mockReset()
+  })
+  const refuse = (status, error, next) => api.put.mockImplementation(async () => {
+    if (next) requests = next
+    throw { response: { status, data: { error } } }
+  })
+  const cards = () => wrapper.findAll('h2').map((x) => x.text())
+  const accept = (n = 0) => wrapper.findAll('button').filter((b) => b.text().startsWith('Accept'))[n]
+  const open = () => page('/moderation')
+
+  it('is the first tab and the default one; the others keep their addresses', async () => {
+    const w = await open()
+    expect(cards()).toEqual(['Family: Сақаба', 'Family: Қасен'])
+    const tabs = w.findAll('.tab')
+    expect(tabs.map((x) => x.text().replace(/\s+/g, ' '))).toEqual(['Requests 2', 'New 1', 'Edits 1', 'Deletions 1'])
+    expect(tabs.map((x) => x.attributes('href'))).toEqual(['/moderation', '/moderation?tab=pending', '/moderation?tab=edits', '/moderation?tab=deletions'])
+    expect(tabs[0].attributes('aria-current')).toBe('page')
+    expect(useModerationStore().total).toBe(5)
+  })
+
+  it('sends what was ticked with the version of the card; the card goes and the result is said', async () => {
+    const w = await open()
+    await w.findAll('input[type=checkbox]')[1].setValue(false)
+    await w.find('textarea').setValue('Рахым есть')
+    api.put.mockImplementation(async () => { requests = [OTHER]; return { data: { status: 'partial' } } })
+    accept().element.focus()
+    await accept().trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/admin/requests/40', { version: 'r1', accept: [1], note: 'Рахым есть' })
+    expect(w.find('.notice').text()).toBe('Accepted in part. Family: Сақаба')
+    expect(cards()).toEqual(['Family: Қасен'])
+    expect(document.activeElement).toBe(w.find('h2').element)
+  })
+
+  it('declining everything sends an empty list', async () => {
+    const w = await open()
+    api.put.mockImplementation(async () => { requests = []; return { data: { status: 'declined' } } })
+    await btn(w, 'Decline all').trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/admin/requests/40', { version: 'r1', accept: [] })
+    expect(w.find('.notice').text()).toBe('Declined. Family: Сақаба')
+    expect(w.text()).toContain('No requests to check')
+  })
+
+  it('a changed request is read again; the answer being typed stays', async () => {
+    const w = await open()
+    await w.find('textarea').setValue('Жауап')
+    refuse(409, 'request changed', [{ ...REQUEST, version: 'r2', items: [REQUEST.items[0]] }, OTHER])
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toBe('This request has changed. Check it again.')
+    expect(w.find('textarea').element.value).toBe('Жауап')
+    await accept().trigger('click')
+    expect(api.put).toHaveBeenLastCalledWith('/admin/requests/40', { version: 'r2', accept: [1], note: 'Жауап' })
+  })
+
+  it('a queue that cannot be read again does not lose the answer', async () => {
+    const w = await open()
+    await w.find('textarea').setValue('Жауап')
+    refuse(409, 'request changed')
+    const ok = api.get.getMockImplementation()
+    api.get.mockRejectedValue(new Error('net'))
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toBe('Could not load the queue')
+    api.get.mockImplementation(ok)
+    await btn(w, 'Retry').trigger('click')
+    await flushPromises()
+    expect(w.find('textarea').element.value).toBe('Жауап')
+    expect(w.find('[role=alert]').text()).toBe('This request has changed. Check it again.')
+  })
+
+  it('decided or withdrawn in the meantime', async () => {
+    const w = await open()
+    accept().element.focus()
+    refuse(409, 'request changed', [OTHER])
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('The request is no longer in the queue: it was decided or withdrawn. Family: Сақаба')
+    expect(document.activeElement).toBe(w.find('h2').element)
+    refuse(404, 'request not found', [])
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('.notice').text()).toBe('There is no such request any more. Family: Қасен')
+  })
+
+  it('a selection that makes a loop: said in words, the ticks stay', async () => {
+    const w = await open()
+    await w.findAll('input[type=checkbox]')[0].setValue(false)
+    refuse(400, 'bad selection')
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toContain('cannot be accepted together')
+    expect(w.findAll('input[type=checkbox]').map((x) => x.element.checked)).toEqual([false, true, true])
+    expect(api.get.mock.calls.filter(([url]) => url === '/admin/requests')).toHaveLength(2)
+  })
+
+  it('a long answer and a broken server have sentences of their own', async () => {
+    const w = await open()
+    refuse(400, 'note too long')
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toContain('500')
+    refuse(500, 'failed')
+    await accept().trigger('click')
+    await flushPromises()
+    expect(w.find('[role=alert]').text()).toBe('Could not save the decision. Try again.')
+    expect(cards()).toHaveLength(2)
+  })
+
+  it('is sent once', async () => {
+    await open()
+    const gate = later()
+    api.put.mockImplementation(async () => { await gate.p; return { data: { status: 'accepted' } } })
+    await accept().trigger('click')
+    expect(accept(1).attributes('disabled')).toBeDefined()
+    accept().element.click()
+    wrapper.findComponent({ name: 'RequestCard' }).vm.$emit('decide', { accept: [1], note: '' })
+    expect(api.put).toHaveBeenCalledTimes(1)
+    gate.done()
+    await flushPromises()
+  })
+
+  it('reads the open tree again, and the number of answers when the author is the moderator', async () => {
+    useAuthStore().token = 'x'
+    await open()
+    const tree = useTreeStore()
+    tree.persons = [{ id: 4, name: 'Сақаба' }]
+    tree.refreshChildren = vi.fn(async () => {})
+    const mine = useRequestsStore()
+    mine.loadUnseen = vi.fn()
+    api.put.mockResolvedValue({ data: { status: 'accepted' } })
+    await accept().trigger('click')
+    await flushPromises()
+    expect(tree.refreshChildren).toHaveBeenCalledWith([4])
+    expect(mine.loadUnseen).not.toHaveBeenCalled()
+    requests = [{ ...REQUEST, author: { id: 1, name: 'Мен' } }]
+    wrapper.unmount()
+    await open()
+    await accept().trigger('click')
+    await flushPromises()
+    expect(mine.loadUnseen).toHaveBeenCalledTimes(1)
+  })
+
+  it('a late answer after another account has signed in is dropped', async () => {
+    useAuthStore().token = 'x'
+    const w = await open()
+    const tree = useTreeStore()
+    const gate = later()
+    api.put.mockImplementation(async () => { await gate.p; return { data: { status: 'accepted' } } })
+    await accept().trigger('click')
+    useAuthStore().token = 'y'
+    await flushPromises()
+    tree.persons = [{ id: 4, name: 'Сақаба' }]
+    tree.refreshChildren = vi.fn(async () => {})
+    gate.done()
+    await flushPromises()
+    expect(tree.refreshChildren).not.toHaveBeenCalled()
+    expect(w.find('.notice').text()).toBe('')
+    expect(cards()).toHaveLength(2)
+    expect(accept().attributes('disabled')).toBeUndefined()
+  })
+
+  it('a late answer after the page was left and another account has signed in is dropped', async () => {
+    useAuthStore().token = 'x'
+    const w = await open()
+    const gate = later()
+    api.put.mockImplementation(async () => { await gate.p; return { data: { status: 'accepted' } } })
+    await accept().trigger('click')
+    w.unmount()
+    wrapper = null
+    useAuthStore().token = 'y'
+    const tree = useTreeStore()
+    tree.persons = [{ id: 4, name: 'Сақаба' }]
+    tree.refreshChildren = vi.fn(async () => {})
+    gate.done()
+    await flushPromises()
+    expect(tree.refreshChildren).not.toHaveBeenCalled()
+  })
+
+  it('a late answer after the page was left refreshes the tree and touches nothing else', async () => {
+    const w = await open()
+    const tree = useTreeStore()
+    tree.persons = [{ id: 4, name: 'Сақаба' }]
+    tree.refreshChildren = vi.fn(async () => {})
+    const gate = later()
+    api.put.mockImplementation(async () => { await gate.p; return { data: { status: 'accepted' } } })
+    await accept().trigger('click')
+    w.unmount()
+    api.get.mockClear()
+    gate.done()
+    await flushPromises()
+    expect(tree.refreshChildren).toHaveBeenCalledWith([4])
+    expect(api.get.mock.calls.map(([url]) => url)).not.toContain('/admin/requests')
+    wrapper = null
   })
 })
 

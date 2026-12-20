@@ -23,7 +23,7 @@ export const routes = [
   { path: '/requests', name: 'my-requests', component: () => import('../views/MyRequestsView.vue'), meta: { requiresAuth: true, paper: true } },
   { path: '/settings', name: 'settings', component: () => import('../views/SettingsView.vue'), meta: { requiresAuth: true } },
   { path: '/admin', name: 'admin', component: () => import('../views/AdminPanel.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
-  { path: '/moderation', name: 'moderation', component: () => import('../views/ModerationView.vue'), meta: { requiresAuth: true, requiresStaff: true } },
+  { path: '/moderation', name: 'moderation', component: () => import('../views/ModerationView.vue'), meta: { requiresAuth: true, requiresStaff: true, paper: true } },
 ]
 
 const router = createRouter({

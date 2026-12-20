@@ -142,6 +142,11 @@ describe('requestLines', () => {
     expect(short(both('declined', 'declined'))).toEqual([['add', 'Ерболат', 'declined']])
   })
 
+  it('new and deleted, and gone by now: still one line', () => {
+    const both = [add(null, 'Ерболат', {}, accepted), item('delete', null, state('Ерболат'), null, accepted), item('delete', null, state('Рахым'), null, accepted)]
+    expect(short(request(1, { items: both }))).toEqual([['delete', 'Ерболат', 'accepted'], ['delete', 'Рахым', 'accepted']])
+  })
+
   it('is grouped by families in the order they were asked for', () => {
     const r = request(1, { items: [add(50, 'Ерболат'), add(51, 'Жиен', { parent_id: 50 }, { family_id: 50, family_name: 'Ерболат' }), add(52, 'Рахым')] })
     expect(byFamily(lines(r)).map((g) => [g.name, g.lines.map((l) => l.name)])).toEqual([['Сақаба', ['Ерболат', 'Рахым']], ['Ерболат', ['Жиен']]])

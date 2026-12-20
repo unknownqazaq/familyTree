@@ -3,6 +3,7 @@
  * moderator's card. A request is that of GET /api/requests.
  */
 import { motherOrFather, parentKindOf } from './family'
+import { isWife } from './lineage'
 
 /**
  * @typedef {import('./family').Line & {
@@ -12,10 +13,33 @@ import { motherOrFather, parentKindOf } from './family'
  *   items; `correctIn`: the family whose panel puts the line back (`?from`)
  */
 
+/** «отец — Құмар», of a LineState; not for one without a parent. */
+export function parentText(t, state) {
+  const name = { name: state.parentName }
+  if (isWife(state)) return t('change.husband', name)
+  if (!state.parentKind) return t('change.parent', name)
+  return state.parentKind === 'wife' ? t('change.mother', name) : t('change.father', name)
+}
+
+/** «Переименовать · Перенести»: one change may do both. */
+export function actionText(t, { action, was, now }) {
+  const differs = (field) => !!was && !!now && was[field] !== now[field]
+  const isEdit = action === 'change' || (action === 'move' && (differs('name') || differs('gender')))
+  const parts = [isEdit && (differs('gender') ? 'change' : 'rename'), action !== 'change' && action]
+  return parts.filter(Boolean).map((part) => t(`change.action.${part}`)).join(' · ')
+}
+
 /** An id is not given for somebody who is not seen, so the names count then. */
 function isMoved(before, after) {
   if (before.parent_id !== after.parent_id) return after.parent_id != null || !!after.parent_name // else he is just not seen any more
   return after.parent_id == null && !!after.parent_name && before.parent_name !== after.parent_name
+}
+
+/** Nobody has an id once they are deleted: then the texts tell. */
+function isSamePerson(a, b) {
+  if (a.person_id != null || b.person_id != null) return a.person_id === b.person_id
+  const [one, two] = [a, b].map((i) => i.after ?? i.before)
+  return ['name', 'gender', 'kind', 'parent_name'].every((field) => one[field] === two[field])
 }
 
 const ACTIONS = { add: 'add', delete: 'delete', order: 'order' }
@@ -89,18 +113,18 @@ export function requestLines(t, request) {
   }
 
   // Somebody new who is also to be deleted: the deletion wins, as it does on
-  // the server, unless it was declined.
-  const ofPerson = (item, actions) =>
-    item.person_id == null ? undefined : items.find((i) => i.person_id === item.person_id && actions.includes(i.action))
+  // the server, unless it was declined or cannot be done.
+  const isOut = (item) => item.result === 'declined' || !!item.blocked
+  const ofPerson = (item, actions) => items.find((i) => actions.includes(i.action) && isSamePerson(i, item))
   const lines = []
   for (const item of items) {
     const isNew = item.action === 'add' || item.action === 'readd'
     const deletion = isNew && ofPerson(item, ['delete'])
-    if (deletion && deletion.result !== 'declined') continue
+    if (deletion && !isOut(deletion)) continue
     const brought = item.action === 'delete' && ofPerson(item, ['add', 'readd'])
-    if (brought && item.result === 'declined' && brought.result === 'declined') continue
+    if (brought && isOut(item) && isOut(brought)) continue
     const line = lineOf(item)
-    if (brought && item.result !== 'declined') {
+    if (brought && !isOut(item)) {
       line.notes.push(t(brought.action === 'add' ? 'requests.newHere' : 'requests.wasDeclined'))
       line.itemIds.unshift(brought.id)
     }
