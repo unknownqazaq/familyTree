@@ -47,7 +47,7 @@ func (h *PersonHandler) GetPerson(c *gin.Context) {
 func personErrStatus(err error) int {
 	switch err.Error() {
 	case "wife must have a parent", "parent cannot be a wife", "wife cannot have wives",
-		"invalid kind", "alt_name too long", "parent not found":
+		"invalid kind", "invalid gender", "wife must be female", "alt_name too long", "parent not found":
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError
@@ -68,6 +68,7 @@ func (h *PersonHandler) CreatePerson(c *gin.Context) {
 		History:     req.History,
 		Access:      req.Access,
 		Kind:        req.Kind,
+		Gender:      req.Gender,
 		AltName:     req.AltName,
 	}, middleware.GetUserID(c))
 
@@ -100,6 +101,7 @@ func (h *PersonHandler) UpdatePerson(c *gin.Context) {
 		History:     req.History,
 		Access:      req.Access,
 		Kind:        req.Kind,
+		Gender:      req.Gender,
 		AltName:     req.AltName,
 	}, middleware.GetUserID(c), middleware.GetRole(c))
 

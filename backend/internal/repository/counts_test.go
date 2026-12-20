@@ -144,7 +144,7 @@ func TestHasChildren_ChildlessWife(t *testing.T) {
 		t.Fatal(err)
 	}
 	var wife int
-	if err := f.repo.db.Get(&wife, `INSERT INTO persons (name, parent_id, access, status, kind, created_by) VALUES ('hw', $1, 'public', 'published', 'wife', 9) RETURNING id`, husband); err != nil {
+	if err := f.repo.db.Get(&wife, `INSERT INTO persons (name, parent_id, access, status, kind, gender, created_by) VALUES ('hw', $1, 'public', 'published', 'wife', 'f', 9) RETURNING id`, husband); err != nil {
 		t.Fatal(err)
 	}
 	get := func(uid int) models.Person {

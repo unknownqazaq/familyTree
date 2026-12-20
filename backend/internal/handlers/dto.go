@@ -11,6 +11,7 @@ type CreatePersonRequest struct {
 	History     *string `json:"history"`
 	Access      string  `json:"access"`
 	Kind        string  `json:"kind"`
+	Gender      string  `json:"gender"`
 	AltName     *string `json:"alt_name"`
 }
 
@@ -22,6 +23,7 @@ type UpdatePersonRequest struct {
 	History     *string `json:"history"`
 	Access      *string `json:"access"`
 	Kind        *string `json:"kind"`
+	Gender      *string `json:"gender"`
 	AltName     *string `json:"alt_name"`
 }
 
