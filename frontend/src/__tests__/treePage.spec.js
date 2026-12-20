@@ -839,13 +839,16 @@ describe('TreePage — several open branches', () => {
 
     it('the card appearing after the first click does not refit the view', async () => {
       await mountSized('/tree')
-      const scale = () => camera().match(/scale\((.+)\)/)[1]
-      const before = scale()
+      const spot = () => {
+        const [x, y, scale] = camera().match(/-?[\d.]+/g).map(Number)
+        const n = wrapper.findComponent(TreeCanvas).props('layout').nodes.find((c) => c.id === 2)
+        return [n.x * scale + x, n.y * scale + y, scale].map((v) => Math.round(v * 1000) / 1000)
+      }
+      const before = spot()
+      expect(wrapper.find('.selected-card').exists()).toBe(false)
       await tap(2)
       expect(wrapper.find('.selected-card').exists()).toBe(true)
-      const held = camera()
-      expect(scale()).toBe(before)
-      expect(await fitted()).not.toBe(held)
+      expect(spot()).toEqual(before)
     })
 
     it('search for a wife of the held husband fits the view', async () => {
