@@ -112,9 +112,10 @@
             </li>
           </ul>
           <p v-else-if="store.error && store.params" class="empty" role="alert">{{ t('search.failed') }}</p>
-          <p v-else-if="shown" class="empty" role="status">{{ t('search.noResults') }}</p>
+          <NothingFound v-else-if="shown" @reset="resetFilters" />
+          <BranchPicker v-else-if="!store.params" @zhuz="(id) => store.selectZhuz(id)" />
 
-          <p class="hint">{{ t('search.clickHint') }}</p>
+          <p v-if="hasList" class="hint">{{ t('search.clickHint') }}</p>
         </section>
       </div>
     </Transition>
@@ -131,6 +132,8 @@ import { displayName } from '../../utils/lineage'
 import { duplicateIds, fatherTally } from '../../utils/searchResults'
 import { useModalKeys } from '../../composables/useModalKeys'
 import SearchResultCard from '../search/SearchResultCard.vue'
+import BranchPicker from '../search/BranchPicker.vue'
+import NothingFound from '../search/NothingFound.vue'
 
 /**
  * The search window (board TumSearch): zhuz / ru filters, name and father's
@@ -210,6 +213,11 @@ function onZhuz(e) {
 function onRu(e) {
   store.selectRu(e.target.value ? Number(e.target.value) : null)
   runNow()
+}
+function resetFilters() {
+  store.selectZhuz(null)
+  runNow()
+  input.value?.focus()
 }
 function pickFather(name) {
   store.setFather(name)

@@ -14,6 +14,7 @@ vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 import api from '../api'
 import appI18n from '../i18n/index.js'
 import { useUiStore } from '../stores/ui'
+import { useAuthStore } from '../stores/auth'
 import SearchOverlay from '../components/shell/SearchOverlay.vue'
 
 const Blank = { template: '<div />' }
@@ -114,9 +115,7 @@ describe('SearchOverlay window', () => {
     ])
     expect(wrapper.find('input.father-input').attributes('placeholder')).toBe('уточнит поиск')
     expect(document.activeElement).toBe(input.element)
-    expect(wrapper.find('.hint').text()).toBe(
-      'Клик по результату раскрывает дерево до этого человека и выделяет его линию.',
-    )
+    expect(wrapper.find('.hint').exists()).toBe(false)
   })
 
   it('says «20+» and marks the tally partial when the server truncated', async () => {
@@ -140,6 +139,9 @@ describe('SearchOverlay window', () => {
     const input = await open()
     await type(input, 'Құсайын')
     expect(wrapper.find('.found').text()).toBe('Найдено 3 · ищет и по вариантам имени')
+    expect(wrapper.find('.hint').text()).toBe(
+      'Клик по результату раскрывает дерево до этого человека и выделяет его линию.',
+    )
     const tally = wrapper.findAll('.tally button').map((b) => b.text())
     expect(tally).toEqual(['Сақаба ×2', 'Бүркітбай'])
     expect(wrapper.find('.tally').text()).toContain('Отец:')
@@ -263,7 +265,7 @@ describe('SearchOverlay window', () => {
     searchAnswer = () => []
     const input = await open()
     await type(input, 'Жоқ')
-    expect(wrapper.find('.empty').text()).toBe('Никого не нашли')
+    expect(wrapper.find('.nothing__title').text()).toBe('Никого не нашли: «Жоқ»')
   })
 
   it('the × button closes and reopening starts empty', async () => {
@@ -337,5 +339,96 @@ describe('SearchOverlay keyboard', () => {
     await flushPromises()
     expect(searchCalls()).toHaveLength(0)
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+})
+
+describe('before anything is typed', () => {
+  const zhuz = (i) => wrapper.findAll('.zhuz')[i]
+
+  it('offers the zhuz; choosing one lists its rus as links into the tree', async () => {
+    ZHUZ[0].children_count = 0
+    ZHUZ[1].children_count = 2
+    await open()
+    expect(wrapper.findAll('.zhuz').map((b) => b.findAll('span').map((x) => x.text()).join(' '))).toEqual(['Ұлы жүз пока не заполнен', 'Орта жүз родов: 2'])
+    await zhuz(1).trigger('click')
+    await flushPromises()
+    expect(zhuz(1).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('select')[0].element.value).toBe('86')
+    expect(wrapper.findAll('.ru').map((a) => [a.text(), a.attributes('href')])).toEqual([
+      ['Керей', '/tree/3'], ['Найман', '/tree/4'], ['Открыть в дереве: Орта жүз', '/tree/86'],
+    ])
+    expect(searchCalls()).toHaveLength(0)
+    await zhuz(1).trigger('click')
+    expect(wrapper.find('.ru').exists()).toBe(false)
+    expect(wrapper.findAll('select')[0].element.value).toBe('')
+  })
+
+  it('opening a ru closes the window', async () => {
+    await open()
+    await zhuz(1).trigger('click')
+    await flushPromises()
+    await wrapper.find('.ru').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/tree/3')
+    expect(ui.searchOpen).toBe(false)
+  })
+
+  it('an empty zhuz and a failed load say different things; retry works', async () => {
+    await open()
+    const ok = api.get.getMockImplementation()
+    api.get.mockImplementation(async (url, o) => (url === '/persons/85/children' ? { data: [] } : url === '/persons/86/children' ? Promise.reject(new Error('net')) : ok(url, o)))
+    await zhuz(0).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.branches__rus').text()).toContain('роды пока не добавлены')
+    await zhuz(1).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.branches__rus').text()).toContain('Не удалось загрузить роды')
+    api.get.mockImplementation(ok)
+    await wrapper.find('.branches__retry').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.ru')).toHaveLength(3)
+  })
+
+  it('gives way to the results and comes back when the field is cleared', async () => {
+    searchAnswer = () => KUSAIYN
+    const input = await open()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('.branches').exists()).toBe(false)
+    await type(input, '')
+    expect(wrapper.find('.branches').exists()).toBe(true)
+  })
+
+  it('shows nothing extra when the zhuz could not be loaded', async () => {
+    api.get.mockRejectedValue(new Error('net'))
+    await open()
+    expect(wrapper.find('.branches').exists()).toBe(false)
+  })
+})
+
+describe('nothing found', () => {
+  it('repeats what was asked; resetting the filters searches again', async () => {
+    searchAnswer = (p) => (p.zhuz_id ? [] : KUSAIYN)
+    const input = await open()
+    await wrapper.findAll('.zhuz')[1].trigger('click')
+    await flushPromises()
+    await type(input, 'Құсайын')
+    expect(wrapper.find('.nothing__title').text()).toBe('Никого не нашли: «Құсайын» · Орта жүз')
+    expect(wrapper.find('.nothing').text()).toContain('қ и к')
+    expect(wrapper.find('.nothing a').exists()).toBe(false)
+    await wrapper.find('.nothing button').trigger('click')
+    await flushPromises()
+    expect(searchCalls().at(-1)[1].params).toEqual({ q: 'Құсайын' })
+    expect(wrapper.findAll('.result-card')).toHaveLength(3)
+    expect(document.activeElement).toBe(input.element)
+  })
+
+  it('offers to add a person only to a signed-in user', async () => {
+    searchAnswer = () => []
+    const input = await open()
+    await type(input, 'Әбіл')
+    expect(wrapper.find('.nothing__actions').exists()).toBe(false)
+    useAuthStore().token = 'x'
+    await type(input, 'Әбілқ')
+    expect(wrapper.find('.nothing a').attributes('href')).toBe('/person/new')
   })
 })
