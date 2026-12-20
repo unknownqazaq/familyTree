@@ -106,8 +106,19 @@ describe('TreeCanvas columns (Tree A)', () => {
     expect(order.indexOf('tree-canvas__labels')).toBeGreaterThan(order.indexOf('tree-canvas__scene'))
     expect(w.findAll('.tree-canvas__labels .tree-canvas__generation')).toHaveLength(layoutFor(6).columns.length)
     // the label strip carries its band's fill so pills panned under it are hidden
-    const fills = w.findAll('.tree-canvas__generation').map((l) => l.classes().includes('tree-canvas__generation--fill'))
-    expect(fills).toEqual(layoutFor(6).columns.map((c) => c.band))
+    const cells = w.findAll('.tree-canvas__generation')
+    expect(cells.map((l) => l.classes().includes('tree-canvas__generation--fill'))).toEqual(
+      layoutFor(6).columns.map((c) => c.band),
+    )
+    // the outcome, not just the class: each cell carries its own opaque background
+    // inline (--strip-bg, read by the single .tree-canvas__generation rule), so no
+    // cascade order between rules can drop the band tint
+    layoutFor(6).columns.forEach((c, i) => {
+      const bg = cells[i].element.style.getPropertyValue('--strip-bg')
+      expect(bg).toContain('var(--tree-bg)')
+      if (c.band) expect(bg).toContain('var(--tree-band)')
+      else expect(bg).not.toContain('var(--tree-band)')
+    })
   })
 
   it('draws the edges as brackets without curves', () => {

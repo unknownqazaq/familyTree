@@ -65,7 +65,7 @@
         :key="`gen-${c.depth}`"
         class="tree-canvas__generation"
         :class="{ 'tree-canvas__generation--fill': c.band }"
-        :style="{ ...c.style, height: `${LAYOUT.labelStripH}px` }"
+        :style="{ ...c.style, height: `${LAYOUT.labelStripH}px`, '--strip-bg': c.band ? BAND_STRIP_BG : PLAIN_STRIP_BG }"
       >
         {{ t('tree.generation', { n: c.depth + 1 }) }}
       </div>
@@ -88,6 +88,9 @@ import { LAYOUT, fitToBox, focusBox, nextFocusId } from '../../utils/treeLayout.
 const EMPTY_LAYOUT = { nodes: [], edges: [], columns: [], bounds: { x: 0, y: 0, w: 0, h: 0 } }
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
 const FIT_ANIMATION_MS = 250
+/** Label strip cells are opaque (pills slide under them); a banded column keeps its tint. */
+const PLAIN_STRIP_BG = 'var(--tree-bg)'
+const BAND_STRIP_BG = 'linear-gradient(var(--tree-band), var(--tree-band)), var(--tree-bg)'
 const ARROW_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
 const props = defineProps({
@@ -480,9 +483,7 @@ defineExpose({ fit })
   background: var(--tree-band);
 }
 
-.tree-canvas__generation--fill {
-  background: linear-gradient(var(--tree-band), var(--tree-band)), var(--tree-bg);
-}
+
 
 .tree-canvas__generation {
   position: absolute;
@@ -490,8 +491,9 @@ defineExpose({ fit })
   box-sizing: border-box;
   padding-top: 14px; /* label at top 14, as on the board; height = LAYOUT.labelStripH */
   overflow: hidden;
-  /* opaque, so pills under the strip do not show through */
-  background: var(--tree-bg);
+  /* --strip-bg inline (PLAIN_STRIP_BG / BAND_STRIP_BG): opaque, so pills under
+     the strip do not show through; one rule, so no cascade order can drop the tint */
+  background: var(--strip-bg, var(--tree-bg));
   font-family: var(--font);
   font-size: 12px;
   font-weight: 600;
