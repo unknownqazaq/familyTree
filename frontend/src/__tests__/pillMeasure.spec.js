@@ -5,7 +5,7 @@ function fakeDoc({ ctx = true, fonts } = {}) {
   const context = {
     font: '',
     measureText: vi.fn(function measureText(text) {
-      return { width: text.length * (this.font.startsWith('600 13px') ? 8 : 6) }
+      return { width: text.length * (this.font.startsWith('600 14px') ? 8 : 6) }
     }),
   }
   return {
@@ -20,7 +20,7 @@ function fakeDoc({ ctx = true, fonts } = {}) {
 describe('pillFonts', () => {
   it('builds canvas fonts from PILL and the --font family', () => {
     expect(pillFonts("'Golos Text', sans-serif")).toEqual({
-      label: "600 13px 'Golos Text', sans-serif",
+      label: "600 14px 'Golos Text', sans-serif",
       count: "600 12px 'Golos Text', sans-serif",
       badge: "600 10px 'Golos Text', sans-serif",
     })
@@ -48,7 +48,7 @@ describe('createPillMeasure', () => {
     const doc = fakeDoc({ fonts: { load: vi.fn(() => loaded) } })
     const m = createPillMeasure(doc)
     m.measureText('Алаш', 'label')
-    expect(doc.fonts.load).toHaveBeenCalledWith("600 13px 'Golos Text', system-ui, sans-serif", FONT_SAMPLE)
+    expect(doc.fonts.load).toHaveBeenCalledWith("600 14px 'Golos Text', system-ui, sans-serif", FONT_SAMPLE)
     expect(FONT_SAMPLE).toMatch(/Ә/)
     release()
     await m.ready

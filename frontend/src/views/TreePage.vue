@@ -285,7 +285,7 @@ const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWid
 const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
 const isPhone = ref(Boolean(phoneQuery?.matches))
 
-// Generation labels sit ~20px above the top pills, hence the larger top inset.
+// Generation labels are pinned to the canvas top (top 14, 16px line), hence the larger top inset.
 // Phone right: clears the FAB (56 + 16 margin + 8). Desktop bottom: clears the
 // legend (bottom-left) and the FAB (bottom-right).
 const insets = computed(() => {

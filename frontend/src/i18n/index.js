@@ -123,6 +123,7 @@ export const messages = {
       showAncestors: 'Show ancestors',
       motherOf: '{name} — branch mother',
       branchMother: 'branch mother',
+      branchMotherSuffix: '— branch mother',
       noSonsYet: 'no sons yet',
       actions: {
         profile: 'Profile',
@@ -483,6 +484,7 @@ export const messages = {
       showAncestors: 'Показать предков',
       motherOf: '{name} — мать ветки',
       branchMother: 'мать ветки',
+      branchMotherSuffix: '— мать ветки',
       noSonsYet: 'сыновей пока нет',
       actions: {
         profile: 'Профиль',
@@ -843,6 +845,7 @@ export const messages = {
       showAncestors: 'Ата-бабаларды көрсету',
       motherOf: '{name} — бұтақ анасы',
       branchMother: 'бұтақ анасы',
+      branchMotherSuffix: '— бұтақ анасы',
       noSonsYet: 'ұлдары әзірге жоқ',
       actions: {
         profile: 'Профиль',

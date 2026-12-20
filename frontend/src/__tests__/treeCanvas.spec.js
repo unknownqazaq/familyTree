@@ -6,7 +6,7 @@ import { messages } from '../i18n/index.js'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
 import { computeVisibleNodes } from '../utils/treeAccordion.js'
-import { fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
+import { LAYOUT, fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
 import { persons, loadedParentIds } from './fixtures/shejireTree.js'
 
 const personById = buildPersonById(persons)
@@ -62,6 +62,49 @@ describe('TreeCanvas rendering', () => {
     const style = pill(mountCanvas({ layout, selectedId: 4 }), 6).attributes('style')
     expect(style).toContain(`left: ${n.x}px`)
     expect(style).toContain(`top: ${n.y - n.h / 2}px`)
+  })
+})
+
+describe('TreeCanvas columns (Tree A)', () => {
+  it('draws a band per column, every other one filled', () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    const bands = w.findAll('.tree-canvas__band')
+    expect(bands).toHaveLength(layout.columns.length)
+    expect(bands.map((b) => b.classes().includes('tree-canvas__band--fill'))).toEqual(layout.columns.map((c) => c.band))
+  })
+
+  it('keeps bands and generation labels out of the scene, following the horizontal pan only', async () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    stubViewportSize(w, 800, 600)
+    w.vm.fit()
+    await nextTick()
+    const sel = layout.nodes.find((n) => n.id === 6)
+    const exp = fitToBox(focusBox(layout, 6), { width: 800, height: 600 }, INSETS, undefined, {
+      x: sel.x + sel.w / 2,
+      y: sel.y,
+    })
+    const c = layout.columns[1]
+    const left = `left: ${(c.x - LAYOUT.colGap / 2) * exp.scale + exp.panX}px`
+    const width = `width: ${(c.w + LAYOUT.colGap) * exp.scale}px`
+    const label = w.findAll('.tree-canvas__generation')[1]
+    const band = w.findAll('.tree-canvas__band')[1]
+    for (const el of [label, band]) {
+      expect(el.element.closest('.tree-canvas__scene')).toBeNull()
+      expect(el.attributes('style')).toContain(left)
+      expect(el.attributes('style')).toContain(width)
+      expect(el.attributes('style')).not.toContain('top:')
+    }
+    expect(label.text()).toBe(`Generation ${c.depth + 1}`)
+  })
+
+  it('draws the edges as brackets without curves', () => {
+    const layout = layoutFor(6)
+    const w = mountCanvas({ layout, selectedId: 6 })
+    const ds = w.findAll('svg path').map((p) => p.attributes('d'))
+    expect(ds.length).toBeGreaterThan(0)
+    ds.forEach((d) => expect(d).not.toContain('C'))
   })
 })
 

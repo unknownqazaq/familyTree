@@ -33,7 +33,8 @@ export function buildPathIds(selectedId, personById) {
  * @property {number} depth  generation index: number of non-wives above
  * @property {number|'collapsed'|null} parentId  for sons of a wife: her husband
  * @property {'selected'|'path'|'branch'|'leaf'|'collapsed'|'mother'} kind
- * @property {number|null} childCount  children count if loaded, else null;
+ * @property {number|null} childCount  children count: from the loaded
+ *   lists when all are loaded, else the API's `children_count`, else null;
  *   for a husband, the number of sons over all his groups
  * @property {boolean} hasChildren
  * @property {object|null} person
@@ -57,6 +58,9 @@ export function effectiveSelectedId(selectedId, personById) {
   if (!p) return selectedId
   return isWife(p) && personById.has(p.parent_id) ? p.parent_id : selectedId
 }
+
+/** The API's `children_count` (visible children; a husband: sons through wives), if sent. */
+const apiCount = (person) => (Number.isInteger(person?.children_count) ? person.children_count : null)
 
 /**
  * Visible nodes in display order. A wife is not a column: under an open
@@ -96,14 +100,18 @@ export function computeVisibleNodes({
     const childIds = childIdsOf(id)
     const sons = childIds.filter((c) => !isWife(personById.get(c)))
     const wives = childIds.filter((c) => isWife(personById.get(c)))
-    const hasChildren = person.has_children === true || childIds.length > 0
+    const hasChildren = person.has_children === true || childIds.length > 0 || apiCount(person) > 0
     let kind = 'leaf'
     if (id === focusId && hasSelection) kind = 'selected'
     else if (pathSet.has(id)) kind = 'path'
     else if (hasChildren) kind = 'branch'
 
+    // Loaded lists first: they follow optimistic adds/removes, which the
+    // server's count (fetched with the person) does not.
     const allLoaded = loadedParentIds.has(id) && wives.every(wifeLoaded)
-    const childCount = allLoaded ? sons.length + wives.reduce((n, w) => n + childIdsOf(w).length, 0) : null
+    const childCount = allLoaded
+      ? sons.length + wives.reduce((n, w) => n + childIdsOf(w).length, 0)
+      : apiCount(person)
 
     const node = { id, label: person.name, depth, parentId, kind, childCount, hasChildren, person }
     if (motherId != null) node.motherId = motherId
@@ -123,8 +131,8 @@ export function computeVisibleNodes({
         depth: depth + 1,
         parentId: id,
         kind: 'mother',
-        childCount: loaded ? wifeChildIds.length : null,
-        hasChildren: wife.has_children === true || wifeChildIds.length > 0,
+        childCount: loaded ? wifeChildIds.length : apiCount(wife),
+        hasChildren: wife.has_children === true || wifeChildIds.length > 0 || apiCount(wife) > 0,
         person: wife,
         selected: w === selectedId,
         onPath: pathSet.has(w),

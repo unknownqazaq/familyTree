@@ -262,3 +262,56 @@ describe('computeVisibleNodes — wives as branch-mother labels', () => {
     expect(byId(computeVisibleNodes({ ...args, collapseBeforeDepth: 4 }).nodes, 'collapsed')).toBeUndefined()
   })
 })
+
+describe('computeVisibleNodes — children_count from the API', () => {
+  const run = (list, loaded = [], selectedId = null) =>
+    computeVisibleNodes({
+      personById: buildPersonById(list),
+      childrenByParentId: buildChildrenByParentId(list),
+      rootIds: list.filter((p) => p.parent_id == null).map((p) => p.id),
+      loadedParentIds: new Set(loaded),
+      selectedId,
+    }).nodes
+
+  it('uses children_count when present', () => {
+    const nodes = run([{ id: 1, name: 'Әке', parent_id: null, has_children: true, children_count: 7 }])
+    expect(byId(nodes, 1).childCount).toBe(7)
+    expect(byId(nodes, 1).hasChildren).toBe(true)
+  })
+
+  it('falls back to › without children_count', () => {
+    const nodes = run([{ id: 1, name: 'Әке', parent_id: null, has_children: true }])
+    expect(byId(nodes, 1).childCount).toBeNull()
+    expect(byId(nodes, 1).hasChildren).toBe(true)
+  })
+
+  it('gives every visible child its own count before it is opened', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null, has_children: true, children_count: 2 },
+      { id: 2, name: 'Ұлы', parent_id: 1, has_children: true, children_count: 4 },
+      { id: 3, name: 'Інісі', parent_id: 1, has_children: false, children_count: 0 },
+    ]
+    const nodes = run(list, [1], 1)
+    expect(byId(nodes, 2).childCount).toBe(4)
+    expect(byId(nodes, 3).childCount).toBe(0)
+  })
+
+  it('a wife label takes her children_count', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null, has_children: true, children_count: 3 },
+      { id: 2, name: 'Әйел', parent_id: 1, kind: 'wife', has_children: true, children_count: 3 },
+    ]
+    const nodes = run(list, [1], 1)
+    expect(byId(nodes, 2)).toMatchObject({ kind: 'mother', childCount: 3 })
+    expect(byId(nodes, 1).childCount).toBe(3)
+  })
+
+  it('prefers the loaded list over a stale children_count (optimistic add/remove)', () => {
+    const list = [
+      { id: 1, name: 'Әке', parent_id: null, has_children: true, children_count: 1 },
+      { id: 2, name: 'Ұлы', parent_id: 1 },
+      { id: 3, name: 'Жаңа ұлы', parent_id: 1 },
+    ]
+    expect(byId(run(list, [1], 1), 1).childCount).toBe(2)
+  })
+})

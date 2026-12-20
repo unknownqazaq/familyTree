@@ -30,10 +30,17 @@
   --node-branch-bg: #d6e9e3;
   --node-branch-text: #12332f;
   --node-leaf-bg: #ffffff;
-  --node-leaf-border: #d4dedb;
+  --node-leaf-border: #cfdcd8;
   --node-leaf-text: #4b5d59;
   --node-path-border: var(--accent);
   --edge: #b9c7c3;
+
+  /* tree board «Дерево A»: canvas, column bands, bracket links, mother chip */
+  --tree-bg: var(--bg-2);
+  --tree-band: rgba(29, 92, 87, 0.045);
+  --tree-link: #b9c9c4;
+  --tree-label: var(--text-2);
+  --mother-border: #9aaca8;
 
   --danger: #c0392b;
   --danger-contrast: #ffffff;
@@ -66,6 +73,12 @@
   --node-leaf-text: #a9bbb7;
   --node-path-border: var(--accent);
   --edge: #3b4f4c;
+
+  --tree-bg: var(--bg-2);
+  --tree-band: rgba(91, 189, 178, 0.06);
+  --tree-link: #445c58;
+  --tree-label: var(--text-2);
+  --mother-border: #6f8783;
 
   --danger: #ef7a6c;
   --danger-contrast: #072321;
