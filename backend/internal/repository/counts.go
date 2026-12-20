@@ -22,7 +22,7 @@ func childrenCountSQL(v Viewer) (string, func([]int) []any) {
 		WHERE c.parent_id = ANY($1) AND c.kind = 'person' AND %s GROUP BY c.parent_id
 		UNION ALL
 		SELECT w.parent_id AS pid, COUNT(s.id) AS n, COUNT(DISTINCT w.id) AS wv FROM persons w
-		LEFT JOIN persons s ON s.parent_id = w.id AND %s
+		LEFT JOIN persons s ON s.parent_id = w.id AND s.kind = 'person' AND %s
 		WHERE w.parent_id = ANY($1) AND w.kind = 'wife' AND %s GROUP BY w.parent_id
 	) t GROUP BY pid`, c, s, w)
 	args := func(ids []int) []any {

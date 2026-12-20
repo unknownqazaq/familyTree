@@ -61,7 +61,7 @@ func eq(a, b []string) bool { return strings.Join(a, "|") == strings.Join(b, "|"
 
 func TestSearch_FatherSkipsWife(t *testing.T) {
 	f := newSearchFx(t)
-	res, err := f.r.SearchV2(SearchParams{Q: "Сақаба", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "Сақаба", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 1 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
@@ -82,7 +82,7 @@ func TestSearch_FatherSkipsWife(t *testing.T) {
 
 func TestSearch_WifeResultFatherIsHusband(t *testing.T) {
 	f := newSearchFx(t)
-	res, _ := f.r.SearchV2(SearchParams{Q: "Күн", Limit: 20}, PublicViewer())
+	res, _, _ := f.r.SearchV2(SearchParams{Q: "Күн", Limit: 20}, PublicViewer())
 	if len(res) != 1 || res[0].Father == nil || res[0].Father.ID != f.senge {
 		t.Fatalf("res = %+v", res)
 	}
@@ -93,7 +93,7 @@ func TestSearch_WifeResultFatherIsHusband(t *testing.T) {
 
 func TestSearch_ByFather(t *testing.T) {
 	f := newSearchFx(t)
-	res, err := f.r.SearchV2(SearchParams{Q: "құсайын", Father: "сақаба", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "құсайын", Father: "сақаба", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 2 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
@@ -106,7 +106,7 @@ func TestSearch_ByFather(t *testing.T) {
 
 func TestSearch_FatherOnly(t *testing.T) {
 	f := newSearchFx(t)
-	res, err := f.r.SearchV2(SearchParams{Father: "бүркіт", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Father: "бүркіт", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 1 || res[0].ID != f.qus3 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -115,12 +115,12 @@ func TestSearch_FatherOnly(t *testing.T) {
 func TestSearch_RuFilter(t *testing.T) {
 	f := newSearchFx(t)
 	ru := f.kerey
-	res, err := f.r.SearchV2(SearchParams{Q: "құсайын", RuID: &ru, Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "құсайын", RuID: &ru, Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 2 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
 	zhuz := f.orta
-	res, _ = f.r.SearchV2(SearchParams{Q: "құсайын", ZhuzID: &zhuz, Limit: 20}, PublicViewer())
+	res, _, _ = f.r.SearchV2(SearchParams{Q: "құсайын", ZhuzID: &zhuz, Limit: 20}, PublicViewer())
 	if len(res) != 3 {
 		t.Fatalf("zhuz filter: %d", len(res))
 	}
@@ -131,7 +131,7 @@ func TestSearch_HiddenAncestor(t *testing.T) {
 	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.kerey); err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.r.SearchV2(SearchParams{Q: "Сақаба", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "Сақаба", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 1 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
@@ -146,12 +146,12 @@ func TestSearch_HiddenAncestor(t *testing.T) {
 		t.Fatalf("hidden name leaked: %s", b)
 	}
 	// the owner of the hidden record sees the full chain
-	res, _ = f.r.SearchV2(SearchParams{Q: "Сақаба", Limit: 20}, UserViewer(9))
+	res, _, _ = f.r.SearchV2(SearchParams{Q: "Сақаба", Limit: 20}, UserViewer(9))
 	if res[0].Generation == nil || *res[0].Generation != 5 {
 		t.Fatalf("owner generation = %v", res[0].Generation)
 	}
 	// a father filter by a hidden name must not match
-	res, _ = f.r.SearchV2(SearchParams{Father: "Керей", Limit: 20}, PublicViewer())
+	res, _, _ = f.r.SearchV2(SearchParams{Father: "Керей", Limit: 20}, PublicViewer())
 	if len(res) != 0 {
 		t.Fatalf("father filter matched hidden: %d", len(res))
 	}
@@ -163,7 +163,7 @@ func TestSearch_FilterByHiddenRu(t *testing.T) {
 		t.Fatal(err)
 	}
 	ru := f.kerey
-	res, err := f.r.SearchV2(SearchParams{Q: "құсайын", RuID: &ru, Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "құсайын", RuID: &ru, Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 0 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
@@ -171,11 +171,11 @@ func TestSearch_FilterByHiddenRu(t *testing.T) {
 
 func TestSearch_AltName(t *testing.T) {
 	f := newSearchFx(t)
-	res, err := f.r.SearchV2(SearchParams{Q: "шаң", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "шаң", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 1 || res[0].ID != f.shany {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	res, _ = f.r.SearchV2(SearchParams{Q: "шаңия", Limit: 20}, PublicViewer())
+	res, _, _ = f.r.SearchV2(SearchParams{Q: "шаңия", Limit: 20}, PublicViewer())
 	if len(res) != 1 {
 		t.Fatalf("alt only: %d", len(res))
 	}
@@ -183,7 +183,7 @@ func TestSearch_AltName(t *testing.T) {
 
 func TestSearch_OrderAndLimit(t *testing.T) {
 	f := newSearchFx(t)
-	res, err := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 3 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
@@ -191,7 +191,7 @@ func TestSearch_OrderAndLimit(t *testing.T) {
 	if res[0].ID != f.qus3 || *res[0].Generation != 5 || *res[1].Generation != 6 || *res[2].Generation != 6 {
 		t.Fatalf("order/generations wrong: %d %d %d", *res[0].Generation, *res[1].Generation, *res[2].Generation)
 	}
-	one, _ := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 1}, PublicViewer())
+	one, _, _ := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 1}, PublicViewer())
 	if len(one) != 1 || one[0].ID != f.qus3 {
 		t.Fatalf("limit: %+v", one)
 	}
@@ -202,7 +202,7 @@ func TestSearch_NullGenerationSortsLast(t *testing.T) {
 	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.kerey); err != nil {
 		t.Fatal(err)
 	}
-	res, _ := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 20}, PublicViewer())
+	res, _, _ := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 20}, PublicViewer())
 	if len(res) != 3 || res[0].ID != f.qus3 || res[1].Generation != nil || res[2].Generation != nil {
 		t.Fatalf("unexpected: %+v", res)
 	}
@@ -211,12 +211,12 @@ func TestSearch_NullGenerationSortsLast(t *testing.T) {
 func TestSearch_LikeWildcardsEscaped(t *testing.T) {
 	f := newSearchFx(t)
 	for _, q := range []string{"_", "%", `\`, "Қ_сайын"} {
-		res, err := f.r.SearchV2(SearchParams{Q: q, Limit: 20}, PublicViewer())
+		res, _, err := f.r.SearchV2(SearchParams{Q: q, Limit: 20}, PublicViewer())
 		if err != nil || len(res) != 0 {
 			t.Fatalf("q=%q res=%d err=%v", q, len(res), err)
 		}
 	}
-	res, _ := f.r.SearchV2(SearchParams{Father: "_", Limit: 20}, PublicViewer())
+	res, _, _ := f.r.SearchV2(SearchParams{Father: "_", Limit: 20}, PublicViewer())
 	if len(res) != 0 {
 		t.Fatalf("father wildcard matched %d", len(res))
 	}
@@ -224,7 +224,7 @@ func TestSearch_LikeWildcardsEscaped(t *testing.T) {
 	if _, err := f.r.db.Exec("UPDATE persons SET name='A_b' WHERE id=$1", f.burkit); err != nil {
 		t.Fatal(err)
 	}
-	res, _ = f.r.SearchV2(SearchParams{Q: "a_b", Limit: 20}, PublicViewer())
+	res, _, _ = f.r.SearchV2(SearchParams{Q: "a_b", Limit: 20}, PublicViewer())
 	if len(res) != 1 || res[0].ID != f.burkit {
 		t.Fatalf("literal underscore: %+v", res)
 	}
@@ -232,7 +232,7 @@ func TestSearch_LikeWildcardsEscaped(t *testing.T) {
 
 func TestSearch_FatherThroughWifeInAnchor(t *testing.T) {
 	f := newSearchFx(t)
-	res, _ := f.r.SearchV2(SearchParams{Father: "сеңге", Limit: 20}, PublicViewer())
+	res, _, _ := f.r.SearchV2(SearchParams{Father: "сеңге", Limit: 20}, PublicViewer())
 	// Сеңге's direct non-wife child Шаңырақ, wife Күн, and Сақаба (via wife)
 	got := map[int]bool{}
 	for _, x := range res {
@@ -248,7 +248,7 @@ func TestSearch_HiddenFatherIsNil(t *testing.T) {
 	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.saqaba); err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.r.SearchV2(SearchParams{Q: "Құсайын", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "Құсайын", Limit: 20}, PublicViewer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,12 +271,38 @@ func TestSearch_HiddenRecordNeverReturned(t *testing.T) {
 	if _, err := f.r.db.Exec("UPDATE persons SET access='private', created_by=9 WHERE id=$1", f.kerey); err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.r.SearchV2(SearchParams{Q: "Керей", Limit: 20}, PublicViewer())
+	res, _, err := f.r.SearchV2(SearchParams{Q: "Керей", Limit: 20}, PublicViewer())
 	if err != nil || len(res) != 0 {
 		t.Fatalf("res=%d err=%v", len(res), err)
 	}
-	res, _ = f.r.SearchV2(SearchParams{Q: "Керей", Limit: 20}, UserViewer(9))
+	res, _, _ = f.r.SearchV2(SearchParams{Q: "Керей", Limit: 20}, UserViewer(9))
 	if len(res) != 1 {
 		t.Fatalf("owner: %d", len(res))
+	}
+}
+
+func TestSearch_ReportsCandidateCap(t *testing.T) {
+	f := newSearchFx(t)
+	res, capped, err := f.r.SearchV2(SearchParams{Q: "құсайын", Limit: 20}, PublicViewer())
+	if err != nil || capped || len(res) != 3 {
+		t.Fatalf("small search: capped=%v n=%d err=%v", capped, len(res), err)
+	}
+	for i := 0; i < maxSearchCandidates+1; i++ {
+		p := &models.Person{Name: "Зеддер", ParentID: &f.kerey, Access: "public", Status: "published", Kind: "person"}
+		if err := f.r.Create(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, capped, err = f.r.SearchV2(SearchParams{Q: "зеддер", Limit: 20}, PublicViewer())
+	if err != nil || !capped {
+		t.Fatalf("over-cap search: capped=%v err=%v", capped, err)
+	}
+	// exactly at the cap is not capped
+	if _, err := f.r.db.Exec("DELETE FROM persons WHERE name='Зеддер' AND id = (SELECT MAX(id) FROM persons WHERE name='Зеддер')"); err != nil {
+		t.Fatal(err)
+	}
+	_, capped, err = f.r.SearchV2(SearchParams{Q: "зеддер", Limit: 20}, PublicViewer())
+	if err != nil || capped {
+		t.Fatalf("at-cap search: capped=%v err=%v", capped, err)
 	}
 }

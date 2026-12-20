@@ -110,9 +110,9 @@ func (m *mockPersonRepo) IsEditor(personID, userID int) (bool, error) {
 	return m.editors[[2]int{personID, userID}], nil
 }
 
-func (m *mockPersonRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, error) {
+func (m *mockPersonRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error) {
 	m.lastViewer = v
-	return nil, nil
+	return nil, false, nil
 }
 func (m *mockPersonRepo) GetChildren(pid int) ([]models.Person, error) {
 	m.childrenCalls++
@@ -454,7 +454,7 @@ func TestSearch_ViewerMapping(t *testing.T) {
 	} {
 		repo := newMockRepo()
 		svc := NewPersonService(repo)
-		if _, err := svc.Search(repository.SearchParams{Q: "x"}, c.uid, c.role); err != nil {
+		if _, _, err := svc.Search(repository.SearchParams{Q: "x"}, c.uid, c.role); err != nil {
 			t.Fatal(err)
 		}
 		if repo.lastViewer != c.want {

@@ -39,15 +39,17 @@ type searchRow struct {
 // generation, path) comes from one recursive query that walks upward only
 // through records visible to v, so a hidden ancestor's name never appears and
 // generation is nil when the chain to the root is broken.
-func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchResult, error) {
+//
+// The second result reports whether more than maxSearchCandidates records
+// matched the name/father terms: the zhuz/ru filters run after that cap, so
+// when it is true some matches may have been dropped.
+func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchResult, bool, error) {
 	limit := p.Limit
 	if limit <= 0 {
 		limit = 20
 	}
-	vm, uses := v.VisibleCond("m", 6)
+	_, uses := v.VisibleCond("m", 6)
 	va, _ := v.VisibleCond("a", 6)
-	vp, _ := v.VisibleCond("p", 6)
-	vg, _ := v.VisibleCond("g", 6)
 	var father any
 	if p.Father != "" {
 		father = likeContains(p.Father)
@@ -55,19 +57,27 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 	fm := func(a string) string {
 		return fmt.Sprintf(`(LOWER(%[1]s.name) LIKE LOWER($2::text) ESCAPE '\' OR LOWER(COALESCE(%[1]s.alt_name, '')) LIKE LOWER($2::text) ESCAPE '\')`, a)
 	}
+	// cand selects the name/father matches in a stable order; n is the
+	// placeholder index of the viewer's user id.
+	cand := func(n, limit int) string {
+		vm, _ := v.VisibleCond("m", n)
+		vp, _ := v.VisibleCond("p", n)
+		vg, _ := v.VisibleCond("g", n)
+		return fmt.Sprintf(`SELECT m.* FROM persons m
+			WHERE %[1]s
+			AND ($1::text = '%%' OR LOWER(m.name) LIKE LOWER($1::text) ESCAPE '\' OR LOWER(COALESCE(m.alt_name, '')) LIKE LOWER($1::text) ESCAPE '\')
+			AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM persons p WHERE p.id = m.parent_id AND %[2]s AND (
+				(p.kind = 'person' AND %[4]s)
+				OR (p.kind = 'wife' AND EXISTS (SELECT 1 FROM persons g WHERE g.id = p.parent_id AND %[3]s AND g.kind = 'person' AND %[5]s)))))
+			ORDER BY m.name, m.id LIMIT %[6]d`, vm, vp, vg, fm("p"), fm("g"), limit)
+	}
 	q := fmt.Sprintf(`WITH RECURSIVE chain AS (
 		SELECT m.id AS rid, m.id AS id, m.parent_id, m.name, m.alt_name, m.kind, 0 AS depth
-		FROM (SELECT m.* FROM persons m
-			WHERE %[1]s
-			AND ($1::text = '%%%%' OR LOWER(m.name) LIKE LOWER($1::text) ESCAPE '\' OR LOWER(COALESCE(m.alt_name, '')) LIKE LOWER($1::text) ESCAPE '\')
-			AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM persons p WHERE p.id = m.parent_id AND %[3]s AND (
-				(p.kind = 'person' AND %[5]s)
-				OR (p.kind = 'wife' AND EXISTS (SELECT 1 FROM persons g WHERE g.id = p.parent_id AND %[4]s AND g.kind = 'person' AND %[6]s)))))
-			ORDER BY m.name, m.id LIMIT %[7]d) m
+		FROM (%[2]s) m
 		UNION ALL
 		SELECT c.rid, a.id, a.parent_id, a.name, a.alt_name, a.kind, c.depth + 1
 		FROM chain c JOIN persons a ON a.id = c.parent_id
-		WHERE %[2]s AND c.depth < 200
+		WHERE %[1]s AND c.depth < 200
 	), info AS (
 		SELECT rid,
 			COUNT(*) FILTER (WHERE kind = 'person') AS npersons,
@@ -84,11 +94,11 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 	FROM info i
 	JOIN persons m ON m.id = i.rid
 	LEFT JOIN persons f ON f.id = i.father_id
-	WHERE ($2::text IS NULL OR %[8]s)
+	WHERE ($2::text IS NULL OR %[3]s)
 		AND ($3::int IS NULL OR i.in_zhuz)
 		AND ($4::int IS NULL OR i.in_ru)
 	ORDER BY generation NULLS LAST, m.name, m.id
-	LIMIT $5`, vm, va, vp, vg, fm("p"), fm("g"), maxSearchCandidates, fm("f"))
+	LIMIT $5`, va, cand(6, maxSearchCandidates), fm("f"))
 	args := []any{likeContains(p.Q), father, p.ZhuzID, p.RuID, limit}
 	if uses {
 		args = append(args, v.UserID)
@@ -96,25 +106,34 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 	// Bounded work: a statement timeout guards against pathological queries.
 	tx, err := r.db.Beginx()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec("SET LOCAL statement_timeout = '3s'"); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var rows []searchRow
 	if err := tx.Select(&rows, q, args...); err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	// One extra candidate row tells whether the cap cut matches off.
+	capArgs := []any{likeContains(p.Q), father}
+	if uses {
+		capArgs = append(capArgs, v.UserID)
+	}
+	var found int
+	if err := tx.Get(&found, "SELECT COUNT(*) FROM ("+cand(3, maxSearchCandidates+1)+") x", capArgs...); err != nil {
+		return nil, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]models.SearchResult, len(rows))
 	persons := make([]models.Person, len(rows))
 	for i, row := range rows {
 		path := []models.PersonRef{}
 		if err := json.Unmarshal(row.PathJSON, &path); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out[i] = models.SearchResult{Person: row.Person, Generation: row.Generation, Path: path}
 		if row.FatherID != nil && row.FatherName != nil {
@@ -127,5 +146,5 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 		out[i].ChildrenCount = persons[i].ChildrenCount
 		out[i].HasChildren = persons[i].HasChildren
 	}
-	return out, nil
+	return out, found > maxSearchCandidates, nil
 }

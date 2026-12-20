@@ -15,7 +15,7 @@ type PersonRepository interface {
 	GetByID(id int) (*models.Person, error)
 	Update(person *models.Person) error
 	Delete(id int) error
-	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, error)
+	SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error)
 	GetChildren(parentID int) ([]models.Person, error)
 	GetChildrenForUser(parentID, userID int) ([]models.Person, error)
 	SetChildOrder(parentID int, ordered []int, cleared []int) error
@@ -296,8 +296,9 @@ func (s *PersonService) Delete(id, userID int, role string) error {
 	return nil
 }
 
-// Search finds persons matching the params, respecting access control.
-func (s *PersonService) Search(p repository.SearchParams, userID int, role string) ([]models.SearchResult, error) {
+// Search finds persons matching the params, respecting access control. The
+// bool reports that the candidate cap was hit (results may be incomplete).
+func (s *PersonService) Search(p repository.SearchParams, userID int, role string) ([]models.SearchResult, bool, error) {
 	return s.repo.SearchV2(p, repository.ViewerFor(userID, role))
 }
 

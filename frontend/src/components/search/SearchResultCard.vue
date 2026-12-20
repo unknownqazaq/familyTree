@@ -51,6 +51,7 @@ const pathText = computed(() => {
 <style scoped>
 .result-card {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 6px;
   padding: 14px 16px;
@@ -81,7 +82,7 @@ const pathText = computed(() => {
   font-weight: 600;
   color: var(--warn-text);
 }
-.path { font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.path { min-width: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; color: var(--text-3); }
 
 @media (prefers-reduced-motion: reduce) {
   .result-card { transition: none; }

@@ -186,3 +186,13 @@ func mustExec(t *testing.T, db *sqlx.DB, q string, a ...any) {
 		t.Fatal(err)
 	}
 }
+
+func TestCounts_WifeChildrenOnlyPersons(t *testing.T) {
+	f := newFixture(t, 0, "public")
+	// a wife nested under a wife is not a child person of the root's wife.
+	nested := &models.Person{Name: "nested", ParentID: &f.w, Access: "public", Status: "published", Kind: "wife"}
+	if err := f.repo.Create(nested); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f.repo, f.root, PublicViewer(), 2, 3)
+}

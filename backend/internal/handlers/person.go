@@ -165,15 +165,16 @@ func (h *PersonHandler) SearchPersons(c *gin.Context) {
 		if raw == "" {
 			continue
 		}
-		n, err := strconv.Atoi(raw)
-		if err != nil {
+		n64, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || n64 < 1 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid filter"})
 			return
 		}
+		n := int(n64)
 		*dst = &n
 	}
 
-	results, err := h.personService.Search(params, middleware.GetUserID(c), middleware.GetRole(c))
+	results, capped, err := h.personService.Search(params, middleware.GetUserID(c), middleware.GetRole(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "search failed"})
 		return
@@ -184,6 +185,9 @@ func (h *PersonHandler) SearchPersons(c *gin.Context) {
 
 	if len(results) > searchLimit {
 		results = results[:searchLimit]
+		capped = true
+	}
+	if capped {
 		c.Header("X-Search-Truncated", "true")
 	}
 

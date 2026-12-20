@@ -18,22 +18,23 @@ import (
 // rest nil (any other call would panic, which these tests must never reach).
 type searchRepo struct {
 	services.PersonRepository
-	got   repository.SearchParams
-	calls int
-	n     int // how many results to return (0 = none)
+	got    repository.SearchParams
+	calls  int
+	n      int // how many results to return (0 = none)
+	capped bool
 }
 
-func (m *searchRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, error) {
+func (m *searchRepo) SearchV2(p repository.SearchParams, v repository.Viewer) ([]models.SearchResult, bool, error) {
 	m.got = p
 	m.calls++
 	if m.n == 0 {
-		return nil, nil
+		return nil, m.capped, nil
 	}
 	out := make([]models.SearchResult, m.n)
 	for i := range out {
 		out[i].ID = i + 1
 	}
-	return out, nil
+	return out, m.capped, nil
 }
 
 func doSearch(t *testing.T, query string) (*httptest.ResponseRecorder, *searchRepo) {
@@ -56,7 +57,7 @@ func TestSearchPersons_RequiresQueryOrFather(t *testing.T) {
 }
 
 func TestSearchPersons_InvalidFilter(t *testing.T) {
-	for _, q := range []string{"?q=ab&zhuz_id=x", "?q=ab&ru_id=1.5"} {
+	for _, q := range []string{"?q=ab&zhuz_id=x", "?q=ab&ru_id=1.5", "?q=ab&zhuz_id=2147483648", "?q=ab&ru_id=0", "?q=ab&ru_id=-3"} {
 		w, repo := doSearch(t, q)
 		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid filter") || repo.calls != 0 {
 			t.Fatalf("%s: code=%d body=%s", q, w.Code, w.Body)
@@ -119,5 +120,18 @@ func TestSearchPersons_NotTruncatedAtLimit(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &got)
 	if len(got) != 20 || w.Header().Get("X-Search-Truncated") != "" {
 		t.Fatalf("len=%d header=%q", len(got), w.Header().Get("X-Search-Truncated"))
+	}
+}
+
+func TestSearchPersons_FlagsCandidateCap(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &searchRepo{n: 2, capped: true}
+	h := NewPersonHandler(services.NewPersonService(repo))
+	r := gin.New()
+	r.GET("/search", h.SearchPersons)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/search?q=ab", nil))
+	if w.Code != 200 || w.Header().Get("X-Search-Truncated") != "true" {
+		t.Fatalf("code=%d header=%q", w.Code, w.Header().Get("X-Search-Truncated"))
 	}
 }

@@ -86,3 +86,13 @@ describe('SearchResultCard', () => {
     expect(mountCard({ person: sakabaSon }, 'kk').find('.meta').text()).toBe('Сақаба ұлы · 13-буын · 11 бала')
   })
 })
+
+describe('SearchResultCard long path', () => {
+  // happy-dom does no layout, so assert the wrapping rules in the SFC style.
+  it('lets a long path wrap instead of overflowing the phone sheet', async () => {
+    const { default: src } = await import('../components/search/SearchResultCard.vue?raw')
+    const rule = src.match(/\.path\s*\{([^}]*)\}/)[1]
+    expect(rule).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(rule).toMatch(/min-width:\s*0/)
+  })
+})
