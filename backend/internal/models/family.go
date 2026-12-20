@@ -45,3 +45,47 @@ type FamilyMember struct {
 	// Note is the reason of a rejection. Set only for Mine.
 	Note *string `json:"note" db:"note"`
 }
+
+// Ref names a person of a save: an existing one by ID, a new one by the Key
+// that their 'add' gives them.
+type Ref struct {
+	ID  int    `json:"id,omitempty"`
+	Key string `json:"key,omitempty"`
+}
+
+// FamilyChange is one change of a family that the caller asks to save.
+type FamilyChange struct {
+	Op  string `json:"op"`  // add | change | delete | order
+	ID  int    `json:"id"`  // change, delete
+	Key string `json:"key"` // add
+	// Parent: the father or the mother for 'add', the new one for 'change' (nil:
+	// not moved), whose children they are for 'order'.
+	Parent  *Ref    `json:"parent"`
+	Name    *string `json:"name"`
+	Gender  *string `json:"gender"`
+	Kind    string  `json:"kind"`    // add
+	Private bool    `json:"private"` // add
+	// Children: 'order', all the visible children of the parent, wives first.
+	Children []Ref `json:"children"`
+}
+
+// How a step of a plan is carried out.
+const (
+	ModeDirect  = "direct"  // applied at once
+	ModeRequest = "request" // waits for a moderator; an 'add' is created as pending
+	ModeReadd   = "readd"   // applied at once, the record is submitted (again) with the request
+)
+
+// FamilyPlan is what a save does, in the order to do it.
+type FamilyPlan struct {
+	Steps []PlanStep
+}
+
+type PlanStep struct {
+	// Change is normalized: the name is trimmed, an 'add' has a kind and
+	// a gender, a 'change' has a parent only when it moves the person.
+	Change FamilyChange
+	Mode   string
+	// Access and Status of the new record, for 'add'.
+	Access, Status string
+}
