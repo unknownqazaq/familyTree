@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"errors"
+
 	"family-tree/internal/models"
 	"sort"
 
@@ -26,18 +28,34 @@ const (
 		ORDER BY sort_order NULLS LAST, name`
 )
 
-// Create inserts the person. Nobody is added under somebody new of an open
-// request (ErrInRequest): its family panel adds them into the request, so that
-// both are decided together.
-func (r *PersonRepository) Create(person *models.Person) error {
+// ErrParentNotFound means there is no such parent or the caller does not see
+// him: the two must not be told apart.
+var ErrParentNotFound = errors.New("parent not found")
+
+// Create inserts the person under a parent whom v sees. Nobody is added under
+// somebody new of an open request (ErrInRequest): its family panel adds them
+// into the request, so that both are decided together.
+func (r *PersonRepository) Create(person *models.Person, v Viewer) error {
 	if person.ParentID == nil {
 		return insertPerson(r.db, person)
 	}
 	return r.inTx(func(tx *sqlx.Tx) error {
 		// The parent is locked in a statement of its own, as in decide(): the
-		// next one sees a request that the lock has waited for.
+		// next ones see what the lock has waited for.
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR KEY SHARE", *person.ParentID); err != nil {
 			return err
+		}
+		cond, uses := v.VisibleCond("p", 2)
+		args := []any{*person.ParentID}
+		if uses {
+			args = append(args, v.UserID)
+		}
+		var seen bool
+		if err := tx.Get(&seen, "SELECT EXISTS (SELECT 1 FROM persons p WHERE p.id = $1 AND "+cond+")", args...); err != nil {
+			return err
+		}
+		if !seen {
+			return ErrParentNotFound
 		}
 		if err := lockedBy(tx, *person.ParentID); err != nil {
 			return err

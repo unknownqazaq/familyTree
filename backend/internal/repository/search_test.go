@@ -25,7 +25,7 @@ func newSearchFx(t *testing.T) *searchFx {
 	r := NewPersonRepository(db)
 	mk := func(name string, parent *int, kind string) int {
 		p := &models.Person{Name: name, ParentID: parent, Access: "public", Status: "published", Kind: kind}
-		if err := r.Create(p); err != nil {
+		if err := r.Create(p, AllViewer()); err != nil {
 			t.Fatal(err)
 		}
 		return p.ID
@@ -289,7 +289,7 @@ func TestSearch_ReportsCandidateCap(t *testing.T) {
 	}
 	for i := 0; i < maxSearchCandidates+1; i++ {
 		p := &models.Person{Name: "Зеддер", ParentID: &f.kerey, Access: "public", Status: "published", Kind: "person"}
-		if err := f.r.Create(p); err != nil {
+		if err := f.r.Create(p, AllViewer()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,14 +332,14 @@ func TestSearch_FilterBeforeCap(t *testing.T) {
 	// window before the targets if filters ran after the cap.
 	for i := 0; i < maxSearchCandidates+20; i++ {
 		p := &models.Person{Name: "Бекзат", ParentID: &f.alash, Access: "public", Status: "published", Kind: "person"}
-		if err := f.r.Create(p); err != nil {
+		if err := f.r.Create(p, AllViewer()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var inside [3]int
 	for i := range inside {
 		p := &models.Person{Name: "Бекзат", ParentID: &f.nayman, Access: "public", Status: "published", Kind: "person"}
-		if err := f.r.Create(p); err != nil {
+		if err := f.r.Create(p, AllViewer()); err != nil {
 			t.Fatal(err)
 		}
 		inside[i] = p.ID

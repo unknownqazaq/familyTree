@@ -75,7 +75,7 @@ func (h *PersonHandler) CreatePerson(c *gin.Context) {
 		Kind:        req.Kind,
 		Gender:      req.Gender,
 		AltName:     req.AltName,
-	}, middleware.GetUserID(c))
+	}, middleware.GetUserID(c), middleware.GetRole(c))
 
 	if err != nil {
 		c.JSON(personErrStatus(err), gin.H{"error": err.Error()})

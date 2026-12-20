@@ -83,15 +83,18 @@ func (f *famFx) must(err error) {
 	}
 }
 
-// add creates a person directly; parent 0 is none.
+// add creates a person directly, also under somebody of an open request (as a
+// panel does); parent 0 is none.
 func (f *famFx) add(by int, name string, parent int, access, status string) int {
 	f.t.Helper()
-	p := &models.Person{Name: name, Kind: KindPerson, Access: access, Status: status, CreatedBy: &by}
+	var parentID *int
 	if parent != 0 {
-		p.ParentID = &parent
+		parentID = &parent
 	}
-	f.must(f.repo.Create(p))
-	return p.ID
+	var id int
+	f.must(f.db.Get(&id, `INSERT INTO persons (name, parent_id, access, status, created_by, kind, gender)
+		VALUES ($1, $2, $3, $4, $5, 'person', 'm') RETURNING id`, name, parentID, access, status, by))
+	return id
 }
 
 // live creates a person whom everyone sees, not the author's own.

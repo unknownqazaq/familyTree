@@ -31,7 +31,7 @@ func (f *modFx) add(name string, parent int, kind, access, status string) int {
 	if parent != 0 {
 		p.ParentID = &parent
 	}
-	if err := f.r.Create(p); err != nil {
+	if err := f.r.Create(p, AllViewer()); err != nil {
 		f.t.Fatal(err)
 	}
 	return p.ID

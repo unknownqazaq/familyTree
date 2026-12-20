@@ -25,18 +25,24 @@ func (lockedRepo) GetByID(id int) (*models.Person, error) {
 func (lockedRepo) GetChildren(int) ([]models.Person, error)             { return nil, nil }
 func (lockedRepo) GetChildrenForUser(int, int) ([]models.Person, error) { return nil, nil }
 func (lockedRepo) WasShown(int) (bool, error)                           { return false, nil }
-func (lockedRepo) Create(*models.Person) error                          { return repository.ErrInRequest }
+func (lockedRepo) Create(*models.Person, repository.Viewer) error       { return repository.ErrInRequest }
 func (lockedRepo) Update(*models.Person, repository.Editor) error       { return repository.ErrInRequest }
 func (lockedRepo) DeleteUnpublished(int) error                          { return repository.ErrInRequest }
 func (lockedRepo) Delete(int) error                                     { return repository.ErrInRequest }
+func (lockedRepo) CanAccess(_, userID int) (bool, error)                { return userID == 1, nil }
 
 func serveLocked(t *testing.T, role, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return serveLockedAs(t, 1, role, method, path, body)
+}
+
+func serveLockedAs(t *testing.T, userID int, role, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	h := NewPersonHandler(services.NewPersonService(lockedRepo{}))
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
-		c.Set("user_id", 1)
+		c.Set("user_id", userID)
 		c.Set("role", role)
 	})
 	r.POST("/persons", h.CreatePerson)
@@ -61,5 +67,13 @@ func TestPersonInRequest_IsAConflict(t *testing.T) {
 				t.Errorf("%s %s %s: code=%d body=%s", role, c.method, c.path, w.Code, w.Body)
 			}
 		}
+	}
+}
+
+// Whoever does not see the parent is not told of his request.
+func TestCreate_UnderAHiddenParentIsNotFound(t *testing.T) {
+	w := serveLockedAs(t, 2, "user", http.MethodPost, "/persons", `{"name":"Grandson","parent_id":5}`)
+	if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != `{"error":"parent not found"}` {
+		t.Fatalf("code=%d body=%s", w.Code, w.Body)
 	}
 }

@@ -24,9 +24,10 @@ const (
 )
 
 var (
-	ErrNoteTooLong   = errors.New("note too long")
-	ErrPersonChanged = repository.ErrPersonChanged
-	ErrInRequest     = repository.ErrInRequest
+	ErrNoteTooLong    = errors.New("note too long")
+	ErrPersonChanged  = repository.ErrPersonChanged
+	ErrInRequest      = repository.ErrInRequest
+	ErrParentNotFound = repository.ErrParentNotFound
 )
 
 // CannotRevertError carries one of the Revert* reasons.

@@ -203,18 +203,20 @@ func TestCreate_NotUnderAPersonInRequest(t *testing.T) {
 	kid := f.add("Kid", head, "person", "public", "pending")
 	q := f.request(7, head, "open")
 	f.item(q, head, "add", kid)
-	for _, access := range []string{"public", "private"} {
-		if err := f.r.Create(f.child(kid, access)); !errors.Is(err, ErrInRequest) {
-			t.Errorf("%s: err = %v, want ErrInRequest", access, err)
+	for _, v := range []Viewer{UserViewer(7), AllViewer()} {
+		for _, access := range []string{"public", "private"} {
+			if err := f.r.Create(f.child(kid, access), v); !errors.Is(err, ErrInRequest) {
+				t.Errorf("%+v, %s: err = %v, want ErrInRequest", v, access, err)
+			}
 		}
 	}
 	var n int
 	if err := f.db.Get(&n, "SELECT COUNT(*) FROM persons WHERE parent_id = $1", kid); err != nil || n != 0 {
 		t.Fatalf("%d added (%v)", n, err)
 	}
-	f.must(f.r.Create(f.child(head, "public"))) // the head is published
+	f.must(f.r.Create(f.child(head, "public"), UserViewer(7))) // the head is published
 	f.db.MustExec("UPDATE change_requests SET status = 'declined' WHERE id = $1", q)
-	f.must(f.r.Create(f.child(kid, "public")))
+	f.must(f.r.Create(f.child(kid, "public"), UserViewer(7)))
 }
 
 // A request that comes while the parent is awaited is seen.
@@ -232,7 +234,7 @@ func TestCreate_WaitsForARequest(t *testing.T) {
 	tx.MustExec("UPDATE persons SET access = 'public', status = 'pending' WHERE id = $1", kid)
 	tx.MustExec(`INSERT INTO change_items (request_id, family_id, family_name, action, person_id) VALUES ($1, $2, 'Head', 'readd', $3)`, q, head, kid)
 	done := make(chan error, 1)
-	go func() { done <- f.r.Create(f.child(kid, "public")) }()
+	go func() { done <- f.r.Create(f.child(kid, "public"), UserViewer(7)) }()
 	select {
 	case err := <-done:
 		t.Fatalf("did not wait: %v", err)
@@ -242,4 +244,24 @@ func TestCreate_WaitsForARequest(t *testing.T) {
 	if err := <-done; !errors.Is(err, ErrInRequest) {
 		t.Fatalf("err = %v, want ErrInRequest", err)
 	}
+}
+
+// Whoever does not see the parent learns nothing of him, not even of his
+// request: a hidden parent is answered as one who does not exist.
+func TestCreate_UnderAHiddenParent(t *testing.T) {
+	f := newModFx(t)
+	head := f.live("Head", 0)
+	kid := f.add("Kid", head, "person", "public", "pending") // created by 7
+	f.item(f.request(7, head, "open"), head, "add", kid)
+	private := f.add("Private", head, "person", "private", "published")
+	for name, parent := range map[string]int{"locked": kid, "private": private, "missing": private + 100} {
+		if err := f.r.Create(f.child(parent, "private"), UserViewer(8)); !errors.Is(err, ErrParentNotFound) {
+			t.Errorf("%s: err = %v, want ErrParentNotFound", name, err)
+		}
+	}
+	if err := f.r.Create(f.child(kid, "private"), UserViewer(7)); !errors.Is(err, ErrInRequest) {
+		t.Errorf("the author: err = %v, want ErrInRequest", err)
+	}
+	f.db.MustExec("INSERT INTO person_editors (person_id, user_id) VALUES ($1, 8)", private)
+	f.must(f.r.Create(f.child(private, "private"), UserViewer(8)))
 }
