@@ -1,5 +1,5 @@
 <template>
-  <div :class="['result-card', { 'is-dup': duplicate, 'is-active': active }]">
+  <div :class="['result-card', { 'is-dup': duplicate, 'is-active': active, 'is-compact': compact }]">
     <span class="name-row">
       <span class="person-name">{{ displayName(person) }}</span>
       <span v-if="meta" class="meta">{{ meta }}</span>
@@ -25,6 +25,8 @@ const props = defineProps({
   duplicate: { type: Boolean, default: false },
   /** Keyboard-selected in the list. */
   active: { type: Boolean, default: false },
+  /** Picker option: smaller, the path on one line with an ellipsis. */
+  compact: { type: Boolean, default: false },
 })
 
 const { t } = useI18n()
@@ -83,6 +85,12 @@ const pathText = computed(() => {
   color: var(--warn-text);
 }
 .path { min-width: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+
+.result-card.is-compact { gap: 2px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; }
+.result-card.is-compact:hover, .result-card.is-compact.is-active { background: var(--bg-2); box-shadow: none; }
+.result-card.is-compact .person-name { font-size: 14px; }
+.result-card.is-compact .meta { font-size: 12px; }
+.result-card.is-compact .path { overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .result-card { transition: none; }

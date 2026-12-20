@@ -14,7 +14,7 @@ import api from '../api'
 import i18n from '../i18n'
 import { routes } from '../router'
 import RelationPage from '../views/RelationPage.vue'
-import SearchBar from '../components/SearchBar.vue'
+import PersonPicker from '../components/search/PersonPicker.vue'
 import { useAuthStore } from '../stores/auth'
 import { safeRemoveItem } from '../utils/storage'
 
@@ -323,7 +323,7 @@ describe('RelationPage actions', () => {
   it('selecting a person writes the query', async () => {
     await mountAt('/relation?a=1012')
     const before = api.get.mock.calls.length
-    wrapper.findAllComponents(SearchBar)[1].vm.$emit('select', { ...db.get(610) })
+    wrapper.findAllComponents(PersonPicker)[1].vm.$emit('select', { ...db.get(610) })
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ a: '1012', b: '610' })
     expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')

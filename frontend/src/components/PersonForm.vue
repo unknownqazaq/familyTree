@@ -13,7 +13,7 @@
 
     <div class="form-group">
       <label>{{ t('person.parentLabel') }}</label>
-      <SearchBar :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
+      <PersonPicker :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
       <div v-if="selectedParent" class="selected-parent">
         {{ t('person.selected') }} {{ selectedParent.name }}
         <!-- No «×» when editing: the server ignores a null parent_id on update. -->
@@ -130,7 +130,7 @@
         </div>
         <div class="form-group">
           <label>{{ t('person.parentLabel') }}</label>
-          <SearchBar :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
+          <PersonPicker :placeholder="t('search.parentPlaceholder')" @select="onParentSelect" />
           <div v-if="selectedParent" class="selected-parent">
             <span class="parent-avatar">{{ selectedParent.name.charAt(0).toUpperCase() }}</span>
             <span class="parent-name">{{ selectedParent.name }}</span>
@@ -254,7 +254,7 @@
 <script setup>
 import { ref, reactive, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import SearchBar from './SearchBar.vue'
+import PersonPicker from './search/PersonPicker.vue'
 import { isWife } from '../utils/lineage'
 
 const props = defineProps({

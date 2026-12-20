@@ -5,7 +5,7 @@
     <section class="card relation__picker">
       <div v-for="key in ['a', 'b']" :key="key" class="relation__field" :class="`relation__field--${key}`">
         <span class="relation__label" aria-hidden="true">{{ t(key === 'a' ? 'relation.first' : 'relation.second') }}</span>
-        <SearchBar
+        <PersonPicker
           v-model="slots[key].text"
           :label="t(key === 'a' ? 'relation.first' : 'relation.second')"
           :placeholder="t('search.overlayPlaceholder')"
@@ -97,7 +97,7 @@ import { buildLineage, displayName, isWife } from '../utils/lineage'
 import { computeRelation } from '../utils/relation'
 import { parseId } from '../utils/treeNav'
 import { shareLink } from '../utils/share'
-import SearchBar from '../components/SearchBar.vue'
+import PersonPicker from '../components/search/PersonPicker.vue'
 import RelationTable from '../components/relation/RelationTable.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
