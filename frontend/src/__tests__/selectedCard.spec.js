@@ -74,6 +74,15 @@ describe('SelectedCard content', () => {
     wrapper.unmount()
     expect(mountCard({ loading: true }).find('[role="progressbar"]').exists()).toBe(true)
   })
+
+  it('shows the shape of the card while nobody is loaded yet, not an empty sheet', () => {
+    expect(mountCard({ loading: true }).find('.selected-card__skeleton').exists()).toBe(false)
+    wrapper.unmount()
+    const w = mountCard({ person: null, loading: true })
+    expect(w.find('.selected-card__skeleton').exists()).toBe(true)
+    wrapper.unmount()
+    expect(mountCard({ person: null, error: 'not found' }).find('.selected-card__skeleton').exists()).toBe(false)
+  })
 })
 
 describe('SelectedCard error state', () => {
