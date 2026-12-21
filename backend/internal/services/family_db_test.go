@@ -382,6 +382,20 @@ func TestSave_Source(t *testing.T) {
 	}
 	_, err := f.svc.Save(head, f.family(head, uAuthor).Version, strp(long+"ә"), nil, uAuthor, "user")
 	f.refused(err, "source_too_long", models.Ref{})
+
+	// Two panels of the author: the one that did not see the new source cannot
+	// put the old one back.
+	stale := f.family(head, uAuthor).Version
+	source(strp("Newer"), opRename(a))
+	if _, err := f.svc.Save(head, stale, strp(long), []models.FamilyChange{opRename(a)}, uAuthor, "user"); !errors.Is(err, repository.ErrFamilyChanged) {
+		t.Errorf("stale source: %v", err)
+	}
+	// Somebody else's request is not part of the version of the author.
+	other := f.family(head, uOther).Version
+	source(strp("Newest"), opRename(a))
+	if f.family(head, uOther).Version != other {
+		t.Error("another author's source changed the version")
+	}
 }
 
 func TestSave_GrandchildrenJoin(t *testing.T) {

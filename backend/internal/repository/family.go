@@ -74,7 +74,7 @@ func loadFamily(q sqlx.Ext, id int, v Viewer) (*models.Family, error) {
 			return nil, err
 		}
 	}
-	f.Version, err = familyVersion(members, f.Changes)
+	f.Version, err = familyVersion(members, f.Request, f.Changes)
 	return f, err
 }
 
@@ -326,9 +326,11 @@ func hideUnseen(q sqlx.Queryer, items []models.RequestItem, v Viewer) error {
 }
 
 // familyVersion changes when the caller would see another family or other
-// changes of their own. Texts such as the history are left out on purpose:
-// editing them on the person's page must not upset an open panel.
-func familyVersion(members []models.FamilyMember, changes []models.RequestItem) (string, error) {
+// changes of their own, the source of their request included: a panel that
+// sends a source it was not shown would put back an older one. Texts such as
+// the history are left out on purpose: editing them on the person's page must
+// not upset an open panel.
+func familyVersion(members []models.FamilyMember, request *models.RequestRef, changes []models.RequestItem) (string, error) {
 	type person struct {
 		ID, Children        int
 		Name, Gender, Kind  string
@@ -341,8 +343,10 @@ func familyVersion(members []models.FamilyMember, changes []models.RequestItem) 
 	}
 	var seen struct {
 		People  []person
+		Request *models.RequestRef // the caller's own
 		Changes []change
 	}
+	seen.Request = request
 	for _, m := range members {
 		seen.People = append(seen.People, person{
 			ID: m.ID, Children: m.ChildrenCount, Name: m.Name, Gender: m.Gender, Kind: m.Kind,
