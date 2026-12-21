@@ -364,7 +364,30 @@ export function focusBox(layout, selectedId) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
-/** screen = scene * scale + pan */
+/**
+ * Scene-space box around the selected node and its children: what a fit too
+ * narrow for the whole focusBox keeps on screen. Null without a selection.
+ */
+export function coreBox(layout, selectedId) {
+  const selected = selectedId == null ? null : layout.nodes.find((n) => n.id === selectedId)
+  if (!selected) return null
+  const core = layout.nodes.filter((n) => n === selected || n.parentId === selectedId)
+  const x0 = Math.min(...core.map((n) => n.x))
+  const x1 = Math.max(...core.map((n) => n.x + n.w))
+  const y0 = Math.min(...core.map((n) => n.y - n.h / 2))
+  const y1 = Math.max(...core.map((n) => n.y + n.h / 2))
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/**
+ * screen = scene * scale + pan
+ *
+ * `anchor` ({ x, y } scene point, optional `core` box from coreBox): used when
+ * even `limits.minScale` cannot fit the box. An overflowing axis is centred on
+ * the anchor; with a `core`, the horizontal axis instead keeps the core on
+ * screen: its right edge at the right inset when it fits (so the ancestors
+ * fill the room on the left), else its left edge at the left inset.
+ */
 export function fitToBox(
   box,
   viewport,
@@ -385,9 +408,19 @@ export function fitToBox(
   // on the box (so a tall-enough tree starts below insets.top, under the
   // label strip); an axis it overflows is centred on the anchor.
   const useAnchor = Boolean(anchor) && raw <= limits.minScale
-  const focusX = useAnchor && box.w * scale > availW ? anchor.x : box.x + box.w / 2
+  const overflowX = useAnchor && box.w * scale > availW
   const focusY = useAnchor && box.h * scale > availH ? anchor.y : box.y + box.h / 2
-  return { scale, panX: cx - focusX * scale, panY: cy - focusY * scale }
+  const panY = cy - focusY * scale
+  if (overflowX && anchor.core) {
+    const { core } = anchor
+    const panX =
+      core.w * scale <= availW
+        ? insets.left + availW - (core.x + core.w) * scale
+        : insets.left - core.x * scale
+    return { scale, panX, panY }
+  }
+  const focusX = overflowX ? anchor.x : box.x + box.w / 2
+  return { scale, panX: cx - focusX * scale, panY }
 }
 
 /**

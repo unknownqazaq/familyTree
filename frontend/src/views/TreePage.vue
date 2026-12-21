@@ -1,5 +1,5 @@
 <template>
-  <div class="tree-page" :class="{ 'tree-page--crumbs': hasCrumbs }" :style="{ '--sheet-h': `${SHEET_H}px` }">
+  <div class="tree-page" :class="{ 'tree-page--crumbs': hasCrumbs }" :style="{ '--sheet-h': `${sheetH}px` }">
     <div v-if="showLoading" class="tree-page__status" role="status">
       <span class="tree-page__spinner" aria-hidden="true"></span>
       {{ t('tree.loading') }}
@@ -408,17 +408,31 @@ const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWid
 const phoneQuery = typeof window === 'undefined' ? null : (window.matchMedia?.(PHONE_QUERY) ?? null)
 const isPhone = ref(Boolean(phoneQuery?.matches))
 
+// Phone sheet: as high as its content (one name line: SHEET_H), measured.
+const sheetH = ref(SHEET_H)
+let sheetObserver = null
+function observeSheet(el) {
+  sheetObserver?.disconnect()
+  sheetObserver = null
+  if (!el || typeof ResizeObserver === 'undefined') return
+  sheetObserver = new ResizeObserver(() => {
+    const h = Math.round(el.offsetHeight)
+    if (isPhone.value && h > 0 && h !== sheetH.value) sheetH.value = h
+  })
+  sheetObserver.observe(el)
+}
+
 // Desktop right: the card (210) + its margin (24) + air, so the rightmost
 // column is not under it.
 const CARD_INSET_RIGHT = 210 + 24 + 16
 // Top: the «N колено» label strip (LAYOUT.labelStripH) plus a little air, so
-// a fitted tree starts below the labels. Phone right: clears the FAB (56 + 16
-// margin + 8). Desktop bottom: clears the legend (bottom-left) and the FAB
-// (bottom-right).
+// a fitted tree starts below the labels. The phone keeps its narrow width for
+// the tree: the FAB floats over its bottom-right corner. Desktop bottom: clears
+// the legend (bottom-left) and the FAB (bottom-right).
 const LABEL_STRIP_INSET = LAYOUT.labelStripH + 8
 const insets = computed(() => {
   if (isPhone.value) {
-    return { top: LABEL_STRIP_INSET, right: 80, bottom: cardVisible.value ? SHEET_H + 16 : 16, left: 16 }
+    return { top: LABEL_STRIP_INSET, right: 16, bottom: cardVisible.value ? sheetH.value + 16 : 16, left: 16 }
   }
   return { top: LABEL_STRIP_INSET, right: cardVisible.value ? CARD_INSET_RIGHT : 24, bottom: 80, left: 24 }
 })
@@ -430,7 +444,9 @@ const hasSideBranches = computed(() =>
 )
 
 const collapseBeforeDepth = computed(() => {
-  if (showAllAncestors.value) return 0
+  // The phone shows the whole line: the screen goes to the selection and its
+  // children (fitToBox's core), the ancestors are a swipe away.
+  if (showAllAncestors.value || isPhone.value) return 0
   const { left, right } = insets.value
   // generations on the path (wives are not generations): the focus depth + 1
   const focusDepth = model0.value.nodes.find((n) => n.id === focusId.value && n.kind !== 'mother')?.depth ?? -1
@@ -618,6 +634,7 @@ function closeFamily(toTree = false) {
  * was selected meanwhile): the card takes the focus, once its person is there.
  */
 const cardRef = ref(null)
+watch(() => cardRef.value?.$el, observeSheet)
 let refocusCard = false
 const panelShown = computed(() => familyId.value != null && draftOf(route) !== closedDraft.value)
 watch(panelShown, (shown, was) => {
@@ -745,6 +762,7 @@ onBeforeUnmount(() => {
   stopBeforeEach()
   stopFamilyOrigin()
   phoneQuery?.removeEventListener?.('change', onPhoneQueryChange)
+  sheetObserver?.disconnect()
   window.removeEventListener('resize', onResize)
   cancelAnimationFrame(resizeFrame)
   clearTimeout(toastTimer)
@@ -754,7 +772,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* --sheet-h (phone sheet height) comes from SHEET_H in utils/treeNav.js via the inline style. */
+/* --sheet-h: the phone sheet's measured height (SHEET_H in utils/treeNav.js until measured), inline. */
 .tree-page {
   position: relative;
   /* the header's 1px bottom border is outside --header-h */

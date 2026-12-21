@@ -12,6 +12,7 @@ import { messages } from '../i18n/index.js'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
+import { SHEET_H } from '../utils/treeNav'
 import TreePage from '../views/TreePage.vue'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import FamilyPanel from '../components/family/FamilyPanel.vue'
@@ -509,9 +510,9 @@ describe('TreePage load errors', () => {
 })
 
 describe('TreePage sheet height', () => {
-  it('exposes SHEET_H as the --sheet-h custom property', async () => {
+  it('starts --sheet-h at SHEET_H, until the sheet is measured', async () => {
     await mountAt('/tree')
-    expect(wrapper.find('.tree-page').element.style.getPropertyValue('--sheet-h')).toBe('168px')
+    expect(wrapper.find('.tree-page').element.style.getPropertyValue('--sheet-h')).toBe(`${SHEET_H}px`)
   })
 })
 
@@ -968,6 +969,17 @@ describe('TreePage — several open branches', () => {
       await navigate('/tree/6')
       expect(shown('collapsed')).toBe(false)
       expect([shown(30), shown(100)]).toEqual([true, true])
+    })
+
+    it('a phone shows the whole line: no folded ancestors, every generation is a column', async () => {
+      const matchMedia = window.matchMedia
+      window.matchMedia = (q) => ({ matches: q.includes('max-width: 640px'), addEventListener() {}, removeEventListener() {} })
+      onTestFinished(() => { window.matchMedia = matchMedia })
+      await mountAt('/tree/6')
+      expect(shown('collapsed')).toBe(false)
+      const layout = wrapper.findComponent(TreeCanvas).props('layout')
+      expect(layout.nodes.some((n) => n.kind === 'collapsed')).toBe(false)
+      expect(layout.nodes.find((n) => n.id === 6).depth).toBe(layout.columns.length - 2)
     })
   })
 })

@@ -6,6 +6,7 @@ import {
   PILL,
   chooseCollapseDepth,
   collapsedColumnW,
+  coreBox,
   edgePath,
   estimateMotherWidth,
   estimatePillWidth,
@@ -309,6 +310,50 @@ describe('fitToBox', () => {
     })
     expect(r.scale).toBe(1)
     expect(r.panX).toBe(0)
+  })
+
+  // A phone with the whole line: the box (ancestors far to the left) overflows.
+  const WIDE = { x: -3000, y: 0, w: 3600, h: 300 }
+  const PHONE = { width: 390, height: 600 }
+  const SIDES = { top: 0, right: 16, bottom: 0, left: 16 }
+
+  it('puts a core that fits at the right inset, so the ancestors fill the left', () => {
+    const core = { x: 100, y: 0, w: 400, h: 300 }
+    const r = fitToBox(WIDE, PHONE, SIDES, undefined, { x: 150, y: 150, core })
+    expect(r.scale).toBe(0.75)
+    expect((core.x + core.w) * r.scale + r.panX).toBe(390 - 16)
+    expect(core.x * r.scale + r.panX).toBeGreaterThanOrEqual(16)
+    // the vertical axis is unchanged: the box fits, so it is centred
+    expect(r.panY).toBe(fitToBox(WIDE, PHONE, SIDES, undefined, { x: 150, y: 150 }).panY)
+  })
+
+  it('puts a core wider than the screen at the left inset: the selection first', () => {
+    const core = { x: 100, y: 0, w: 900, h: 300 }
+    const r = fitToBox(WIDE, PHONE, SIDES, undefined, { x: 150, y: 150, core })
+    expect(core.x * r.scale + r.panX).toBe(16)
+  })
+
+  it('ignores the core when the box fits', () => {
+    const box = { x: 0, y: 0, w: 400, h: 300 }
+    const r = fitToBox(box, PHONE, SIDES, undefined, { x: 5, y: 5, core: { x: 300, y: 0, w: 100, h: 50 } })
+    expect(r).toEqual(fitToBox(box, PHONE, SIDES))
+  })
+})
+
+describe('coreBox', () => {
+  it('is the selected node with its children', () => {
+    const layout = layoutFor(6)
+    const sel = layout.nodes.find((n) => n.id === 6)
+    const kids = layout.nodes.filter((n) => n.parentId === 6)
+    expect(kids.length).toBeGreaterThan(0)
+    const core = coreBox(layout, 6)
+    expect(core.x).toBe(sel.x)
+    expect(core.x + core.w).toBe(Math.max(...kids.map((n) => n.x + n.w)))
+    expect(core.y).toBe(Math.min(sel.y - sel.h / 2, ...kids.map((n) => n.y - n.h / 2)))
+  })
+
+  it('is null without a selection', () => {
+    expect(coreBox(layoutFor(6), null)).toBeNull()
   })
 })
 
