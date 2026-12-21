@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
 .selected-card__skeleton {
   display: flex;
   flex-direction: column;
-  /* as high as the loaded phone card (88px inside the padding): no jump when it arrives */
+  /* on the phone as high as the loaded card (87px inside the padding): no jump when it arrives */
   gap: 6px;
 }
 .selected-card__skeleton span {
@@ -271,9 +271,10 @@ onBeforeUnmount(() => {
   animation: selected-card-pulse 1.2s ease-in-out infinite alternate;
 }
 .selected-card__skeleton-name { height: 20px; width: 45%; }
-.selected-card__skeleton-sub { height: 12px; width: 65%; }
-.selected-card__skeleton-actions { display: flex; gap: 8px; }
-.selected-card__skeleton-actions span { height: 44px; flex: 1; border-radius: var(--radius-field); }
+.selected-card__skeleton-sub { height: 11px; width: 65%; }
+/* the buttons as the card lays them out: a column here, a row on the phone */
+.selected-card__skeleton-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.selected-card__skeleton-actions span { height: 38px; border-radius: var(--radius-field); }
 @keyframes selected-card-pulse {
   from { opacity: 1; }
   to { opacity: 0.45; }
@@ -480,6 +481,8 @@ onBeforeUnmount(() => {
     flex-direction: row;
     margin-top: 12px;
   }
+  .selected-card__skeleton-actions { flex-direction: row; margin-top: 0; }
+  .selected-card__skeleton-actions span { height: 44px; flex: 1; }
   .selected-card__actions .btn {
     width: auto;
     flex: 1;
