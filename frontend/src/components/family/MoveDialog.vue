@@ -19,7 +19,8 @@
         </fieldset>
 
         <p class="move__hint">{{ hint }}</p>
-        <PersonPicker v-model="query" :label="hint" @select="pick" />
+        <!-- While busy the choice is on its way: the search may not change it. -->
+        <PersonPicker v-model="query" :label="hint" :disabled="busy" @select="pick" />
         <div v-if="picked?.id" class="move__picked">
           <p class="move__hint">{{ t('family.moveChosen') }}</p>
           <SearchResultCard :person="picked" compact />
@@ -73,9 +74,10 @@ function pick(person) {
   picked.value = person
   emit('pick')
 }
-// The name in the field no longer is the one chosen.
+// The name in the field no longer is the one chosen; typing after a choice of
+// this family means somebody else is being looked for.
 watch(query, (text) => {
-  if (picked.value?.id && text !== picked.value.name) picked.value = null
+  if (picked.value && text !== picked.value.name) picked.value = null
 })
 
 function cancel() {

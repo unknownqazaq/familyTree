@@ -375,6 +375,32 @@ describe('FamilyPanel: the list', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
   })
 
+  it('a mother chosen and then a search typed: nobody is chosen any more', async () => {
+    await open({ data: withWives() })
+    await byLabel('Удалить: Айша').trigger('click')
+    await button('Перенести всех к…').trigger('click')
+    await button('Бану', wrapper.find('.move')).trigger('click')
+    const confirm = wrapper.find('.move__actions .btn-primary')
+    expect(confirm.element.disabled).toBe(false)
+    await wrapper.find('.move input').setValue('Құм')
+    expect(confirm.element.disabled).toBe(true)
+    expect(button('Бану', wrapper.find('.move')).attributes('aria-pressed')).toBe('false')
+  })
+
+  it('while the children are being read, the search cannot change who is chosen', async () => {
+    await open()
+    let answer
+    api.get.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    await byLabel('Удалить: Берік').trigger('click')
+    await button('Перенести всех к…').trigger('click')
+    wrapper.findComponent(PersonPicker).vm.$emit('select', QUMAR)
+    await flushPromises()
+    await wrapper.find('.move__actions .btn-primary').trigger('click')
+    expect(wrapper.find('.move input').element.disabled).toBe(true)
+    answer({ data: family({ head: person(11, 'Берік'), children: [] }) })
+    await flushPromises()
+  })
+
   it('a wife is deleted once her children have another mother; a child put back holds her again', async () => {
     await open({ data: withWives() })
     await byLabel('Удалить: Айша').trigger('click')
