@@ -114,8 +114,9 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 	return person, nil
 }
 
-// maxAncestors bounds the walk of Ancestors: far more generations than a
-// shejire has, and a stop if the parent links ever formed a loop.
+// maxAncestors bounds one response of Ancestors, far more generations than a
+// shejire has; a longer chain is continued by asking from the last parent. A
+// loop in the parent links ends the walk on its own (seen).
 const maxAncestors = 1000
 
 // AncestorStop is where a chain of ancestors broke off: the first ancestor the

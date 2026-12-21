@@ -114,7 +114,7 @@ frontend/
 | GET | `/api/persons/search?q=` | Поиск по имени |
 | GET | `/api/persons/:id` | Получить персону |
 | GET | `/api/persons/:id/children` | Дети персоны |
-| GET | `/api/persons/:id/ancestors` | Персона и её предки до корня одним ответом (`persons`, `stop`) |
+| GET | `/api/persons/:id/ancestors` | Персона и её предки одним ответом (`persons`): до корня или до скрытого предка, которого называет `stop` (`{id, status}`) |
 | POST | `/api/persons` | Создать (auth) |
 | PUT | `/api/persons/:id` | Обновить (auth) |
 | DELETE | `/api/persons/:id` | Удалить (auth) |

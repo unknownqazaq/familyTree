@@ -95,8 +95,6 @@ const section = (cls) => wrapper.find(`.profile__${cls}`)
 const chipNames = (cls) => section(cls).findAll('.chip__label').map((n) => n.text())
 const moreBtn = () => wrapper.find('button[aria-haspopup="menu"]')
 const urlCalls = (url) => api.get.mock.calls.filter(([u]) => u === url).length
-/** Requests for a chain of ancestors (GET /persons/:id/ancestors), whichever person it starts from. */
-const chainCalls = () => api.get.mock.calls.filter(([u]) => /\/ancestors$/.test(u)).length
 
 beforeEach(() => {
   safeRemoveItem('access_token')
@@ -175,12 +173,12 @@ describe('PersonProfile header and line', () => {
     await mountAt('/person/125')
     expect(wrapper.find('.lineage').text()).toContain('Не удалось загрузить линию')
     expect(wrapper.find('.profile__head').text()).not.toContain('колено')
-    const before = chainCalls()
+    const before = urlCalls('/persons/88/ancestors')
 
     fail = false
     await wrapper.find('.lineage button.lineage__retry').trigger('click')
     await flushPromises()
-    expect(chainCalls()).toBe(before + 1)
+    expect(urlCalls('/persons/88/ancestors')).toBe(before + 1)
     expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
     expect(wrapper.find('.profile__head').text()).toContain('5 колено')
   })
@@ -619,14 +617,14 @@ describe('PersonProfile across a user change', () => {
     await auth.login('u@x.kz', 'pw')
     await mountAt('/person/125')
     expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
-    const before = chainCalls()
+    const before = urlCalls('/persons/125/ancestors')
     wrapper.unmount()
     wrapper = null
 
     auth.logout()
     db.delete(89) // Абақ is private: hidden from the anonymous visitor
     await mountAt('/person/125')
-    expect(chainCalls()).toBe(before + 1)
+    expect(urlCalls('/persons/125/ancestors')).toBe(before + 1)
     expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
     expect(wrapper.find('.lineage').text()).toContain('Выше — скрытые записи')
     expect(wrapper.text()).not.toContain('Абақ')
@@ -636,14 +634,14 @@ describe('PersonProfile across a user change', () => {
     db.delete(89)
     await mountAt('/person/125')
     expect(lineNames()).toEqual(['ЕСЕНТАЙ'])
-    const before = chainCalls()
+    const before = urlCalls('/persons/125/ancestors')
     wrapper.unmount()
     wrapper = null
 
     seed([CHAIN[3]])
     await useAuthStore().login('u@x.kz', 'pw')
     await mountAt('/person/125')
-    expect(chainCalls()).toBe(before + 1)
+    expect(urlCalls('/persons/125/ancestors')).toBe(before + 1)
     expect(lineNames()).toEqual(['Алаш', 'Орта жүз', 'Керей', 'Абақ', 'ЕСЕНТАЙ'])
   })
 

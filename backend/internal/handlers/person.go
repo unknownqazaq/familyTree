@@ -51,7 +51,10 @@ func getErrStatus(err error) int {
 // GetAncestors answers GET /persons/:id/ancestors: the person, then each
 // parent up to the root, in one response. When an ancestor may not be read,
 // the chain ends before it and `stop` names it with the status GetPerson would
-// give (the client treats a 404 as hidden, anything else as an error).
+// give: 403 (not for this caller) or 404 (gone); the client takes both as
+// hidden. A chain longer than one response (maxAncestors) ends with
+// `stop: null` and a last record whose parent is not in it: the client asks
+// again from that parent.
 func (h *PersonHandler) GetAncestors(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {

@@ -80,6 +80,11 @@ func TestGetAncestors_WholeChainHasNullStop(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &body) != nil || string(body["stop"]) != "null" {
 		t.Fatalf("code=%d body=%s", w.Code, w.Body)
 	}
+	var chain []models.Person
+	if err := json.Unmarshal(body["persons"], &chain); err != nil || len(chain) != 3 ||
+		chain[0].ID != 3 || chain[1].ID != 2 || chain[2].ID != 1 {
+		t.Fatalf("persons %s", body["persons"])
+	}
 }
 
 func TestGetAncestors_PersonItselfAnswersAsGetPerson(t *testing.T) {
