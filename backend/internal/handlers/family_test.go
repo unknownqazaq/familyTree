@@ -199,6 +199,12 @@ func TestSaveFamily_Statuses(t *testing.T) {
 	refs := func(n int) string {
 		return `{"base":"v","changes":[{"op":"order","parent":{"id":5},"children":[` + strings.TrimSuffix(strings.Repeat(`{"key":"k"},`, n-1), ",") + `]}]}`
 	}
+	// An empty list reaches the repository as a save with no changes: the withdrawal.
+	withdraw := &familyRepo{}
+	if w := put(withdraw, "user", "/x/5", `{"base":"v","changes":[]}`); w.Code != 200 || withdraw.save.ID != 5 || len(withdraw.save.Ops) != 0 {
+		t.Errorf("withdraw: %d %s, saved %+v", w.Code, w.Body, withdraw.save)
+	}
+
 	for n, reached := range map[int]bool{1000: true, 1001: false} {
 		repo := &familyRepo{}
 		w := put(repo, "user", "/x/5", refs(n))
