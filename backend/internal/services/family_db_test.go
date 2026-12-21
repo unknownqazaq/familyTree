@@ -1751,6 +1751,40 @@ func TestDecide_FatherDeletedElsewhere(t *testing.T) {
 	}
 }
 
+// A moderator approves the deletion of a father on the «Удаления» tab while his
+// new son waits in a request: the son becomes a root still in the request, the
+// card says why he cannot be accepted, and the author can withdraw or name
+// another father.
+func TestDecide_FatherDeletedOnTheDeletionsTab(t *testing.T) {
+	f := newFamFx(t)
+	head, uncle := f.live("Head", 0), f.live("Uncle", 0)
+	res := f.save(head, uAuthor, opAdd("n", toID(head)), opNamed(opAdd("g", toKey("n")), "Grandchild"))
+	req, n, g := *res.RequestID, res.Created["n"], res.Created["g"]
+	f.must(f.repo.RequestDelete(head, uOther))
+	f.must(f.repo.ApproveDelete(head, f.person(head).UpdatedAt, 1))
+
+	if f.exists(head) || f.person(n).ParentID != nil || f.parentOf(g) != n || f.status(req) != "open" {
+		t.Fatal("not as after a deletion")
+	}
+	card := f.card(req)
+	father := f.on(card, "add", n)
+	f.wantItem(father, "parent_gone")
+	f.wantItem(f.on(card, "add", g), "needs", father.ID)
+	f.badSelection(req, father)
+	// Nobody else may put people under him meanwhile.
+	if _, err := f.svcPersons().Create(&models.CreatePersonParams{Name: "Other", ParentID: &n, Access: "public", Kind: "person", Gender: "m"}, uStaff, "staff"); !errors.Is(err, ErrInRequest) {
+		t.Errorf("a child under a person of a request: %v", err)
+	}
+
+	// The author names another father: the request can be accepted again.
+	f.save(uncle, uAuthor, opMove(n, toID(uncle)))
+	f.wantItem(f.on(f.card(req), "add", n), "")
+	f.must(f.svc.WithdrawRequest(req, uAuthor))
+	if f.exists(n) || f.exists(g) || f.status(req) != "withdrawn" {
+		t.Error("the withdrawal left the request's people")
+	}
+}
+
 func TestDecide_StaleCard(t *testing.T) {
 	f := newFamFx(t)
 	head := f.live("Head", 0)
