@@ -131,8 +131,10 @@ func (s *PersonService) sees(person *models.Person, userID int, role string) boo
 }
 
 // Create creates a new person owned by the given user.
-// Public-intended persons enter moderation (pending); private persons — which are
-// owner-only regardless — are published immediately and never queued. A parent
+// Public-intended persons of ordinary users enter moderation (pending); staff do
+// not review themselves, so theirs are published at once, as in the family
+// panel. Private persons — owner-only regardless — are published immediately
+// and never queued. A parent
 // whom the caller does not see is one who does not exist (ErrParentNotFound);
 // under somebody new of an open request nobody is created (ErrInRequest).
 func (s *PersonService) Create(req *models.CreatePersonParams, userID int, role string) (*models.Person, error) {
@@ -150,7 +152,7 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int, role 
 	}
 
 	status := StatusPublished
-	if access == AccessPublic {
+	if access == AccessPublic && !isStaff(role) {
 		status = StatusPending
 	}
 
