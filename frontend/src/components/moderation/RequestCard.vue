@@ -119,7 +119,7 @@ const along = ref(props.draft?.along ?? new Set())
 /** Items that came or changed after the moderator had seen the card. */
 const news = ref(props.draft?.news ?? new Set())
 /** Lines that were marked when ticked: without the mark they must not fold away from under the hand. */
-const looked = ref(new Set())
+const looked = ref(props.draft?.looked ?? new Set())
 const isUnfolded = ref(props.draft?.isUnfolded ?? false)
 /** What a tick has taken along. */
 const followed = ref('')
@@ -187,9 +187,9 @@ if (props.draft) takeFresh(props.draft)
 watch(() => props.item, (now, was) => takeFresh(was))
 
 // At once: a card may go in the same moment, with its tab.
-watch([note, picked, along, news, isUnfolded], () => {
+watch([note, picked, along, news, looked, isUnfolded], () => {
   const { version, items } = props.item
-  emit('draft', { version, items, note: note.value, picked: picked.value, along: along.value, news: news.value, isUnfolded: isUnfolded.value })
+  emit('draft', { version, items, note: note.value, picked: picked.value, along: along.value, news: news.value, looked: looked.value, isUnfolded: isUnfolded.value })
 }, { immediate: true, flush: 'sync' })
 
 const decide = (accept) => emit('decide', { accept, note: note.value.trim() })

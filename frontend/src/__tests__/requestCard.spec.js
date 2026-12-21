@@ -446,6 +446,18 @@ describe('RequestCard', () => {
     expect(described(tickOf('N13'))).not.toContain('Изменилось, пока вы смотрели заявку')
   })
 
+  it('a marked line ticked again stays in sight when the card comes back from its draft', async () => {
+    const items = idsOf(14).map((id) => rename(id, `N${id}`, `M${id}`))
+    await show(card(items))
+    await wrapper.setProps({ item: card(items.map((i) => (i.id === 13 ? { ...i, warnings: ['namesake'] } : i)), { version: 'v2' }) })
+    await tickOf('N13').setValue(true)
+    const draft = wrapper.emitted('draft').at(-1)[0]
+    wrapper.unmount()
+    await show(card(items.map((i) => (i.id === 13 ? { ...i, warnings: ['namesake'] } : i)), { version: 'v2' }), { draft })
+    expect(rows()).toHaveLength(11)
+    expect(tickOf('N13').element.checked).toBe(true)
+  })
+
   it('a marked line that is only taken along keeps its mark', async () => {
     const items = [add(1, 'Әке'), add(2, 'Бала', { needs: [1] })]
     await show(card(items))
