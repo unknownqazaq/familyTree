@@ -23,7 +23,7 @@ export const useRequestsStore = defineStore('requests', () => {
     }
   }
 
-  /** The answers are on the screen. Not told to the server, they count as new next time. */
+  /** The answers are on the screen. The server is told now; if the call fails, they count as new next time. */
   async function markSeen() {
     const mine = account
     try {

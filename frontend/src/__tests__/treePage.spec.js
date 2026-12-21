@@ -1222,13 +1222,15 @@ describe('TreePage with the family panel', () => {
       await go('/tree/6')
       await go('/tree/6/family')
       await start()
+      const steps = vi.spyOn(router.options.history, 'go')
       router.back()
       await flushPromises()
       expect(question().exists()).toBe(false)
       expect(panel().exists()).toBe(true)
       answer(saved)
       await vi.waitFor(() => expect(panel().exists()).toBe(false))
-      await new Promise((resolve) => setTimeout(resolve, 20)) // a second step back would show by now
+      await flushPromises()
+      expect(steps).toHaveBeenCalledTimes(1) // the author's own, no second step back
       expect(path()).toBe('/tree/6')
       expect(wrapper.find('.tree-page__toast').text()).toBe(SENT)
       expect(treeStore.refreshChildren).toHaveBeenCalledTimes(1)

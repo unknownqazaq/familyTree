@@ -192,6 +192,8 @@ describe('FamilyPanel: opening', () => {
     await flushPromises()
     expect(error).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
+    error.mockRestore()
+    warn.mockRestore()
     wrapper = null
   })
 
