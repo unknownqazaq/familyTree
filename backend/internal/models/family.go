@@ -1,7 +1,8 @@
 package models
 
 // Family is a person with their wives and children as one caller sees it.
-// Nothing in it, the version included, depends on records hidden from them.
+// Members, changes and the version do not depend on records hidden from them;
+// Generation is nil when one breaks the line, as in SearchResult.
 type Family struct {
 	Head  FamilyMember   `json:"head"`
 	Wives []FamilyMember `json:"wives"`
@@ -38,7 +39,8 @@ type FamilyMember struct {
 	Mine          bool `json:"mine" db:"mine"`   // creator or editor
 	Owner         bool `json:"owner" db:"owner"` // creator
 	Locked        bool `json:"locked" db:"-"`    // read only for the caller
-	// InRequest: part of an open request; for anyone but staff, of their own.
+	// InRequest: unpublished and part of an open request; for anyone but staff,
+	// of their own.
 	InRequest bool `json:"in_request" db:"in_request"`
 	// WasPublic: everyone saw it once. Set only for Mine and for staff.
 	WasPublic bool `json:"was_public" db:"was_public"`

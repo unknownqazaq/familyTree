@@ -16,6 +16,8 @@ CREATE TABLE change_requests (
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX change_requests_one_open ON change_requests (author_id, family_id) WHERE status = 'open';
+-- «Мои заявки» and the unseen count read all of an author's requests.
+CREATE INDEX change_requests_author ON change_requests (author_id);
 -- Deleting a person sets family_id to NULL here and in change_items.
 CREATE INDEX change_requests_family ON change_requests (family_id);
 
