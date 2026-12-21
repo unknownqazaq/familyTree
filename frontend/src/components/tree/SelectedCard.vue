@@ -84,6 +84,13 @@
       </div>
     </template>
 
+    <!-- Nobody to show yet: the shape of the card, not an empty white sheet. -->
+    <div v-else-if="loading" class="selected-card__skeleton" aria-hidden="true">
+      <span class="selected-card__skeleton-name"></span>
+      <span class="selected-card__skeleton-sub"></span>
+      <div class="selected-card__skeleton-actions"><span></span><span></span></div>
+    </div>
+
     <div v-if="loadError && !(person && !error)" class="selected-card__load-error" role="alert">
       <span>{{ loadError }}</span>
       <button type="button" class="selected-card__retry" @click="emit('retry')">{{ t('tree.retry') }}</button>
@@ -251,12 +258,34 @@ onBeforeUnmount(() => {
   background: var(--accent);
   animation: selected-card-progress 1.1s ease-in-out infinite;
 }
+.selected-card__skeleton {
+  display: flex;
+  flex-direction: column;
+  /* as high as the loaded phone card (88px inside the padding): no jump when it arrives */
+  gap: 6px;
+}
+.selected-card__skeleton span {
+  display: block;
+  border-radius: 7px;
+  background: var(--bg-2);
+  animation: selected-card-pulse 1.2s ease-in-out infinite alternate;
+}
+.selected-card__skeleton-name { height: 20px; width: 45%; }
+.selected-card__skeleton-sub { height: 12px; width: 65%; }
+.selected-card__skeleton-actions { display: flex; gap: 8px; }
+.selected-card__skeleton-actions span { height: 44px; flex: 1; border-radius: var(--radius-field); }
+@keyframes selected-card-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+
 @keyframes selected-card-progress {
   from { left: -40%; }
   to { left: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .selected-card__progress-bar { animation: none; left: 0; width: 100%; opacity: 0.6; }
+  .selected-card__skeleton span { animation: none; }
 }
 
 .selected-card__error {
