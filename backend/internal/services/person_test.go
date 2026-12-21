@@ -735,6 +735,20 @@ func TestCreate_PublicIsPending(t *testing.T) {
 	}
 }
 
+// Staff do not review themselves: what they add in public is published at
+// once, as in the family panel.
+func TestCreate_PublicByStaffIsPublished(t *testing.T) {
+	for _, role := range []string{"staff", "admin"} {
+		p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "T", Access: "public"}, 2, role)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", role, err)
+		}
+		if p.Status != StatusPublished || p.Access != AccessPublic {
+			t.Fatalf("%s: got %s/%s, want published/public", role, p.Status, p.Access)
+		}
+	}
+}
+
 func TestCreate_PrivateIsPublished(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
 	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "private"}, 1, "user")
