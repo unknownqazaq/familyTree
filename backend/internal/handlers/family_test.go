@@ -174,9 +174,9 @@ func TestSaveFamily_Statuses(t *testing.T) {
 		want             string
 	}{
 		{"saved", "/x/5", ok, nil, 200, `{"request_id":3,"created":{"n1":6}}`},
-		{"refused, existing", "/x/5", `{"changes":[{"op":"change","id":77,"name":"X"}]}`, nil, 400, `{"error":"bad_ref","ref":{"id":77}}`},
-		{"refused, new", "/x/5", `{"changes":[{"op":"add","key":"n1","parent":{"id":5},"name":" "}]}`, nil, 400, `{"error":"name_required","ref":{"key":"n1"}}`},
-		{"long source", "/x/5", `{"source":"` + strings.Repeat("a", 501) + `"}`, nil, 400, `{"error":"source_too_long","ref":{}}`},
+		{"refused, existing", "/x/5", `{"base":"v","changes":[{"op":"change","id":77,"name":"X"}]}`, nil, 400, `{"error":"bad_ref","ref":{"id":77}}`},
+		{"refused, new", "/x/5", `{"base":"v","changes":[{"op":"add","key":"n1","parent":{"id":5},"name":" "}]}`, nil, 400, `{"error":"name_required","ref":{"key":"n1"}}`},
+		{"long source", "/x/5", `{"base":"v","changes":[],"source":"` + strings.Repeat("a", 501) + `"}`, nil, 400, `{"error":"source_too_long","ref":{}}`},
 		{"cycle found by the database", "/x/5", ok, &repository.StepError{Ref: models.Ref{ID: 5}, Err: repository.ErrParentCycle}, 400, `{"error":"parent_is_descendant","ref":{"id":5}}`},
 		{"in another's request", "/x/5", ok, &repository.StepError{Ref: models.Ref{ID: 5}, Err: repository.ErrInRequest}, 400, `{"error":"locked","ref":{"id":5}}`},
 		{"not visible", "/x/5", ok, repository.ErrNotVisible, 403, `{"error":"access denied"}`},
@@ -184,6 +184,10 @@ func TestSaveFamily_Statuses(t *testing.T) {
 		{"failure", "/x/5", ok, errors.New("pq: secret detail"), 500, `{"error":"failed to save family"}`},
 		{"bad id", "/x/99999999999", ok, nil, 400, `{"error":"invalid id"}`},
 		{"no body", "/x/5", "", nil, 400, ""},
+		{"no base", "/x/5", `{"changes":[]}`, nil, 400, ""},
+		{"no changes: a draft is never dropped by a field left out", "/x/5", `{"base":"v"}`, nil, 400, ""},
+		{"changes null", "/x/5", `{"base":"v","changes":null}`, nil, 400, ""},
+		{"empty changes withdraw", "/x/5", `{"base":"v","changes":[]}`, nil, 200, ""},
 		{"huge body", "/x/5", `{"base":"` + strings.Repeat("a", 1<<20) + `"}`, nil, 413, `{"error":"request too large"}`},
 	} {
 		w := put(&familyRepo{err: tc.err}, "user", tc.path, tc.body)
@@ -193,7 +197,7 @@ func TestSaveFamily_Statuses(t *testing.T) {
 	}
 
 	refs := func(n int) string {
-		return `{"changes":[{"op":"order","parent":{"id":5},"children":[` + strings.TrimSuffix(strings.Repeat(`{"key":"k"},`, n-1), ",") + `]}]}`
+		return `{"base":"v","changes":[{"op":"order","parent":{"id":5},"children":[` + strings.TrimSuffix(strings.Repeat(`{"key":"k"},`, n-1), ",") + `]}]}`
 	}
 	for n, reached := range map[int]bool{1000: true, 1001: false} {
 		repo := &familyRepo{}

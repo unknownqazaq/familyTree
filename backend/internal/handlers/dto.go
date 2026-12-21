@@ -70,9 +70,11 @@ type DecisionRequest struct {
 // SaveFamilyRequest carries all the changes of a family. Base is the version of
 // the family they were made to.
 type SaveFamilyRequest struct {
-	Base    string                `json:"base"`
-	Source  *string               `json:"source"`
-	Changes []models.FamilyChange `json:"changes"`
+	Base   string  `json:"base" binding:"required"`
+	Source *string `json:"source"`
+	// Changes replace the open ones: an empty list withdraws them all, so a
+	// missing one is an error.
+	Changes []models.FamilyChange `json:"changes" binding:"required"`
 }
 
 // DecideRequestRequest is a moderator's decision of a whole change request.
