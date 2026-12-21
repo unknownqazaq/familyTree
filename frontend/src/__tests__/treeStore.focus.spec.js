@@ -5,12 +5,13 @@ import { persons as fixture, GRANDCHILD_IDS } from './fixtures/shejireTree'
 vi.mock('../api', () => ({ default: { get: vi.fn() } }))
 import api from '../api'
 import { useTreeStore } from '../stores/tree'
+import { withAncestors } from './helpers/ancestors'
 
 const notFound = () => Object.assign(new Error('x'), { response: { status: 404 } })
 let failChildrenOf
 
 function mockApi() {
-  api.get.mockImplementation(async (url) => {
+  api.get.mockImplementation(withAncestors(async (url) => {
     let m = url.match(/^\/persons\/(\d+)\/children$/)
     if (m) {
       const id = Number(m[1])
@@ -24,7 +25,7 @@ function mockApi() {
       return { data: { ...p } }
     }
     throw notFound()
-  })
+  }))
 }
 
 describe('loadFocus', () => {

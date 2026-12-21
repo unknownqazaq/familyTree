@@ -81,6 +81,7 @@ func main() {
 			persons.GET("/search", personHandler.SearchPersons)
 			persons.GET("/:id", personHandler.GetPerson)
 			persons.GET("/:id/children", personHandler.GetChildren)
+			persons.GET("/:id/ancestors", personHandler.GetAncestors)
 		}
 
 		personsAuth := api.Group("/persons")

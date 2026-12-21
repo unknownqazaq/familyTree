@@ -32,15 +32,42 @@ func (h *PersonHandler) GetPerson(c *gin.Context) {
 
 	person, err := h.personService.Get(id, middleware.GetUserID(c), middleware.GetRole(c))
 	if err != nil {
-		status := http.StatusNotFound
-		if err.Error() == "access denied" {
-			status = http.StatusForbidden
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		c.JSON(getErrStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
 	c.JSON(http.StatusOK, person)
+}
+
+// getErrStatus is how GetPerson answers a failed Get: 403 for a record the
+// caller may not see, 404 otherwise.
+func getErrStatus(err error) int {
+	if err.Error() == "access denied" {
+		return http.StatusForbidden
+	}
+	return http.StatusNotFound
+}
+
+// GetAncestors answers GET /persons/:id/ancestors: the person, then each
+// parent up to the root, in one response. When an ancestor may not be read,
+// the chain ends before it and `stop` names it with the status GetPerson would
+// give (the client treats a 404 as hidden, anything else as an error).
+func (h *PersonHandler) GetAncestors(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	chain, stop, err := h.personService.Ancestors(id, middleware.GetUserID(c), middleware.GetRole(c))
+	if err != nil {
+		c.JSON(getErrStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	resp := gin.H{"persons": chain, "stop": nil}
+	if stop != nil {
+		resp["stop"] = gin.H{"id": stop.ID, "status": getErrStatus(stop.Err)}
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 // personErrStatus maps validation errors from the person service to 400,
