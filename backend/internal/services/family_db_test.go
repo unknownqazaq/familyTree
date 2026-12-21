@@ -498,10 +498,27 @@ func TestSave_DeadlockIsAChangedFamily(t *testing.T) {
 		_, err := f.svc.Save(head, base, nil, planOps{opRename(a)}, uAuthor, "user")
 		done <- err
 	}()
-	time.Sleep(200 * time.Millisecond)
+	f.waitBlocked(tx)
 	tx.MustExec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", head)
 	if err := <-done; !errors.Is(err, ErrFamilyChanged) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// waitBlocked returns once another session waits for a lock that tx holds.
+func (f *famFx) waitBlocked(tx *sqlx.Tx) {
+	f.t.Helper()
+	var pid int
+	f.must(tx.Get(&pid, "SELECT pg_backend_pid()"))
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var blocked bool
+		f.must(f.db.Get(&blocked, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid))
+		if blocked {
+			return
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatal("nobody waits for the lock")
+		}
 	}
 }
 

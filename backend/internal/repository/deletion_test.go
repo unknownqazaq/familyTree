@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"family-tree/internal/models"
+
+	"github.com/jmoiron/sqlx"
 )
 
 func (f *modFx) deletions() []models.DeletionItem {
@@ -162,9 +164,30 @@ func (f *modFx) loseDeadlock(hold, then string, held, wanted int, write func() e
 	tx.MustExec(hold, held)
 	done := make(chan error, 1)
 	go func() { done <- write() }()
-	time.Sleep(200 * time.Millisecond)
+	waitBlocked(f.t, f.db, tx)
 	tx.MustExec(then, wanted)
 	return <-done
+}
+
+// waitBlocked returns once another session waits for a lock that tx holds.
+func waitBlocked(t *testing.T, db *sqlx.DB, tx *sqlx.Tx) {
+	t.Helper()
+	var pid int
+	if err := tx.Get(&pid, "SELECT pg_backend_pid()"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var blocked bool
+		if err := db.Get(&blocked, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody waits for the lock")
+		}
+	}
 }
 
 const lockRow = "SELECT 1 FROM persons WHERE id = $1 FOR UPDATE"
