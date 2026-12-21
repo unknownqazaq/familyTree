@@ -234,5 +234,11 @@ function formatDate(iso) {
 .recent-date {
   color: var(--text-2);
   font-size: 13px;
+  white-space: nowrap;
+}
+
+/* the date under the name: side by side, long names squeezed it into three lines */
+@media (max-width: 640px) {
+  .recent-item { flex-direction: column; align-items: flex-start; gap: 2px; }
 }
 </style>

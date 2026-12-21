@@ -6,7 +6,7 @@ import { messages } from '../i18n/index.js'
 import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import { buildChildrenByParentId, buildPersonById, buildRootIds } from '../utils/treeUtils.js'
 import { computeVisibleNodes } from '../utils/treeAccordion.js'
-import { LAYOUT, fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
+import { LAYOUT, coreBox, fitToBox, focusBox, layoutAccordion } from '../utils/treeLayout.js'
 import { persons, loadedParentIds } from './fixtures/shejireTree.js'
 
 const personById = buildPersonById(persons)
@@ -84,6 +84,7 @@ describe('TreeCanvas columns (Tree A)', () => {
     const exp = fitToBox(focusBox(layout, 6), { width: 800, height: 600 }, INSETS, undefined, {
       x: sel.x + sel.w / 2,
       y: sel.y,
+      core: coreBox(layout, 6),
     })
     const c = layout.columns[1]
     const left = `left: ${(c.x - LAYOUT.colGap / 2) * exp.scale + exp.panX}px`
@@ -227,6 +228,7 @@ describe('TreeCanvas fit', () => {
       const exp = fitToBox(focusBox(layout, 6), { width: 800, height: 600 }, INSETS, undefined, {
         x: sel.x + sel.w / 2,
         y: sel.y,
+        core: coreBox(layout, 6),
       })
       expect(sceneTransform(w)).toContain(`translate(${exp.panX}px, ${exp.panY}px) scale(${exp.scale})`)
       expect(w.find('.tree-canvas__scene').classes()).toContain('tree-canvas__scene--animate')
@@ -262,14 +264,14 @@ describe('TreeCanvas fit', () => {
     window.dispatchEvent(new MouseEvent('mouseup', {}))
   })
 
-  it('uses the selected node as anchor when even the minimum scale cannot fit the box', async () => {
+  it('anchors on the selection and its children when even the minimum scale cannot fit the box', async () => {
     const layout = layoutFor(6)
     const w = mountCanvas({ layout, selectedId: 6 })
     stubViewportSize(w, 320, 240)
     w.vm.fit()
     await nextTick()
     const sel = layout.nodes.find((n) => n.id === 6)
-    const anchor = { x: sel.x + sel.w / 2, y: sel.y }
+    const anchor = { x: sel.x + sel.w / 2, y: sel.y, core: coreBox(layout, 6) }
     const exp = fitToBox(focusBox(layout, 6), { width: 320, height: 240 }, INSETS, undefined, anchor)
     const unanchored = fitToBox(focusBox(layout, 6), { width: 320, height: 240 }, INSETS)
     expect(exp.scale).toBe(0.75)
@@ -284,6 +286,7 @@ describe('TreeCanvas fit during gestures', () => {
     return fitToBox(focusBox(layout, id), { width: 800, height: 600 }, INSETS, undefined, {
       x: sel.x + sel.w / 2,
       y: sel.y,
+      core: coreBox(layout, id),
     })
   }
   const touchEvent = (type, touches) => {
@@ -460,7 +463,7 @@ describe('TreeCanvas camera after a click', () => {
     await w.setProps({ layout: back, selectedId: 4 })
     await flushPromises()
     const sel = back.nodes.find((n) => n.id === 4)
-    const exp = fitToBox(focusBox(back, 4), { width: 1600, height: 1200 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y })
+    const exp = fitToBox(focusBox(back, 4), { width: 1600, height: 1200 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y, core: coreBox(back, 4) })
     expect(camera(w)).toEqual({ x: exp.panX, y: exp.panY, s: exp.scale })
   })
 
@@ -494,7 +497,7 @@ describe('TreeCanvas camera after a click', () => {
     await flushPromises()
     const l = w.props('layout')
     const sel = l.nodes.find((n) => n.id === 4)
-    const exp = fitToBox(focusBox(l, 4), { width: 1600, height: 1200 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y })
+    const exp = fitToBox(focusBox(l, 4), { width: 1600, height: 1200 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y, core: coreBox(l, 4) })
     expect(camera(w)).toEqual({ x: exp.panX, y: exp.panY, s: exp.scale })
   })
 
@@ -514,7 +517,7 @@ describe('TreeCanvas camera after a click', () => {
     await w.setProps({ layout: closed })
     await flushPromises()
     const sel = closed.nodes.find((n) => n.id === 6)
-    const exp = fitToBox(focusBox(closed, 6), { width: 700, height: 900 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y })
+    const exp = fitToBox(focusBox(closed, 6), { width: 700, height: 900 }, INSETS, undefined, { x: sel.x + sel.w / 2, y: sel.y, core: coreBox(closed, 6) })
     expect(camera(w)).toEqual({ x: exp.panX, y: exp.panY, s: exp.scale })
   })
 

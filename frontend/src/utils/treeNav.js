@@ -2,8 +2,11 @@
  * treeNav.js — navigation constants and helpers for the tree page.
  */
 
-/** Height of the selected-person sheet on phones (px); the canvas fit avoids it. */
-export const SHEET_H = 168
+/**
+ * Least height of the selected-person sheet on phones (px): one name line and
+ * the buttons. The sheet grows with its content; TreePage measures it.
+ */
+export const SHEET_H = 116
 
 /**
  * Where to go after deleting `person`: its parent, or the bare tree for a root.

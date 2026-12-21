@@ -1,66 +1,55 @@
 <template>
   <div class="about-view">
     <div class="about-hero card">
-      <span class="overline">ABOUT THE PLATFORM</span>
-      <h1>Preserving Genealogical Heritage</h1>
-      <p class="lead">
-        A national platform dedicated to documenting, preserving, and exploring
-        the genealogical heritage of our people across generations and regions.
-      </p>
+      <span class="overline">{{ t('aboutPage.overline') }}</span>
+      <h1>{{ t('aboutPage.title') }}</h1>
+      <p class="lead">{{ t('aboutPage.lead') }}</p>
     </div>
 
     <div class="about-sections">
       <div class="card about-section">
-        <h2>Our Mission</h2>
-        <p>
-          We believe that understanding where we come from shapes who we are.
-          This platform provides a trusted, institutional space for communities
-          to record, explore, and share family histories — from ancient lineages
-          to modern family records.
-        </p>
+        <h2>{{ t('aboutPage.missionTitle') }}</h2>
+        <p>{{ t('aboutPage.mission') }}</p>
       </div>
 
       <div class="card about-section">
-        <h2>How It Works</h2>
+        <h2>{{ t('aboutPage.howTitle') }}</h2>
         <div class="steps">
-          <div class="step" v-for="step in steps" :key="step.num">
-            <div class="step-num">{{ step.num }}</div>
+          <div v-for="i in STEPS" :key="i" class="step">
+            <div class="step-num">{{ i + 1 }}</div>
             <div>
-              <h4>{{ step.title }}</h4>
-              <p>{{ step.body }}</p>
+              <h4>{{ t(`aboutPage.steps.${i}.title`) }}</h4>
+              <p>{{ t(`aboutPage.steps.${i}.body`) }}</p>
             </div>
           </div>
         </div>
       </div>
 
       <div class="card about-section">
-        <h2>Access &amp; Privacy</h2>
-        <p>
-          Individuals can be marked as <strong>Public</strong> (visible to all) or
-          <strong>Private</strong> (visible only to registered users with access).
-          New submissions default to private and require moderator approval before publication.
-        </p>
+        <h2>{{ t('aboutPage.accessTitle') }}</h2>
+        <p>{{ t('aboutPage.access') }}</p>
       </div>
     </div>
 
     <div class="about-cta card">
-      <h2>Ready to Contribute?</h2>
-      <p>Join the community and help preserve genealogical records for future generations.</p>
+      <h2>{{ t('aboutPage.ctaTitle') }}</h2>
+      <p>{{ t('aboutPage.cta') }}</p>
       <div class="cta-actions">
-        <router-link to="/register" class="btn-primary">Create Account</router-link>
-        <router-link to="/tree" class="btn-secondary">Explore the Tree</router-link>
+        <router-link v-if="!authStore.isAuthenticated" to="/register" class="btn-primary">{{ t('aboutPage.register') }}</router-link>
+        <router-link to="/tree" :class="authStore.isAuthenticated ? 'btn-primary' : 'btn-secondary'">{{ t('aboutPage.openTree') }}</router-link>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-const steps = [
-  { num: 1, title: 'Search & Discover', body: 'Find individuals by name, clan, region, or designation using our full-text search.' },
-  { num: 2, title: 'Explore the Tree', body: 'Navigate the interactive family tree with zoom, pan, and path-finding between any two people.' },
-  { num: 3, title: 'Contribute', body: 'Register to add family members, submit edits, and help expand the collective record.' },
-  { num: 4, title: 'Moderated Quality', body: 'All submissions go through a moderation workflow to ensure accuracy and integrity.' },
-]
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '../stores/auth'
+
+const { t } = useI18n()
+const authStore = useAuthStore()
+/** Indexes of aboutPage.steps (the same four in every locale). */
+const STEPS = [0, 1, 2, 3]
 </script>
 
 <style scoped>

@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 
-/* Phone: bottom sheet; --sheet-h is set by TreePage from SHEET_H (utils/treeNav.js) */
+/* Phone: bottom sheet as high as its content, at least SHEET_H (utils/treeNav.js); TreePage measures it */
 @media (max-width: 640px) {
   .selected-card {
     top: auto;
@@ -440,7 +440,8 @@ onBeforeUnmount(() => {
     right: 0;
     bottom: 0;
     width: auto;
-    height: var(--sheet-h);
+    min-height: 116px;
+    box-sizing: border-box;
     padding: 16px 16px 12px;
     border-width: 1px 0 0;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
@@ -480,11 +481,6 @@ onBeforeUnmount(() => {
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-  }
-  /* one name line leaves room for the error row inside the fixed-height sheet */
-  .selected-card--load-error .selected-card__name {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
   }
 }
 </style>

@@ -89,7 +89,7 @@ import TreePill from './TreePill.vue'
 import MotherLabel from './MotherLabel.vue'
 import { MOTION_MS, useTreeMotion } from '../../composables/useTreeMotion.js'
 import { useViewportGestures } from '../../composables/useViewportGestures.js'
-import { LAYOUT, fitToBox, focusBox, nextFocusId, revealShift } from '../../utils/treeLayout.js'
+import { LAYOUT, coreBox, fitToBox, focusBox, nextFocusId, revealShift } from '../../utils/treeLayout.js'
 
 const EMPTY_LAYOUT = { nodes: [], edges: [], columns: [], bounds: { x: 0, y: 0, w: 0, h: 0 } }
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -221,7 +221,9 @@ function fit() {
   const viewport = viewportSize()
   if (!viewport.width || !viewport.height) return
   const selected = pillById.value.get(props.selectedId)
-  const anchor = selected ? { x: selected.x + selected.w / 2, y: selected.y } : undefined
+  const anchor = selected
+    ? { x: selected.x + selected.w / 2, y: selected.y, core: coreBox(props.layout, props.selectedId) }
+    : undefined
   const { scale, panX: x, panY: y } = fitToBox(
     focusBox(props.layout, props.selectedId),
     viewport,

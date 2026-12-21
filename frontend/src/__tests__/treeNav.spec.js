@@ -13,7 +13,7 @@ describe('afterDeleteRoute', () => {
 
 describe('SHEET_H', () => {
   it('is the phone sheet height', () => {
-    expect(SHEET_H).toBe(168)
+    expect(SHEET_H).toBe(116)
   })
 })
 

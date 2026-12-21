@@ -16,31 +16,35 @@
       </div>
     </div>
 
-    <div v-if="searchStore.query" class="results-header">
+    <p v-if="tooShort" class="too-short" role="status">{{ t('search.tooShort') }}</p>
+
+    <div v-else-if="searchStore.query" class="results-header">
       <h3 class="results-title">{{ t('search.resultsFor') }} "{{ searchStore.query }}"</h3>
       <span class="results-count">&middot; {{ t('search.recordsFound', searchStore.results.length) }}</span>
     </div>
 
-    <div v-if="searchStore.loading" class="loading-state">
-      <div class="spinner"></div>
-      <span>{{ t('common.loading') }}</span>
-    </div>
+    <template v-if="!tooShort">
+      <div v-if="searchStore.loading" class="loading-state">
+        <div class="spinner"></div>
+        <span>{{ t('common.loading') }}</span>
+      </div>
 
-    <div v-else-if="searchStore.results.length > 0" class="results-list">
-      <router-link
-        v-for="person in searchStore.results"
-        :key="person.id"
-        :to="`/person/${person.id}`"
-        class="result-link"
-      >
-        <SearchResultCard :person="person" :duplicate="duplicates.has(person.id)" />
-      </router-link>
-    </div>
+      <div v-else-if="searchStore.results.length > 0" class="results-list">
+        <router-link
+          v-for="person in searchStore.results"
+          :key="person.id"
+          :to="`/person/${person.id}`"
+          class="result-link"
+        >
+          <SearchResultCard :person="person" :duplicate="duplicates.has(person.id)" />
+        </router-link>
+      </div>
 
-    <EmptyState
-      v-else-if="searchStore.query && !searchStore.loading"
-      :query="searchStore.query"
-    />
+      <EmptyState
+        v-else-if="searchStore.query && !searchStore.loading"
+        :query="searchStore.query"
+      />
+    </template>
   </div>
 </template>
 
@@ -60,6 +64,11 @@ const searchStore = useSearchStore()
 
 const searchQuery = ref(route.query.q || '')
 const duplicates = computed(() => duplicateIds(searchStore.results))
+/** The server answers a 1-letter name with 400: say so instead of «nothing found». */
+const tooShort = computed(() => {
+  const q = (searchStore.query || '').trim()
+  return q.length > 0 && [...q].length < 2
+})
 
 function handleSearch() {
   if (!searchQuery.value.trim()) return
@@ -133,11 +142,11 @@ onMounted(() => {
 }
 
 .results-header {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
   margin-bottom: 16px;
 }
+.results-title { display: inline; margin-right: 8px; }
+.results-count { white-space: nowrap; }
+.too-short { margin: 0; padding: 24px 0; text-align: center; color: var(--text-2); font-size: 15px; }
 .results-title { font-size: 18px; font-weight: 600; color: var(--text); }
 .results-count { font-size: 14px; color: var(--text-2); }
 
