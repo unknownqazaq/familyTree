@@ -275,7 +275,7 @@ describe('refreshChildren', () => {
   it('the deleted leaves, the renamed is updated, the new is added, opened branches stay', async () => {
     answer({ 1: [kid(2, 1, { name: 'New name', has_children: true }), kid(3, 1, { has_children: true }), kid(5, 1)] })
     await store.refreshChildren([1])
-    expect(api.get.mock.calls).toEqual([['/persons/1/children']])
+    expect(api.get.mock.calls).toEqual([['/persons/1/children'], ['/persons/4']]) // where has 4 gone?
     expect(ids()).toEqual([1, 2, 3, 5, 20, 30, 31])
     expect(get(2)).toMatchObject({ name: 'New name', descendants: 9 })
     expect([...store.loadedParentIds].sort()).toEqual([1, 2, 3, 30])
@@ -321,6 +321,32 @@ describe('refreshChildren', () => {
     release({ data: [kid(5, 1)] })
     await refreshing
     expect(store.persons).toEqual([])
+  })
+
+  it('one who has become a root stays, with the branch below; the deleted one is asked about and leaves', async () => {
+    api.get.mockImplementation((url) => {
+      if (url === '/persons/30') return Promise.resolve({ data: { id: 30, name: 'Root now', parent_id: null } })
+      if (url === '/persons/4') return Promise.reject(Object.assign(new Error('gone'), { response: { status: 404 } }))
+      const list = { 3: [], 1: [kid(2, 1, { has_children: true }), kid(3, 1, { has_children: true })] }[Number(url.split('/')[2])]
+      return Promise.resolve({ data: list ?? [] })
+    })
+    await store.refreshChildren([1, 3])
+    expect(ids()).toEqual([1, 2, 3, 20, 30, 31])
+    expect(get(30)).toMatchObject({ parent_id: null, name: 'Root now', has_children: true })
+    expect(store.loadedParentIds.has(30)).toBe(true)
+  })
+
+  it('an older answer for the same parent does not overwrite a newer one', async () => {
+    const releases = []
+    api.get.mockImplementation(() => new Promise((r) => releases.push(r)))
+    const first = store.refreshChildren([3])
+    const second = store.refreshChildren([3])
+    releases[1]({ data: [kid(30, 3, { has_children: true }), kid(32, 3)] })
+    await second
+    releases[0]({ data: [kid(30, 3, { has_children: true, name: 'Old' })] })
+    await first
+    expect(ids()).toEqual([1, 2, 3, 4, 20, 30, 31, 32])
+    expect(get(30).name).toBe('p30')
   })
 
   it('a failed request rejects, what was there stays and will be asked for again', async () => {

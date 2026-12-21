@@ -332,6 +332,8 @@ export const useTreeStore = defineStore('tree', () => {
 
   /** Per person: the latest loadDescendantCount call, whose answer alone is applied. */
   const descendantSeq = new Map()
+  /** Per parent: the latest refreshChildren call, whose answer alone is applied. */
+  const childrenSeq = new Map()
 
   /**
    * Re-read GET /persons/:id for the selected person to get descendants_count
@@ -362,22 +364,41 @@ export const useTreeStore = defineStore('tree', () => {
   /**
    * Read the children of these parents again after a save: the renamed and the
    * moved are updated in place and keep what is loaded under them, the new are
-   * added, whoever is gone leaves with everyone below. Parents who are not in
-   * the store are left alone. Rejects when a request failed: those parents
-   * count as not loaded.
+   * added, whoever is gone leaves with everyone below; one who has no parent
+   * now stays as a root. Parents who are not in the store are left alone. Of
+   * two calls for one parent only the later counts. Rejects when a request
+   * failed: those parents count as not loaded.
    */
   async function refreshChildren(parentIds) {
     const mine = epoch.value
     const ids = [...new Set(parentIds)]
+    const seqs = ids.map((id) => {
+      const seq = (childrenSeq.get(id) || 0) + 1
+      childrenSeq.set(id, seq)
+      return seq
+    })
     const answers = await Promise.allSettled(ids.map((id) => api.get(`/persons/${id}/children`)))
     if (stale(mine)) return
     const lists = new Map()
     const failed = []
     answers.forEach(({ status, value, reason }, i) => {
+      if (childrenSeq.get(ids[i]) !== seqs[i]) return // a newer call has this parent
       if (status === 'fulfilled') lists.set(ids[i], Array.isArray(value.data) ? value.data : [])
       else failed.push({ id: ids[i], reason })
     })
-    applyChildren(lists, new Set(failed.map((f) => f.id)))
+    // Who left a list and is in none: deleted, gone elsewhere, or now a root.
+    const listed = new Set([...lists.values()].flat().map((c) => c.id))
+    const left = persons.value.filter((p) => lists.has(p.parent_id) && !listed.has(p.id))
+    const now = await Promise.allSettled(left.map((p) => api.get(`/persons/${p.id}`)))
+    if (stale(mine)) return
+    const roots = new Map()
+    now.forEach(({ status, value }, i) => {
+      if (status === 'fulfilled' && value.data?.id === left[i].id && value.data.parent_id == null) roots.set(left[i].id, value.data)
+    })
+    for (const [id, seq] of ids.map((id, i) => [id, seqs[i]])) {
+      if (childrenSeq.get(id) !== seq) lists.delete(id) // a newer call came meanwhile
+    }
+    applyChildren(lists, new Set(failed.map((f) => f.id)), roots)
     // As in loadNodeChildren: her sons are shown in her husband's column.
     const wifeIds = [...lists.values()].flat().filter((c) => isWife(c) && c.has_children && persons.value.some((p) => p.id === c.id)).map((c) => c.id)
     const wives = await Promise.allSettled(wifeIds.map((id) => fetchNodeChildren(id)))
@@ -385,11 +406,20 @@ export const useTreeStore = defineStore('tree', () => {
     if (reason && !stale(mine)) throw reason
   }
 
-  /** @param {Map<number, object[]>} lists  children by parent, as the server has them now */
-  function applyChildren(lists, failedIds) {
+  /**
+   * @param {Map<number, object[]>} lists  children by parent, as the server has them now
+   * @param {Map<number, object>} roots  those who left a list to have no parent
+   */
+  function applyChildren(lists, failedIds, roots) {
     const known = new Map(persons.value.map((p) => [p.id, p]))
     const placed = new Set()
     const applied = new Set()
+    for (const [id, p] of roots) {
+      if (!known.has(id)) continue
+      const { name, gender, status, access } = p
+      known.set(id, { ...known.get(id), name, gender, status, access, parent_id: null })
+      placed.add(id)
+    }
     // A parent may come with the list of another one: a new wife with her children.
     for (let before = -1; applied.size !== before; ) {
       before = applied.size
@@ -480,6 +510,7 @@ export const useTreeStore = defineStore('tree', () => {
     inflightChildren.clear()
     chainEndStatus.clear()
     descendantSeq.clear()
+    childrenSeq.clear()
     loading.value = false
     error.value = null
   }
