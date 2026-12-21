@@ -322,6 +322,9 @@ function refreshShown(request) {
 .state p { margin: 0 0 16px; }
 @media (max-width: 640px) {
   .moderation-page { padding: 20px 14px 32px; }
-  .tab { min-height: 44px; }
+  /* one row that scrolls sideways: on a narrow phone the fourth tab would wrap alone */
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 16px; padding: 0 14px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { min-height: 44px; flex-shrink: 0; white-space: nowrap; }
 }
 </style>

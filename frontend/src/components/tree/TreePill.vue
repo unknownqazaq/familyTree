@@ -92,6 +92,14 @@ const ariaLabel = computed(() => {
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+/* A finger hits the gaps too: up to the next row (rowStep 38 - pillH 32 = 6,
+   split between two pills) and into the column gap, where only edges run. */
+.pill::before {
+  content: '';
+  position: absolute;
+  inset: -3px -8px;
+}
+
 .pill:hover {
   box-shadow: var(--shadow-1);
 }
