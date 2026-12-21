@@ -11,7 +11,14 @@
       </RouterView>
     </main>
     <AppFooter v-if="!route.meta.fullscreen" />
-    <div class="app-toast" role="status" aria-live="polite">
+    <!-- On the tree (the only full-screen page) a phone has the sheet at the bottom: the toast goes above it, as the tree's own. -->
+    <div
+      class="app-toast"
+      :class="{ 'app-toast--over-sheet': route.meta.fullscreen }"
+      :style="{ '--sheet-h': `${SHEET_H}px` }"
+      role="status"
+      aria-live="polite"
+    >
       <p v-if="ui.toast">
         <RequestsHint v-if="ui.toast.keypath" :keypath="ui.toast.keypath" />
         <template v-else>{{ ui.toast }}</template>
@@ -24,6 +31,7 @@
 import { useRoute } from 'vue-router'
 import { useTheme } from './composables/useTheme'
 import { useUiStore } from './stores/ui'
+import { SHEET_H } from './utils/treeNav'
 import AppHeader from './components/shell/AppHeader.vue'
 import AppDrawer from './components/shell/AppDrawer.vue'
 import SearchOverlay from './components/shell/SearchOverlay.vue'
@@ -55,5 +63,8 @@ useTheme()
   font-size: 14px;
   font-weight: 500;
   text-align: center;
+}
+@media (max-width: 640px) {
+  .app-toast--over-sheet { bottom: calc(var(--sheet-h) + 16px); }
 }
 </style>
