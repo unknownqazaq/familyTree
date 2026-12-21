@@ -12,9 +12,9 @@
       <p v-else class="change__main">{{ line.action === 'order' ? line.name : person(line.now) }}</p>
 
       <template v-if="line.action === 'order'">
-        <p v-if="line.was" class="change__order"><span class="change__tag">{{ t('moderation.was') }}:</span> {{ line.was.order.join(', ') }}</p>
+        <p v-if="line.was?.order.length" class="change__order"><span class="change__tag">{{ t('moderation.was') }}:</span> {{ line.was.order.join(', ') }}</p>
         <p v-if="line.now.order.length" class="change__order">
-          <span class="change__tag">{{ t(line.was ? 'moderation.now' : 'change.newOrder') }}:</span> {{ line.now.order.join(', ') }}
+          <span class="change__tag">{{ t(line.was?.order.length ? 'moderation.now' : 'change.newOrder') }}:</span> {{ line.now.order.join(', ') }}
         </p>
       </template>
       <p v-else-if="line.action === 'move'" class="change__parent">
