@@ -31,7 +31,7 @@ func newFixture(t *testing.T, wifeCreator int, wifeAccess string) *fixture {
 		if by > 0 {
 			p.CreatedBy = &by
 		}
-		if err := r.Create(p); err != nil {
+		if err := r.Create(p, AllViewer()); err != nil {
 			t.Fatal(err)
 		}
 		return p.ID
@@ -191,7 +191,7 @@ func TestCounts_WifeChildrenOnlyPersons(t *testing.T) {
 	f := newFixture(t, 0, "public")
 	// a wife nested under a wife is not a child person of the root's wife.
 	nested := &models.Person{Name: "nested", ParentID: &f.w, Access: "public", Status: "published", Kind: "wife"}
-	if err := f.repo.Create(nested); err != nil {
+	if err := f.repo.Create(nested, AllViewer()); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, f.repo, f.root, PublicViewer(), 2, 3)

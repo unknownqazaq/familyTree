@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"errors"
+
 	"family-tree/internal/models"
 	"sort"
 
@@ -26,10 +28,52 @@ const (
 		ORDER BY sort_order NULLS LAST, name`
 )
 
-func (r *PersonRepository) Create(person *models.Person) error {
+// ErrParentNotFound means there is no such parent or the caller does not see
+// him: the two must not be told apart.
+var ErrParentNotFound = errors.New("parent not found")
+
+// Create inserts the person, under a parent as placeUnder allows.
+func (r *PersonRepository) Create(person *models.Person, v Viewer) error {
+	if person.ParentID == nil {
+		return insertPerson(r.db, person)
+	}
+	return r.inTx(func(tx *sqlx.Tx) error {
+		if err := placeUnder(tx, *person.ParentID, v); err != nil {
+			return err
+		}
+		return insertPerson(tx, person)
+	})
+}
+
+// placeUnder locks the parent whom somebody is to be put under: ErrParentNotFound
+// when v does not see him, ErrInRequest when he is somebody new of an open
+// request (its family panel puts people under him, into the request, so that
+// all is decided together).
+func placeUnder(tx *sqlx.Tx, parent int, v Viewer) error {
+	// The lock is a statement of its own, as in decide(): the next ones see
+	// what it has waited for.
+	if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR KEY SHARE", parent); err != nil {
+		return err
+	}
+	cond, uses := v.VisibleCond("p", 2)
+	args := []any{parent}
+	if uses {
+		args = append(args, v.UserID)
+	}
+	var seen bool
+	if err := tx.Get(&seen, "SELECT EXISTS (SELECT 1 FROM persons p WHERE p.id = $1 AND "+cond+")", args...); err != nil {
+		return err
+	}
+	if !seen {
+		return ErrParentNotFound
+	}
+	return lockedBy(tx, parent)
+}
+
+func insertPerson(q sqlx.Queryer, person *models.Person) error {
 	query := `
-		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by, kind, alt_name, gender)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO persons (name, parent_id, reference, designation, history, access, status, created_by, kind, alt_name, gender, sort_order)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id, created_at, updated_at`
 	gender := person.Gender
 	if gender == "" {
@@ -39,10 +83,10 @@ func (r *PersonRepository) Create(person *models.Person) error {
 		}
 		person.Gender = gender
 	}
-	return r.db.QueryRow(query,
+	return q.QueryRowx(query,
 		person.Name, person.ParentID, person.Reference,
 		person.Designation, person.History, person.Access, person.Status, person.CreatedBy,
-		person.Kind, person.AltName, gender,
+		person.Kind, person.AltName, gender, person.SortOrder,
 	).Scan(&person.ID, &person.CreatedAt, &person.UpdatedAt)
 }
 

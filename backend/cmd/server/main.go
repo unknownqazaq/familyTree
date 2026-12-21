@@ -39,12 +39,14 @@ func main() {
 	// Services
 	authService := services.NewAuthService(userRepo, cfg)
 	personService := services.NewPersonService(personRepo)
+	familyService := services.NewFamilyService(personRepo)
 	treeService := services.NewTreeService(personRepo)
 	backupService := services.NewBackupService(cfg, migrations)
 
 	// Handlers
 	authHandler := handlers.NewAuthHandler(authService)
 	personHandler := handlers.NewPersonHandler(personService)
+	familyHandler := handlers.NewFamilyHandler(familyService)
 	treeHandler := handlers.NewTreeHandler(treeService)
 	adminHandler := handlers.NewAdminHandler(personService, backupService)
 
@@ -91,6 +93,23 @@ func main() {
 			personsAuth.DELETE("/:id/deletion", personHandler.CancelDelete)
 		}
 
+		families := api.Group("/families")
+		families.Use(middleware.AuthMiddleware(cfg.JWTSecret))
+		{
+			families.GET("/:id", familyHandler.GetFamily)
+			families.PUT("/:id", familyHandler.SaveFamily)
+		}
+
+		requests := api.Group("/requests")
+		requests.Use(middleware.AuthMiddleware(cfg.JWTSecret))
+		{
+			requests.GET("", familyHandler.MyRequests)
+			requests.GET("/unseen", familyHandler.UnseenRequests)
+			requests.PUT("/seen", familyHandler.MarkRequestsSeen)
+			requests.GET("/:id", familyHandler.MyRequest)
+			requests.DELETE("/:id", familyHandler.WithdrawRequest)
+		}
+
 		api.GET("/stats", treeHandler.GetStats)
 
 		// Tree routes
@@ -118,6 +137,8 @@ func main() {
 			admin.GET("/deletions", adminHandler.GetDeletions)
 			admin.PUT("/deletions/:id/approve", adminHandler.ApproveDelete)
 			admin.PUT("/deletions/:id/refuse", adminHandler.RefuseDelete)
+			admin.GET("/requests", familyHandler.OpenRequests)
+			admin.PUT("/requests/:id", familyHandler.DecideRequest)
 			admin.GET("/recent-persons", adminHandler.GetRecentPersons)
 			admin.POST("/backup", adminHandler.CreateBackup)
 			admin.GET("/backups", adminHandler.ListBackups)

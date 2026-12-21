@@ -332,6 +332,8 @@ export const useTreeStore = defineStore('tree', () => {
 
   /** Per person: the latest loadDescendantCount call, whose answer alone is applied. */
   const descendantSeq = new Map()
+  /** Per parent: the latest refreshChildren call, whose answer alone is applied. */
+  const childrenSeq = new Map()
 
   /**
    * Re-read GET /persons/:id for the selected person to get descendants_count
@@ -357,6 +359,95 @@ export const useTreeStore = defineStore('tree', () => {
     const next = persons.value.slice()
     next[i] = { ...next[i], descendants_count: data.descendants_count }
     persons.value = next
+  }
+
+  /**
+   * Read the children of these parents again after a save: the renamed and the
+   * moved are updated in place and keep what is loaded under them, the new are
+   * added, whoever is gone leaves with everyone below; one who has no parent
+   * now stays as a root. Parents who are not in the store are left alone. Of
+   * two calls for one parent only the later counts. Rejects when a request
+   * failed: those parents count as not loaded.
+   */
+  async function refreshChildren(parentIds) {
+    const mine = epoch.value
+    const ids = [...new Set(parentIds)]
+    const seqs = ids.map((id) => {
+      const seq = (childrenSeq.get(id) || 0) + 1
+      childrenSeq.set(id, seq)
+      return seq
+    })
+    const answers = await Promise.allSettled(ids.map((id) => api.get(`/persons/${id}/children`)))
+    if (stale(mine)) return
+    const lists = new Map()
+    const failed = []
+    answers.forEach(({ status, value, reason }, i) => {
+      if (childrenSeq.get(ids[i]) !== seqs[i]) return // a newer call has this parent
+      if (status === 'fulfilled') lists.set(ids[i], Array.isArray(value.data) ? value.data : [])
+      else failed.push({ id: ids[i], reason })
+    })
+    // Who left a list and is in none: deleted, gone elsewhere, or now a root.
+    const listed = new Set([...lists.values()].flat().map((c) => c.id))
+    const left = persons.value.filter((p) => lists.has(p.parent_id) && !listed.has(p.id))
+    const now = await Promise.allSettled(left.map((p) => api.get(`/persons/${p.id}`)))
+    if (stale(mine)) return
+    const roots = new Map()
+    now.forEach(({ status, value }, i) => {
+      if (status === 'fulfilled' && value.data?.id === left[i].id && value.data.parent_id == null) roots.set(left[i].id, value.data)
+    })
+    for (const [id, seq] of ids.map((id, i) => [id, seqs[i]])) {
+      if (childrenSeq.get(id) !== seq) lists.delete(id) // a newer call came meanwhile
+    }
+    applyChildren(lists, new Set(failed.map((f) => f.id)), roots)
+    // As in loadNodeChildren: her sons are shown in her husband's column.
+    const wifeIds = [...lists.values()].flat().filter((c) => isWife(c) && c.has_children && persons.value.some((p) => p.id === c.id)).map((c) => c.id)
+    const wives = await Promise.allSettled(wifeIds.map((id) => fetchNodeChildren(id)))
+    const reason = failed[0]?.reason ?? wives.find((r) => r.status === 'rejected')?.reason
+    if (reason && !stale(mine)) throw reason
+  }
+
+  /**
+   * @param {Map<number, object[]>} lists  children by parent, as the server has them now
+   * @param {Map<number, object>} roots  those who left a list to have no parent
+   */
+  function applyChildren(lists, failedIds, roots) {
+    const known = new Map(persons.value.map((p) => [p.id, p]))
+    const placed = new Set()
+    const applied = new Set()
+    for (const [id, p] of roots) {
+      if (!known.has(id)) continue
+      const { name, gender, status, access } = p
+      known.set(id, { ...known.get(id), name, gender, status, access, parent_id: null })
+      placed.add(id)
+    }
+    // A parent may come with the list of another one: a new wife with her children.
+    for (let before = -1; applied.size !== before; ) {
+      before = applied.size
+      for (const [id, list] of lists) {
+        if (applied.has(id) || !known.has(id)) continue
+        applied.add(id)
+        for (const c of list) {
+          known.set(c.id, { ...known.get(c.id), ...c })
+          placed.add(c.id)
+        }
+      }
+    }
+    const gone = new Set()
+    for (let before = -1; gone.size !== before; ) {
+      before = gone.size
+      for (const p of known.values()) {
+        if (gone.has(p.parent_id) || (applied.has(p.parent_id) && !placed.has(p.id))) gone.add(p.id)
+      }
+    }
+    persons.value = [...known.values()]
+      .filter((p) => !gone.has(p.id))
+      .map((p) => {
+        if (!applied.has(p.id)) return p
+        const hasChildren = lists.get(p.id).length > 0
+        // Its other values count the sons of the wives as well: those stay.
+        return { ...p, has_children: hasChildren, ...(!hasChildren && p.children_count ? { children_count: 0 } : {}) }
+      })
+    loadedParentIds.value = new Set([...loadedParentIds.value, ...applied].filter((id) => !gone.has(id) && !failedIds.has(id)))
   }
 
   async function getChildren(personId) {
@@ -419,6 +510,7 @@ export const useTreeStore = defineStore('tree', () => {
     inflightChildren.clear()
     chainEndStatus.clear()
     descendantSeq.clear()
+    childrenSeq.clear()
     loading.value = false
     error.value = null
   }
@@ -454,6 +546,7 @@ export const useTreeStore = defineStore('tree', () => {
     loadAncestorChain,
     loadFocus,
     loadDescendantCount,
+    refreshChildren,
     getChildren,
     saveChildOrder,
   }

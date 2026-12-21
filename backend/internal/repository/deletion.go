@@ -16,8 +16,11 @@ var ErrHasWives = errors.New("person has wives")
 // Delete removes a person. The children lose their parent, so their version
 // moves on: a moderator who saw «son of X» must look again.
 func (r *PersonRepository) Delete(id int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
+			return err
+		}
+		if err := lockedBy(tx, id); err != nil {
 			return err
 		}
 		return deletePerson(tx, id)
@@ -27,13 +30,16 @@ func (r *PersonRepository) Delete(id int) error {
 // DeleteUnpublished removes a person that was never seen by everyone. For any
 // other ErrPersonChanged is returned: that needs a moderator.
 func (r *PersonRepository) DeleteUnpublished(id int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		shown, err := lockShown(tx, id)
 		if err != nil {
 			return err
 		}
 		if shown {
 			return ErrPersonChanged
+		}
+		if err := lockedBy(tx, id); err != nil {
+			return err
 		}
 		return deletePerson(tx, id)
 	})
@@ -78,13 +84,16 @@ func deletePerson(tx *sqlx.Tx, id int) error {
 // RequestDelete asks the moderators to delete a record that everyone sees or
 // once saw; for any other ErrPersonChanged is returned. Asking again changes nothing.
 func (r *PersonRepository) RequestDelete(id, userID int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		shown, err := lockShown(tx, id)
 		if err != nil {
 			return err
 		}
 		if !shown {
 			return ErrPersonChanged
+		}
+		if err := lockedBy(tx, id); err != nil {
+			return err
 		}
 		if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1 AND action = 'kept'", id); err != nil {
 			return err
@@ -118,12 +127,15 @@ func settleDeletion(tx *sqlx.Tx, id int) error {
 // moderator saw and children the number of children they were told about; if
 // any of it or the request moved on, ErrPersonChanged.
 func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		// FOR UPDATE also keeps new wives and children from being added.
 		if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR UPDATE", id); err != nil {
 			return err
 		}
 		if _, err := lockVersion(tx, id, version); err != nil {
+			return err
+		}
+		if err := lockedBy(tx, id); err != nil {
 			return err
 		}
 		if err := settleDeletion(tx, id); err != nil {
@@ -151,7 +163,7 @@ func (r *PersonRepository) ApproveDelete(id int, version time.Time, children int
 // rejected record keeps the reason of the rejection, if there is one: that is
 // what they must fix.
 func (r *PersonRepository) RefuseDelete(id int, version time.Time, note *string) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		if _, err := lockVersion(tx, id, version); err != nil {
 			return err
 		}
@@ -175,11 +187,11 @@ func (r *PersonRepository) GetDeletions(limit int) ([]models.DeletionItem, error
 			EXISTS (SELECT 1 FROM persons w WHERE w.parent_id = p.id AND w.kind = 'wife') AS has_wives,
 			u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM person_delete_requests d JOIN persons p ON p.id = d.person_id LEFT JOIN users u ON u.id = d.requested_by
-		ORDER BY d.created_at, p.id LIMIT $1`, limit); err != nil {
+		WHERE `+notLockedSQL+` ORDER BY d.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
 	r.setRowCounts(rows)
-	places, err := r.places(rows)
+	places, err := places(r.db, personIDs(rows))
 	if err != nil {
 		return nil, err
 	}

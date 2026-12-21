@@ -8,6 +8,7 @@
       autocomplete="off"
       aria-autocomplete="list"
       :placeholder="placeholderText"
+      :disabled="disabled"
       :aria-label="label || placeholderText"
       :aria-expanded="String(open)"
       :aria-controls="open ? listId : undefined"
@@ -50,6 +51,7 @@ const props = defineProps({
   modelValue: { type: String, default: undefined },
   /** Accessible name of the input; defaults to the placeholder. */
   label: { type: String, default: '' },
+  disabled: { type: Boolean, default: false },
 })
 const emit = defineEmits(['select', 'update:modelValue'])
 

@@ -5,6 +5,7 @@ import (
 
 	"family-tree/internal/models"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -37,9 +38,9 @@ func childrenCountSQL(v Viewer) (string, func([]int) []any) {
 
 type childStat struct{ children, wives int }
 
-func (r *PersonRepository) childrenCounts(ids []int, v Viewer) (map[int]childStat, error) {
-	q, args := childrenCountSQL(v)
-	rows, err := r.db.Query(q, args(ids)...)
+func childrenCounts(q sqlx.Queryer, ids []int, v Viewer) (map[int]childStat, error) {
+	query, args := childrenCountSQL(v)
+	rows, err := q.Query(query, args(ids)...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +60,7 @@ func (r *PersonRepository) childrenCounts(ids []int, v Viewer) (map[int]childSta
 // HasVisibleChildren reports whether id is expandable for the viewer: it has a
 // visible child count > 0 or at least one visible wife (even without sons).
 func (r *PersonRepository) HasVisibleChildren(id int, v Viewer) (bool, error) {
-	m, err := r.childrenCounts([]int{id}, v)
+	m, err := childrenCounts(r.db, []int{id}, v)
 	if err != nil {
 		return false, err
 	}
@@ -77,7 +78,7 @@ func (r *PersonRepository) setCounts(persons []models.Person, v Viewer) {
 	for i, p := range persons {
 		ids[i] = p.ID
 	}
-	counts, err := r.childrenCounts(ids, v)
+	counts, err := childrenCounts(r.db, ids, v)
 	if err != nil {
 		return
 	}
@@ -93,7 +94,7 @@ func (r *PersonRepository) setCounts(persons []models.Person, v Viewer) {
 // (kind='person' records in the subtree). Traversal never passes through a
 // record the viewer cannot see; wives are traversed but not counted.
 func (r *PersonRepository) Counts(id int, v Viewer) (children, descendants int, err error) {
-	cm, err := r.childrenCounts([]int{id}, v)
+	cm, err := childrenCounts(r.db, []int{id}, v)
 	if err != nil {
 		return 0, 0, err
 	}

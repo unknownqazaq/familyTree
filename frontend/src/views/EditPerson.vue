@@ -44,11 +44,22 @@
       :is-edit="isEdit"
       :loading="loading"
       :error="error"
+      :locked="locked"
       @submit="handleSubmit"
       @cancel="router.back()"
+      @parent-change="onParentChange"
     />
 
-    <div v-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
+    <!-- Nobody is added or moved here under somebody new of an open request. -->
+    <div v-if="parentLock" class="card edit-person__locked edit-person__parent-locked" role="note">
+      <RequestLock :person="parentLock.person" :parent="parentLock.parent" adding />
+    </div>
+
+    <!-- Instead of the deletion: it is done in the panel, or after the decision. -->
+    <div v-if="isEdit && locked" ref="lockNote" class="card edit-person__locked" role="note" tabindex="-1">
+      <RequestLock :person="personData" :parent="editParent" :husband="editHusband" />
+    </div>
+    <div v-else-if="isEdit && !personData?.deletion_requested" class="danger-zone card" style="margin-top: 32px">
       <h3>{{ t('person.dangerTitle') }}</h3>
       <p>{{ deleteReviewed ? t('person.dangerReviewText') : t('person.dangerText') }}</p>
       <button ref="deleteBtn" class="btn-danger" @click="handleDelete">{{ t('person.deletePerson') }}</button>
@@ -65,7 +76,9 @@ import { useAuthStore } from '../stores/auth'
 import PersonForm from '../components/PersonForm.vue'
 import ModerationNote from '../components/moderation/ModerationNote.vue'
 import DeletionNote from '../components/moderation/DeletionNote.vue'
+import RequestLock from '../components/requests/RequestLock.vue'
 import { deleteNeedsReview } from '../utils/permissions'
+import { isWife } from '../utils/lineage'
 import { buildExportRows } from '../utils/personExport'
 
 const route = useRoute()
@@ -94,13 +107,46 @@ const parentId = computed(() => {
 })
 const parentPerson = ref(null)
 
+/**
+ * The chosen parent is somebody new of an open request, so that nobody is
+ * added or moved under him here: `person`, and for a mother `parent`, her
+ * husband, as RequestLock wants them.
+ */
+const parentLock = ref(null)
+
+/** The lock of a parent whose record says he is in a request. */
+async function lockOf(person) {
+  const { parent } = isWife(person) ? await readParents(person.parent_id) : { parent: null }
+  return { person, parent }
+}
+
+/** The answer was the request's: read the parent again for the note, whatever the read says. */
+async function showParentLock(id) {
+  const page = route.fullPath
+  const { person } = await treeStore.fetchPersonResult(id)
+  const lock = await lockOf({ id, name: '', ...person, in_request: true })
+  if (route.fullPath === page) parentLock.value = lock
+}
+
+/** Another parent is chosen: what was said of the one in a request is past. */
+function onParentChange() {
+  if (!parentLock.value) return
+  parentLock.value = null
+  if (error.value === t('person.parentInRequest')) error.value = null
+}
+
 watch(
   parentId,
   async (id) => {
     parentPerson.value = null
+    parentLock.value = null
     if (!id) return
     const parent = await treeStore.fetchPerson(id)
-    if (parentId.value === id) parentPerson.value = parent
+    if (parentId.value !== id) return
+    parentPerson.value = parent
+    if (!parent?.in_request) return
+    const lock = await lockOf(parent)
+    if (parentId.value === id) parentLock.value = lock
   },
   { immediate: true }
 )
@@ -108,19 +154,60 @@ watch(
 // Edit mode: the current parent, so the form shows it and knows whether it is
 // a wife («Жена — мать ветки» is off under a wife). A hidden parent stays null.
 const editParent = ref(null)
+/** Her husband when the parent is a wife (the panel of his family), if seen. */
+const editHusband = ref(null)
+
+/**
+ * The parent and, for a wife, her husband, as far as the viewer sees them.
+ * `known`: those shown now; a read that fails keeps them, it is no news.
+ */
+async function readParents(parentId, known = null) {
+  if (parentId == null) return { parent: null, husband: null }
+  const { status, person: parent } = await treeStore.fetchPersonResult(parentId)
+  if (status === 'error' && known?.parent?.id === parentId) return known
+  let husband = null
+  if (isWife(parent) && parent.parent_id != null) ({ person: husband } = await treeStore.fetchPersonResult(parent.parent_id))
+  return { parent, husband }
+}
+/** A record of an open request: not moved, hidden or deleted here, by anybody. */
+const locked = computed(() => isEdit.value && !!personData.value?.in_request)
+const lockNote = ref(null)
+
+const isInRequest = (e) => e?.response?.status === 409 && e.response.data?.error === 'person in request'
+
+/**
+ * The person has joined a request since the page was read: close what it
+ * closes, as the record is now. The form keeps what was typed.
+ */
+async function relock(id) {
+  const { person: fresh } = await treeStore.fetchPersonResult(id)
+  const found = fresh && (await readParents(fresh.parent_id, { parent: editParent.value, husband: editHusband.value }))
+  if (personData.value?.id !== id) return
+  // The answer was the request's, whatever this read says.
+  if (fresh) {
+    editParent.value = found.parent
+    editHusband.value = found.husband
+    personData.value = { ...fresh, in_request: true }
+  } else {
+    personData.value = { ...personData.value, in_request: true }
+  }
+}
 
 watch(
   () => route.params.id,
   async (newId) => {
+    if (newId) parentLock.value = null
     editParent.value = null
+    editHusband.value = null
     if (newId) {
       const person = await treeStore.fetchPerson(parseInt(newId))
       if (route.params.id !== newId) return
       if (person) {
         personData.value = person
-        if (person.parent_id != null) {
-          const { person: parent } = await treeStore.fetchPersonResult(person.parent_id)
-          if (route.params.id === newId && parent) editParent.value = parent
+        const { parent, husband } = await readParents(person.parent_id)
+        if (route.params.id === newId) {
+          editParent.value = parent
+          editHusband.value = husband
         }
       }
     } else {
@@ -424,6 +511,7 @@ async function downloadTemplate() {
 async function handleSubmit(formData) {
   loading.value = true
   error.value = null
+  parentLock.value = null
 
   try {
     if (isEdit.value) {
@@ -437,7 +525,19 @@ async function handleSubmit(formData) {
   } catch (e) {
     const status = e.response?.status
     const msg = e.response?.data?.error
-    if (status === 500 && msg === 'failed to create person') {
+    const id = isEdit.value ? parseInt(route.params.id) : null
+    const moved = isEdit.value && formData.parent_id != null && formData.parent_id !== personData.value?.parent_id
+    // A move is refused for the record or for its new parent: the record is asked first, as the server does.
+    if (isInRequest(e) && moved && !(await treeStore.fetchPersonResult(id)).person?.in_request) {
+      error.value = t('person.parentInRequest')
+      await showParentLock(formData.parent_id)
+    } else if (isEdit.value && isInRequest(e)) {
+      error.value = t('person.joinedRequest')
+      await relock(id)
+    } else if (isInRequest(e) && formData.parent_id != null) {
+      error.value = t('person.parentInRequest')
+      await showParentLock(formData.parent_id)
+    } else if (status === 500 && msg === 'failed to create person') {
       error.value = t('person.saveFailed') + '. ' + t('person.saveFailedHint')
     } else if (status === 400 && SERVER_ERRORS[msg]) {
       error.value = t(SERVER_ERRORS[msg])
@@ -476,6 +576,12 @@ async function handleDelete() {
     }
     router.push('/tree')
   } catch (e) {
+    if (isInRequest(e)) {
+      await relock(id)
+      await nextTick()
+      lockNote.value?.focus()
+      return
+    }
     error.value = e.response?.status === 409 && e.response?.data?.error === 'person has wives'
       ? t('errors.hasWives')
       : e.response?.data?.error || t('person.deleteFailed')
@@ -535,6 +641,18 @@ async function handleDelete() {
 .danger-zone {
   border: 1px solid var(--danger);
 }
+
+.edit-person__locked {
+  margin-top: 32px;
+  background: var(--warn-bg);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--warn-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.edit-person__locked:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+.edit-person__locked :deep(a) { color: inherit; text-decoration: underline; }
 
 .danger-zone h3 {
   color: var(--danger);

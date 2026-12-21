@@ -14,7 +14,7 @@ func TestSetChildOrder_ConcurrentNoDeadlock(t *testing.T) {
 	db := openTestDB(t)
 	r := NewPersonRepository(db)
 	root := &models.Person{Name: "Root", Access: "public", Status: "published", Kind: "person"}
-	if err := r.Create(root); err != nil {
+	if err := r.Create(root, AllViewer()); err != nil {
 		t.Fatal(err)
 	}
 	const n = 40
@@ -22,7 +22,7 @@ func TestSetChildOrder_ConcurrentNoDeadlock(t *testing.T) {
 	rev := make([]int, n)
 	for i := 0; i < n; i++ {
 		c := &models.Person{Name: "Kid", ParentID: &root.ID, Access: "public", Status: "published", Kind: "person"}
-		if err := r.Create(c); err != nil {
+		if err := r.Create(c, AllViewer()); err != nil {
 			t.Fatal(err)
 		}
 		ids[i] = c.ID

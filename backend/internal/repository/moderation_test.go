@@ -31,7 +31,7 @@ func (f *modFx) add(name string, parent int, kind, access, status string) int {
 	if parent != 0 {
 		p.ParentID = &parent
 	}
-	if err := f.r.Create(p); err != nil {
+	if err := f.r.Create(p, AllViewer()); err != nil {
 		f.t.Fatal(err)
 	}
 	return p.ID
@@ -477,5 +477,26 @@ func TestEdit_StaffSaveLeavesTheRestUnderReview(t *testing.T) {
 	b := e[0].Before
 	if b.Name != "Right" || *b.ParentID != root || *b.ParentName != "Root" || *b.AltName != "alt 1" || *b.Reference != "ref 1" || *b.Designation != "des 1" || *b.History != "his 1" {
 		t.Errorf("before: %+v", b)
+	}
+}
+
+// There should be no loop, but nobody may hang on one that is there.
+func TestParentsFirst_EndsOnALoop(t *testing.T) {
+	f := newModFx(t)
+	a := f.live("A", 0)
+	b := f.live("B", a)
+	mustExec(t, f.db, "UPDATE persons SET parent_id = $2 WHERE id = $1", a, b)
+	err := f.r.inTx(func(tx *sqlx.Tx) error {
+		if _, err := tx.Exec("SET LOCAL statement_timeout = '3s'; SET LOCAL work_mem = '1MB'; SET LOCAL temp_file_limit = '200MB'"); err != nil {
+			return err
+		}
+		ids, err := parentsFirst(tx, []int{b, a})
+		if err == nil && len(ids) != 2 {
+			t.Errorf("ids %v", ids)
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
 	}
 }

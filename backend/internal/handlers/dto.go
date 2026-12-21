@@ -1,6 +1,10 @@
 package handlers
 
-import "time"
+import (
+	"time"
+
+	"family-tree/internal/models"
+)
 
 // Request/response DTOs for the HTTP transport layer.
 // These carry Gin binding tags and should NOT live in the domain models package.
@@ -61,4 +65,23 @@ type DecisionRequest struct {
 	Note    *string    `json:"note"`
 	// Children is how many the moderator saw; for approving a deletion.
 	Children *int `json:"children"`
+}
+
+// SaveFamilyRequest carries all the changes of a family. Base is the version of
+// the family they were made to.
+type SaveFamilyRequest struct {
+	Base   string  `json:"base" binding:"required"`
+	Source *string `json:"source"`
+	// Changes replace the open ones: an empty list withdraws them all, so a
+	// missing one is an error.
+	Changes []models.FamilyChange `json:"changes" binding:"required"`
+}
+
+// DecideRequestRequest is a moderator's decision of a whole change request.
+type DecideRequestRequest struct {
+	Version string `json:"version" binding:"required"`
+	// Accept lists the accepted items. An empty list declines everything, so a
+	// missing one is an error.
+	Accept []int   `json:"accept" binding:"required"`
+	Note   *string `json:"note"`
 }

@@ -19,6 +19,7 @@
             {{ t('common.cancel') }}
           </button>
           <button
+            v-if="confirmable"
             type="button"
             class="btn"
             :class="danger ? 'btn-danger' : 'btn-primary'"
@@ -51,6 +52,8 @@ const props = defineProps({
   danger: { type: Boolean, default: false },
   /** Confirm in progress: both buttons disabled, Esc / scrim ignored. */
   busy: { type: Boolean, default: false },
+  /** False: there is nothing to confirm any more, only «Cancel» is left. */
+  confirmable: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['confirm', 'cancel'])

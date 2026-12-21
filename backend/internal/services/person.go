@@ -12,7 +12,7 @@ import (
 
 // PersonRepository defines the data-access contract for the Person aggregate.
 type PersonRepository interface {
-	Create(person *models.Person) error
+	Create(person *models.Person, v repository.Viewer) error
 	GetByID(id int) (*models.Person, error)
 	Update(person *models.Person, by repository.Editor) error
 	Delete(id int) error
@@ -21,6 +21,8 @@ type PersonRepository interface {
 	RequestDelete(id, userID int) error
 	CancelDelete(id int) error
 	HasDeleteRequest(id int) (bool, error)
+	InOpenRequest(id int) (bool, error)
+	InOwnRequest(id, userID int) (bool, error)
 	GetDeletions(limit int) ([]models.DeletionItem, error)
 	ApproveDelete(id int, version time.Time, children int) error
 	RefuseDelete(id int, version time.Time, note *string) error
@@ -91,14 +93,8 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		return nil, errors.New("person not found")
 	}
 
-	if !(person.Access == AccessPublic && person.Status == StatusPublished) {
-		if userID == 0 {
-			return nil, errors.New("access denied")
-		}
-		canAccess, _ := s.repo.CanAccess(person.ID, userID)
-		if !canAccess && role != "admin" && role != "staff" {
-			return nil, errors.New("access denied")
-		}
+	if !s.sees(person, userID, role) {
+		return nil, errors.New("access denied")
 	}
 
 	s.applyCounts(person, userID, role)
@@ -106,6 +102,10 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 		// A failed read only hides the note; the record itself is fine.
 		person.ModerationNote, _ = s.repo.GetModerationNote(person.ID)
 		person.DeletionRequested, _ = s.repo.HasDeleteRequest(person.ID)
+		person.InRequest, _ = s.repo.InOpenRequest(person.ID)
+		if person.InRequest {
+			person.RequestMine, _ = s.repo.InOwnRequest(person.ID, userID)
+		}
 		if !isStaff(role) {
 			person.DeleteNeedsReview, _ = s.repo.WasShown(person.ID)
 		}
@@ -114,10 +114,36 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 	return person, nil
 }
 
+// sees: everyone sees a public published person; others only their creator,
+// editors and staff.
+func (s *PersonService) sees(person *models.Person, userID int, role string) bool {
+	if person.Access == AccessPublic && person.Status == StatusPublished {
+		return true
+	}
+	if userID == 0 {
+		return false
+	}
+	if isStaff(role) {
+		return true
+	}
+	canAccess, _ := s.repo.CanAccess(person.ID, userID)
+	return canAccess
+}
+
 // Create creates a new person owned by the given user.
 // Public-intended persons enter moderation (pending); private persons — which are
-// owner-only regardless — are published immediately and never queued.
-func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*models.Person, error) {
+// owner-only regardless — are published immediately and never queued. A parent
+// whom the caller does not see is one who does not exist (ErrParentNotFound);
+// under somebody new of an open request nobody is created (ErrInRequest).
+func (s *PersonService) Create(req *models.CreatePersonParams, userID int, role string) (*models.Person, error) {
+	// First: the checks of a wife below must tell nothing of a hidden parent.
+	if req.ParentID != nil {
+		parent, err := s.repo.GetByID(*req.ParentID)
+		if err != nil || !s.sees(parent, userID, role) {
+			return nil, ErrParentNotFound
+		}
+	}
+
 	access := AccessPrivate
 	if req.Access != "" {
 		access = req.Access
@@ -158,7 +184,10 @@ func (s *PersonService) Create(req *models.CreatePersonParams, userID int) (*mod
 		CreatedBy:   &userID,
 	}
 
-	if err := s.repo.Create(person); err != nil {
+	if err := s.repo.Create(person, repository.ViewerFor(userID, role)); err != nil {
+		if errors.Is(err, ErrInRequest) || errors.Is(err, ErrParentNotFound) {
+			return nil, err
+		}
 		return nil, errors.New("failed to create person")
 	}
 
@@ -202,7 +231,12 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 	if req.Name != nil {
 		person.Name = *req.Name
 	}
-	if req.ParentID != nil {
+	if req.ParentID != nil && !sameParent(oldParent, req.ParentID) {
+		// First: the checks below must tell nothing of a hidden new parent.
+		parent, err := s.repo.GetByID(*req.ParentID)
+		if err != nil || !s.sees(parent, userID, role) {
+			return nil, ErrParentNotFound
+		}
 		person.ParentID = req.ParentID
 	}
 	if req.Reference != nil {
@@ -273,7 +307,8 @@ func (s *PersonService) updateOnce(id int, req *models.UpdatePersonParams, userI
 	}
 
 	if err := s.repo.Update(person, repository.Editor{UserID: userID, Staff: isStaff(role)}); err != nil {
-		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) {
+		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrParentCycle) || errors.Is(err, repository.ErrInRequest) ||
+			errors.Is(err, ErrParentNotFound) {
 			return nil, err
 		}
 		return nil, errors.New("failed to update person")
@@ -431,7 +466,7 @@ func (s *PersonService) deleteOnce(id, userID int, role string) (requested bool,
 		}
 	}
 	if err != nil {
-		if errors.Is(err, ErrPersonChanged) {
+		if errors.Is(err, ErrPersonChanged) || errors.Is(err, repository.ErrInRequest) {
 			return false, err
 		}
 		return false, errors.New("failed to delete person")

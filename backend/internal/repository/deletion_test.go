@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"family-tree/internal/models"
+
+	"github.com/jmoiron/sqlx"
 )
 
 func (f *modFx) deletions() []models.DeletionItem {
@@ -148,5 +150,75 @@ func TestDeletion_RefuseKeepsTheReasonOfARejection(t *testing.T) {
 	f.must(f.r.RefuseDelete(id, f.get(id).UpdatedAt, &why))
 	if n, _ := f.r.GetModerationNote(id); n == nil || n.Note == nil || *n.Note != why {
 		t.Fatalf("note = %+v", n)
+	}
+}
+
+// loseDeadlock holds a lock, lets write wait for it, and then takes a lock that
+// write holds. The transaction looks for the deadlock much later, so write is
+// the one to give way.
+func (f *modFx) loseDeadlock(hold, then string, held, wanted int, write func() error) error {
+	f.t.Helper()
+	tx := f.db.MustBegin()
+	defer tx.Rollback()                                //nolint:errcheck // ends the test
+	tx.MustExec("SET LOCAL deadlock_timeout = '1min'") // so write is the one to give way
+	tx.MustExec(hold, held)
+	done := make(chan error, 1)
+	go func() { done <- write() }()
+	waitBlocked(f.t, f.db, tx)
+	tx.MustExec(then, wanted)
+	return <-done
+}
+
+// waitBlocked returns once another session waits for a lock that tx holds.
+func waitBlocked(t *testing.T, db *sqlx.DB, tx *sqlx.Tx) {
+	t.Helper()
+	var pid int
+	if err := tx.Get(&pid, "SELECT pg_backend_pid()"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var blocked bool
+		if err := db.Get(&blocked, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody waits for the lock")
+		}
+	}
+}
+
+const lockRow = "SELECT 1 FROM persons WHERE id = $1 FOR UPDATE"
+
+// The page reads the record again on ErrPersonChanged and a moderator is told to.
+func TestPageWriters_DeadlockIsAChangedPerson(t *testing.T) {
+	f := newModFx(t)
+	root, other := f.live("Root", 0), f.live("Other", 0)
+	moving := f.get(f.live("Moving", root))
+	moving.ParentID = &other
+	// The new father is held, not moveLock, which the page takes before him.
+	err := f.loseDeadlock(lockRow, lockRow, other, moving.ID, func() error {
+		return f.r.Update(moving, author)
+	})
+	if !errors.Is(err, ErrPersonChanged) {
+		t.Errorf("Update: %v", err)
+	}
+
+	father := f.live("Father", root)
+	son := f.live("Son", father)
+	if err := f.loseDeadlock(lockRow, lockRow, son, father, func() error { return f.r.Delete(father) }); !errors.Is(err, ErrPersonChanged) {
+		t.Errorf("Delete: %v", err)
+	}
+
+	f.must(f.r.RequestDelete(father, 7))
+	version := f.get(father).UpdatedAt
+	err = f.loseDeadlock(lockRow, lockRow, son, father, func() error { return f.r.ApproveDelete(father, version, 1) })
+	if !errors.Is(err, ErrPersonChanged) {
+		t.Errorf("ApproveDelete: %v", err)
+	}
+	if f.get(father).ID != father || len(f.deletions()) != 1 {
+		t.Error("the lost write must leave all as it was")
 	}
 }

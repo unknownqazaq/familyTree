@@ -25,6 +25,13 @@ type Editor struct {
 	Staff  bool
 }
 
+func (by Editor) viewer() Viewer {
+	if by.Staff {
+		return AllViewer()
+	}
+	return UserViewer(by.UserID)
+}
+
 func isLive(p *models.Person) bool { return p.Access == "public" && p.Status == "published" }
 
 func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
@@ -39,6 +46,18 @@ func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
 	return tx.Commit()
 }
 
+// pageTx is inTx for the writers of a person's page and of the moderators'
+// queue. A deadlock with a writer of the tree is lost by one of them: as with
+// any other race, the caller reads the record again.
+func (r *PersonRepository) pageTx(fn func(tx *sqlx.Tx) error) error {
+	err := r.inTx(fn)
+	var e *pq.Error
+	if errors.As(err, &e) && e.Code == "40P01" { // deadlock
+		return ErrPersonChanged
+	}
+	return err
+}
+
 // Update saves the person. When someone other than staff edits a record that
 // everyone sees, what it was before the first unreviewed edit is kept for the
 // moderators; an edit that is undone needs no review.
@@ -47,7 +66,7 @@ func (r *PersonRepository) inTx(fn func(tx *sqlx.Tx) error) error {
 // that read, so if the record moved on meanwhile ErrPersonChanged is returned
 // instead of publishing something nobody reviewed.
 func (r *PersonRepository) Update(person *models.Person, by Editor) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		var old models.Person
 		if err := tx.Get(&old, "SELECT * FROM persons WHERE id = $1 FOR NO KEY UPDATE", person.ID); err != nil {
 			return err
@@ -55,21 +74,54 @@ func (r *PersonRepository) Update(person *models.Person, by Editor) error {
 		if !old.UpdatedAt.Equal(person.UpdatedAt) {
 			return ErrPersonChanged
 		}
-		if !by.Staff || old.Status != person.Status {
-			if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {
+		if moved(&old, person) {
+			if err := lockedBy(tx, person.ID); err != nil {
 				return err
 			}
 		}
-		if err := trackEdit(tx, &old, person, by); err != nil {
+		if person.ParentID != nil && !sameParent(old.ParentID, person.ParentID) {
+			// moveLock before the new parent, as in the writers of the tree.
+			if _, err := tx.Exec("SELECT pg_advisory_xact_lock($1)", moveLock); err != nil {
+				return err
+			}
+			if err := placeUnder(tx, *person.ParentID, by.viewer()); err != nil {
+				return err
+			}
+		}
+		return updateTx(tx, &old, person, by)
+	})
+}
+
+// updateTx is Update once the row is locked. It does not ask about an open
+// request: saving and deciding one changes the people who are in it.
+func updateTx(tx *sqlx.Tx, old, person *models.Person, by Editor) error {
+	if !by.Staff || old.Status != person.Status {
+		if _, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", person.ID); err != nil {
 			return err
 		}
-		if isLive(&old) && !isLive(person) {
-			if _, err := tx.Exec("INSERT INTO person_once_public (person_id) VALUES ($1) ON CONFLICT DO NOTHING", person.ID); err != nil {
-				return err
-			}
+	}
+	if err := trackEdit(tx, old, person, by); err != nil {
+		return err
+	}
+	if isLive(old) && !isLive(person) {
+		if _, err := tx.Exec("INSERT INTO person_once_public (person_id) VALUES ($1) ON CONFLICT DO NOTHING", person.ID); err != nil {
+			return err
 		}
-		return updatePerson(tx, old.ParentID, person)
-	})
+	}
+	return updatePerson(tx, old.ParentID, person)
+}
+
+// moved: the save would change where the person stands or who sees it.
+func moved(old, person *models.Person) bool {
+	return !sameParent(old.ParentID, person.ParentID) || old.Access != person.Access ||
+		old.Status != person.Status || old.Kind != person.Kind
+}
+
+func sameParent(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // trackEdit keeps the review of a live record in step with this save: an
@@ -79,50 +131,87 @@ func trackEdit(tx *sqlx.Tx, old, person *models.Person, by Editor) error {
 	if !isLive(old) || !isLive(person) {
 		return dropReview(tx, person.ID)
 	}
-	var raw []byte
-	err := tx.Get(&raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", person.ID)
-	open := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	before, err := openReview(tx, person.ID)
+	if err != nil {
 		return err
 	}
-	// The open review is decoded into a snapshot of its own: SnapshotOf shares
-	// its pointers with old, and decoding would write through them.
-	var before models.PersonSnapshot
-	if open {
-		if err := json.Unmarshal(raw, &before); err != nil {
-			return err
+	if by.Staff {
+		if before == nil {
+			return nil
 		}
-	} else {
-		before = models.SnapshotOf(old)
-	}
-	switch {
-	case by.Staff && !open:
-		return nil
-	case by.Staff:
 		name, err := personName(tx, person.ParentID)
 		if err != nil {
 			return err
 		}
 		before.Rebase(old, person, name)
-	case !open:
-		if before.ParentName, err = personName(tx, old.ParentID); err != nil {
+		return keepReview(tx, person, before)
+	}
+	if before == nil {
+		was := models.SnapshotOf(old)
+		if was.ParentName, err = personName(tx, old.ParentID); err != nil {
 			return err
 		}
+		before = &was
 	}
 	if len(before.Changed(person)) == 0 {
 		return dropReview(tx, person.ID)
 	}
-	if raw, err = json.Marshal(before); err != nil {
-		return err
-	}
-	if by.Staff {
-		_, err = tx.Exec("UPDATE person_edit_reviews SET before = $2 WHERE person_id = $1", person.ID, string(raw))
+	raw, err := json.Marshal(before)
+	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO person_edit_reviews (person_id, before, edited_by) VALUES ($1, $2, $3)
 		ON CONFLICT (person_id) DO UPDATE SET edited_by = EXCLUDED.edited_by, updated_at = NOW()`,
 		person.ID, string(raw), by.UserID)
 	return err
+}
+
+// openReview returns what the person was before its unreviewed edits, or nil
+// when there are none. It shares nothing with the record: what is done to it
+// must not reach what is being saved.
+func openReview(q sqlx.Queryer, id int) (*models.PersonSnapshot, error) {
+	var raw []byte
+	err := sqlx.Get(q, &raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var s models.PersonSnapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// keepReview stores the open review again, or closes it when nothing is left
+// to look at.
+func keepReview(tx *sqlx.Tx, person *models.Person, before *models.PersonSnapshot) error {
+	if len(before.Changed(person)) == 0 {
+		return dropReview(tx, person.ID)
+	}
+	raw, err := json.Marshal(before)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("UPDATE person_edit_reviews SET before = $2 WHERE person_id = $1", person.ID, string(raw))
+	return err
+}
+
+// agree takes the fields as they are out of the open review, if there is one:
+// a moderator has accepted them, whoever made them so.
+func agree(tx *sqlx.Tx, person *models.Person, fields []string) error {
+	before, err := openReview(tx, person.ID)
+	if err != nil || before == nil {
+		return err
+	}
+	name, err := personName(tx, person.ParentID)
+	if err != nil {
+		return err
+	}
+	before.Take(person, fields, name)
+	return keepReview(tx, person, before)
 }
 
 func dropReview(tx *sqlx.Tx, id int) error {
@@ -141,8 +230,10 @@ func personName(tx *sqlx.Tx, id *int) (*string, error) {
 }
 
 // moveLock serialises moves in the tree, so two of them at once cannot close a
-// loop that neither sees.
-const moveLock = 20261220
+// loop that neither sees. A variable only for the tests of this package, which
+// take another key: an advisory lock is one for the whole database, and the
+// tests of other packages wait on it with timers.
+var moveLock int64 = 20261220
 
 func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
 	if person.ParentID != nil && (oldParent == nil || *oldParent != *person.ParentID) {
@@ -176,31 +267,51 @@ func updatePerson(tx *sqlx.Tx, oldParent *int, person *models.Person) error {
 // Publish shows a pending record to everyone. version is the updated_at the
 // moderator saw; if the record moved on, ErrPersonChanged is returned.
 func (r *PersonRepository) Publish(id int, version time.Time) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := decide(tx, "published", id, version); err != nil {
-			return err
-		}
-		if err := dropReview(tx, id); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", id)
-		return err
+	return r.pageTx(func(tx *sqlx.Tx) error {
+		return publish(tx, id, version)
 	})
+}
+
+func publish(tx *sqlx.Tx, id int, version time.Time) error {
+	if err := decide(tx, "published", id, version); err != nil {
+		return err
+	}
+	if err := dropReview(tx, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM person_moderation_notes WHERE person_id = $1", id)
+	return err
 }
 
 // Reject declines a pending person; the note (may be nil) is for its author.
 func (r *PersonRepository) Reject(id int, version time.Time, note *string) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
-		if err := decide(tx, "rejected", id, version); err != nil {
-			return err
-		}
-		return saveNote(tx, id, "rejected", note)
+	return r.pageTx(func(tx *sqlx.Tx) error {
+		return reject(tx, id, version, note)
 	})
+}
+
+func reject(tx *sqlx.Tx, id int, version time.Time, note *string) error {
+	if err := decide(tx, "rejected", id, version); err != nil {
+		return err
+	}
+	return saveNote(tx, id, "rejected", note)
 }
 
 // decide never touches access: a record made private meanwhile is not pending
 // for anyone and must not become public by a click in the queue.
 func decide(tx *sqlx.Tx, status string, id int, version time.Time) error {
+	// The row is locked in a statement of its own, and the request lock is read
+	// by the next one: in a single UPDATE that waited for the row, the check
+	// would still see the snapshot from before a request was submitted.
+	if _, err := tx.Exec("SELECT 1 FROM persons WHERE id = $1 FOR NO KEY UPDATE", id); err != nil {
+		return err
+	}
+	if err := lockedBy(tx, id); err != nil {
+		if errors.Is(err, ErrInRequest) {
+			return ErrPersonChanged
+		}
+		return err
+	}
 	res, err := tx.Exec(`UPDATE persons SET status = $2, updated_at = NOW()
 		WHERE id = $1 AND status = 'pending' AND access = 'public' AND updated_at = $3`, id, status, version)
 	if err != nil {
@@ -247,7 +358,7 @@ func settleReview(tx *sqlx.Tx, id int) error {
 
 // AcceptEdit keeps the edited record as it is.
 func (r *PersonRepository) AcceptEdit(id int, version time.Time) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		if _, err := lockVersion(tx, id, version); err != nil {
 			return err
 		}
@@ -257,7 +368,7 @@ func (r *PersonRepository) AcceptEdit(id int, version time.Time) error {
 
 // RevertEdit saves person (the old version, already put together) over the edit.
 func (r *PersonRepository) RevertEdit(person *models.Person, version time.Time, note *string) error {
-	return r.inTx(func(tx *sqlx.Tx) error {
+	return r.pageTx(func(tx *sqlx.Tx) error {
 		parent, err := lockVersion(tx, person.ID, version)
 		if err != nil {
 			return err
@@ -275,10 +386,11 @@ func (r *PersonRepository) RevertEdit(person *models.Person, version time.Time, 
 func (r *PersonRepository) ModerationCounts() (models.ModerationCounts, error) {
 	var c models.ModerationCounts
 	err := r.db.Get(&c, `SELECT
-		(SELECT COUNT(*) FROM persons WHERE status = 'pending' AND access = 'public') AS pending,
+		(SELECT COUNT(*) FROM persons p WHERE p.status = 'pending' AND p.access = 'public' AND `+notLockedSQL+`) AS pending,
 		(SELECT COUNT(*) FROM person_edit_reviews e JOIN persons p ON p.id = e.person_id
 			WHERE p.status = 'published' AND p.access = 'public') AS edits,
-		(SELECT COUNT(*) FROM person_delete_requests) AS deletions`)
+		(SELECT COUNT(*) FROM person_delete_requests d JOIN persons p ON p.id = d.person_id WHERE `+notLockedSQL+`) AS deletions,
+		(SELECT COUNT(*) FROM change_requests WHERE status = 'open') AS requests`)
 	return c, err
 }
 
@@ -298,19 +410,7 @@ func (r *PersonRepository) GetModerationNote(id int) (*models.ModerationNote, er
 // GetEditSnapshot returns what the person was before its unreviewed edits, or
 // nil when there are none.
 func (r *PersonRepository) GetEditSnapshot(id int) (*models.PersonSnapshot, error) {
-	var raw []byte
-	err := r.db.Get(&raw, "SELECT before FROM person_edit_reviews WHERE person_id = $1", id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var s models.PersonSnapshot
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, err
-	}
-	return &s, nil
+	return openReview(r.db, id)
 }
 
 // moderationRow is a person with the user behind the record or the edit.
@@ -325,16 +425,20 @@ type moderationRow struct {
 }
 
 func (row moderationRow) user() *models.UserRef {
-	if row.UserRefID == nil {
+	return userRef(row.UserRefID, row.FirstName, row.LastName)
+}
+
+func userRef(id *int, names ...*string) *models.UserRef {
+	if id == nil {
 		return nil
 	}
 	parts := []string{}
-	for _, s := range []*string{row.FirstName, row.LastName} {
+	for _, s := range names {
 		if s != nil && strings.TrimSpace(*s) != "" {
 			parts = append(parts, strings.TrimSpace(*s))
 		}
 	}
-	return &models.UserRef{ID: *row.UserRefID, Name: strings.Join(parts, " ")}
+	return &models.UserRef{ID: *id, Name: strings.Join(parts, " ")}
 }
 
 // setRowCounts fills the children counts as staff sees them.
@@ -356,15 +460,22 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 	rows := []moderationRow{}
 	if err := r.db.Select(&rows, `SELECT p.*, u.id AS user_ref_id, u.first_name AS user_first_name, u.last_name AS user_last_name
 		FROM persons p LEFT JOIN users u ON u.id = p.created_by
-		WHERE p.status = 'pending' AND p.access = 'public' ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
+		WHERE p.status = 'pending' AND p.access = 'public' AND `+notLockedSQL+` ORDER BY p.created_at, p.id LIMIT $1`, limit); err != nil {
 		return nil, err
 	}
 	r.setRowCounts(rows)
-	places, err := r.places(rows)
+	places, err := places(r.db, personIDs(rows))
 	if err != nil {
 		return nil, err
 	}
-	namesakes, err := r.namesakes(rows, places)
+	named := make([]namedChild, len(rows))
+	for i, row := range rows {
+		named[i] = namedChild{ID: row.ID, Name: row.Name, Kind: row.Kind}
+		if f := places[row.ID].father; f != nil {
+			named[i].Father = f.ID
+		}
+	}
+	namesakes, err := namesakes(r.db, named)
 	if err != nil {
 		return nil, err
 	}
@@ -375,11 +486,8 @@ func (r *PersonRepository) GetPending(limit int) ([]models.PendingItem, error) {
 			SearchResult:   models.SearchResult{Person: row.Person, Father: pl.father, Generation: pl.generation, Path: pl.path},
 			HiddenAncestor: pl.hidden,
 			Mother:         pl.mother,
-			Namesakes:      namesakes[row.ID],
+			Namesakes:      namesakes[i],
 			Creator:        row.user(),
-		}
-		if out[i].Namesakes == nil {
-			out[i].Namesakes = []models.PersonRef{}
 		}
 	}
 	return out, nil
@@ -396,7 +504,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 		return nil, err
 	}
 	r.setRowCounts(rows)
-	places, err := r.places(rows)
+	places, err := places(r.db, personIDs(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +529,7 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 		}
 		out[i] = item
 	}
-	parents, err := r.refs(parentIDs)
+	parents, err := personRefs(r.db, parentIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -436,13 +544,13 @@ func (r *PersonRepository) GetEdits(limit int) ([]models.EditItem, error) {
 	return out, nil
 }
 
-func (r *PersonRepository) refs(ids []int) (map[int]*models.PersonRef, error) {
+func personRefs(q sqlx.Queryer, ids []int) (map[int]*models.PersonRef, error) {
 	var found []struct {
 		ID      int     `db:"id"`
 		Name    string  `db:"name"`
 		AltName *string `db:"alt_name"`
 	}
-	if err := r.db.Select(&found, "SELECT id, name, alt_name FROM persons WHERE id = ANY($1)", pq.Array(ids)); err != nil {
+	if err := sqlx.Select(q, &found, "SELECT id, name, alt_name FROM persons WHERE id = ANY($1)", pq.Array(ids)); err != nil {
 		return nil, err
 	}
 	out := make(map[int]*models.PersonRef, len(found))
@@ -461,11 +569,15 @@ type place struct {
 	hidden     *models.HiddenRef
 }
 
-func (r *PersonRepository) places(rows []moderationRow) (map[int]place, error) {
+func personIDs(rows []moderationRow) []int {
 	ids := make([]int, len(rows))
 	for i, row := range rows {
 		ids[i] = row.ID
 	}
+	return ids
+}
+
+func places(q sqlx.Queryer, ids []int) (map[int]place, error) {
 	var chain []struct {
 		RID      int     `db:"rid"`
 		ID       int     `db:"id"`
@@ -477,7 +589,7 @@ func (r *PersonRepository) places(rows []moderationRow) (map[int]place, error) {
 		Status   string  `db:"status"`
 		Depth    int     `db:"depth"`
 	}
-	if err := r.db.Select(&chain, `WITH RECURSIVE chain AS (
+	if err := sqlx.Select(q, &chain, `WITH RECURSIVE chain AS (
 			SELECT id AS rid, id, parent_id, name, alt_name, kind, access, status, 0 AS depth
 			FROM persons WHERE id = ANY($1)
 			UNION ALL
@@ -551,34 +663,46 @@ func (r *PersonRepository) Ancestries(ids []int) (map[int][]int, error) {
 	return out, nil
 }
 
-// namesakes finds the same father's other children (or wives) of the same name.
-func (r *PersonRepository) namesakes(rows []moderationRow, places map[int]place) (map[int][]models.PersonRef, error) {
-	ids, fathers := []int{}, []int{}
-	for _, row := range rows {
-		if f := places[row.ID].father; f != nil {
-			ids = append(ids, row.ID)
-			fathers = append(fathers, f.ID)
-		}
+// namedChild is a child or a wife of the father, as they are or are to be.
+type namedChild struct {
+	ID     int
+	Father int // 0: none
+	Name   string
+	Kind   string
+}
+
+// namesakes finds, for each in turn, the same father's other children (or
+// wives) of the same name.
+func namesakes(q sqlx.Queryer, named []namedChild) ([][]models.PersonRef, error) {
+	ids, fathers := make([]int, len(named)), make([]int, len(named))
+	names, kinds := make([]string, len(named)), make([]string, len(named))
+	for i, n := range named {
+		ids[i], fathers[i], names[i], kinds[i] = n.ID, n.Father, n.Name, n.Kind
 	}
 	var found []struct {
-		RID     int     `db:"rid"`
+		N       int     `db:"n"`
 		ID      int     `db:"id"`
 		Name    string  `db:"name"`
 		AltName *string `db:"alt_name"`
 	}
-	if err := r.db.Select(&found, `SELECT t.rid, s.id, s.name, s.alt_name
-		FROM unnest($1::int[], $2::int[]) AS t(rid, fid)
-		JOIN persons me ON me.id = t.rid
-		JOIN persons s ON s.parent_id = t.fid
-			OR s.parent_id IN (SELECT w.id FROM persons w WHERE w.parent_id = t.fid AND w.kind = 'wife')
-		WHERE s.id <> me.id AND s.kind = me.kind AND s.status <> 'rejected'
-			AND LOWER(BTRIM(s.name)) = LOWER(BTRIM(me.name))
-		ORDER BY t.rid, s.id`, pq.Array(ids), pq.Array(fathers)); err != nil {
+	if err := sqlx.Select(q, &found, `SELECT t.n, s.id, s.name, s.alt_name
+		FROM unnest($1::int[], $2::int[], $3::text[], $4::text[]) WITH ORDINALITY AS t(rid, fid, name, kind, n)
+		CROSS JOIN LATERAL (
+			SELECT c.* FROM persons c WHERE c.parent_id = t.fid
+			UNION ALL
+			SELECT c.* FROM persons w JOIN persons c ON c.parent_id = w.id WHERE w.parent_id = t.fid AND w.kind = 'wife'
+		) s
+		WHERE s.id <> t.rid AND s.kind = t.kind AND s.status <> 'rejected'
+			AND LOWER(BTRIM(s.name)) = LOWER(BTRIM(t.name))
+		ORDER BY t.n, s.id`, pq.Array(ids), pq.Array(fathers), pq.Array(names), pq.Array(kinds)); err != nil {
 		return nil, err
 	}
-	out := map[int][]models.PersonRef{}
+	out := make([][]models.PersonRef, len(named))
+	for i := range out {
+		out[i] = []models.PersonRef{}
+	}
 	for _, f := range found {
-		out[f.RID] = append(out[f.RID], models.PersonRef{ID: f.ID, Name: f.Name, AltName: f.AltName})
+		out[f.N-1] = append(out[f.N-1], models.PersonRef{ID: f.ID, Name: f.Name, AltName: f.AltName})
 	}
 	return out, nil
 }

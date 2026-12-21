@@ -27,6 +27,8 @@ type mockPersonRepo struct {
 	onConflict      func()
 	notes           map[int]*models.ModerationNote
 	deleteRequests  map[int]int
+	inRequest       map[int]bool
+	requestAuthor   map[int]int // person → author of the open request about them
 	onceShown       map[int]bool
 	beforeDelete    func()
 	snapshots       map[int]*models.PersonSnapshot
@@ -85,7 +87,7 @@ func (m *mockPersonRepo) GetByID(id int) (*models.Person, error) {
 	return p, nil
 }
 
-func (m *mockPersonRepo) Create(p *models.Person) error {
+func (m *mockPersonRepo) Create(p *models.Person, _ repository.Viewer) error {
 	if m.createFn != nil {
 		return m.createFn(p)
 	}
@@ -94,9 +96,18 @@ func (m *mockPersonRepo) Create(p *models.Person) error {
 	return nil
 }
 
+func (m *mockPersonRepo) InOpenRequest(id int) (bool, error) { return m.inRequest[id], nil }
+
+func (m *mockPersonRepo) InOwnRequest(id, userID int) (bool, error) {
+	return m.inRequest[id] && m.requestAuthor[id] == userID, nil
+}
+
 func (m *mockPersonRepo) Update(p *models.Person, by repository.Editor) error {
 	m.updateCalls++
 	m.lastEditor = by
+	if m.inRequest[p.ID] {
+		return repository.ErrInRequest
+	}
 	if m.updateCalls <= m.conflicts {
 		if m.onConflict != nil {
 			m.onConflict()
@@ -137,7 +148,7 @@ func (m *mockPersonRepo) HasDeleteRequest(id int) (bool, error) {
 	return has, nil
 }
 func (m *mockPersonRepo) GetDeletions(int) ([]models.DeletionItem, error)      { return nil, nil }
-func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time, _ int) error              { return m.Delete(id) }
+func (m *mockPersonRepo) ApproveDelete(id int, _ time.Time, _ int) error       { return m.Delete(id) }
 func (m *mockPersonRepo) RefuseDelete(id int, _ time.Time, note *string) error { return nil }
 
 func (m *mockPersonRepo) CanAccess(personID, userID int) (bool, error) {
@@ -379,7 +390,7 @@ func TestGet_PublicPendingHiddenFromAnon(t *testing.T) {
 
 func TestCreate_DefaultsToPrivate(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	p, err := svc.Create(&models.CreatePersonParams{Name: "Test"}, 1)
+	p, err := svc.Create(&models.CreatePersonParams{Name: "Test"}, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -390,7 +401,7 @@ func TestCreate_DefaultsToPrivate(t *testing.T) {
 
 func TestCreate_RespectsExplicitAccess(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	p, err := svc.Create(&models.CreatePersonParams{Name: "Test", Access: "public"}, 1)
+	p, err := svc.Create(&models.CreatePersonParams{Name: "Test", Access: "public"}, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -401,7 +412,7 @@ func TestCreate_RespectsExplicitAccess(t *testing.T) {
 
 func TestCreate_SetsCreatedBy(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	p, err := svc.Create(&models.CreatePersonParams{Name: "Test"}, 42)
+	p, err := svc.Create(&models.CreatePersonParams{Name: "Test"}, 42, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -414,13 +425,77 @@ func TestCreate_RepoError(t *testing.T) {
 	repo := newMockRepo()
 	repo.createFn = func(p *models.Person) error { return errors.New("db error") }
 	svc := NewPersonService(repo)
-	_, err := svc.Create(&models.CreatePersonParams{Name: "Test"}, 1)
+	_, err := svc.Create(&models.CreatePersonParams{Name: "Test"}, 1, "user")
 	if err == nil || err.Error() != "failed to create person" {
 		t.Fatalf("expected failure, got %v", err)
 	}
 }
 
+// A parent in an open request: the caller is told why, staff as well.
+func TestCreate_ParentInRequest(t *testing.T) {
+	repo := newMockRepo()
+	repo.createFn = func(p *models.Person) error { return repository.ErrInRequest }
+	svc := NewPersonService(repo)
+	parent := 1
+	_, err := svc.Create(&models.CreatePersonParams{Name: "Grandson", ParentID: &parent}, 1, "user")
+	if !errors.Is(err, ErrInRequest) || err.Error() != "person in request" {
+		t.Fatalf("err = %v, want ErrInRequest", err)
+	}
+}
+
+// A parent whom the caller does not see is answered as one who does not exist,
+// before anything else about him is told; staff see everyone.
+func TestCreate_HiddenParentIsNotFound(t *testing.T) {
+	repo := newMockRepo()
+	other := 9
+	repo.persons[3] = &models.Person{ID: 3, Name: "Hidden", Kind: "wife", Gender: "f", Access: "private", Status: "published", CreatedBy: &other}
+	called := false
+	repo.createFn = func(*models.Person) error { called = true; return nil }
+	svc := NewPersonService(repo)
+	for _, kind := range []string{"person", "wife"} {
+		for _, parent := range []int{3, 404} {
+			_, err := svc.Create(&models.CreatePersonParams{Name: "X", Kind: kind, ParentID: intp(parent)}, 1, "user")
+			if !errors.Is(err, ErrParentNotFound) || err.Error() != "parent not found" {
+				t.Errorf("%s under %d: err = %v", kind, parent, err)
+			}
+		}
+	}
+	if called {
+		t.Fatal("repo.Create must not be called")
+	}
+	if _, err := svc.Create(&models.CreatePersonParams{Name: "X", ParentID: intp(3)}, 1, "staff"); err != nil {
+		t.Fatalf("staff: %v", err)
+	}
+}
+
 // ─── Update ──────────────────────────────────────────────────────────────────
+
+// A new parent whom the editor does not see is one who does not exist, before
+// anything about him is told; the parent kept as it is is not asked about.
+func TestUpdate_HiddenNewParentIsNotFound(t *testing.T) {
+	repo := newMockRepo()
+	other := 9
+	repo.persons[3] = &models.Person{ID: 3, Name: "Hidden", Kind: "wife", Gender: "f", Access: "private", Status: "published", CreatedBy: &other}
+	repo.persons[4] = &models.Person{ID: 4, Name: "Mine", Kind: "person", Access: "private", Status: "published", CreatedBy: intp(1), ParentID: intp(3)}
+	svc := NewPersonService(repo)
+	for _, kind := range []string{"person", "wife"} {
+		for _, parent := range []int{3, 404} {
+			_, err := svc.Update(2, &models.UpdatePersonParams{ParentID: intp(parent), Kind: strp(kind)}, 1, "user")
+			if !errors.Is(err, ErrParentNotFound) || err.Error() != "parent not found" {
+				t.Errorf("%s under %d: err = %v", kind, parent, err)
+			}
+		}
+	}
+	if repo.updateCalls != 0 {
+		t.Fatal("repo.Update must not be called")
+	}
+	if _, err := svc.Update(4, &models.UpdatePersonParams{Name: strp("N"), ParentID: intp(3)}, 1, "user"); err != nil {
+		t.Fatalf("the same hidden parent: %v", err)
+	}
+	if _, err := svc.Update(2, &models.UpdatePersonParams{ParentID: intp(3)}, 1, "staff"); err != nil {
+		t.Fatalf("staff: %v", err)
+	}
+}
 
 func TestUpdate_OwnerCanEdit(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
@@ -651,7 +726,7 @@ func TestGetChildren_AdminSeesAll(t *testing.T) {
 
 func TestCreate_PublicIsPending(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "public"}, 1)
+	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "public"}, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -662,7 +737,7 @@ func TestCreate_PublicIsPending(t *testing.T) {
 
 func TestCreate_PrivateIsPublished(t *testing.T) {
 	svc := NewPersonService(newMockRepo())
-	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "private"}, 1)
+	p, err := svc.Create(&models.CreatePersonParams{Name: "T", Access: "private"}, 1, "user")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -753,7 +828,7 @@ func TestCreate_WifeWithoutParent(t *testing.T) {
 	repo := newMockRepo()
 	called := false
 	repo.createFn = func(*models.Person) error { called = true; return nil }
-	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife"}, 1)
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife"}, 1, "user")
 	if err == nil || err.Error() != "wife must have a parent" {
 		t.Fatalf("got %v", err)
 	}
@@ -764,22 +839,22 @@ func TestCreate_WifeWithoutParent(t *testing.T) {
 
 func TestCreate_WifeUnderWife(t *testing.T) {
 	repo := newMockRepo()
-	repo.persons[3] = &models.Person{ID: 3, Name: "W1", Kind: "wife", ParentID: intp(1)}
-	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W2", Kind: "wife", ParentID: intp(3)}, 1)
+	repo.persons[3] = &models.Person{ID: 3, Name: "W1", Kind: "wife", ParentID: intp(1), CreatedBy: intp(1)}
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W2", Kind: "wife", ParentID: intp(3)}, 1, "user")
 	if err == nil || err.Error() != "parent cannot be a wife" {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestCreate_WifeUnderPerson_OK(t *testing.T) {
-	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1, "user")
 	if err != nil || p.Kind != "wife" {
 		t.Fatalf("got %v %v", p, err)
 	}
 }
 
 func TestCreate_DefaultKindIsPerson(t *testing.T) {
-	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1)
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1, "user")
 	if err != nil || p.Kind != "person" {
 		t.Fatalf("got %v %v", p, err)
 	}
@@ -795,7 +870,7 @@ func TestUpdate_ToWife_WithWifeChildren(t *testing.T) {
 }
 
 func TestCreate_InvalidKind(t *testing.T) {
-	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Kind: "husband"}, 1)
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Kind: "husband"}, 1, "user")
 	if err == nil || err.Error() != "invalid kind" {
 		t.Fatalf("got %v", err)
 	}
@@ -803,14 +878,14 @@ func TestCreate_InvalidKind(t *testing.T) {
 
 func TestCreate_AltNameTooLong(t *testing.T) {
 	long := strings.Repeat("ұ", 256)
-	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: &long}, 1)
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: &long}, 1, "user")
 	if err == nil || err.Error() != "alt_name too long" {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestCreate_EmptyAltNameBecomesNil(t *testing.T) {
-	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: strp("  ")}, 1)
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", AltName: strp("  ")}, 1, "user")
 	if err != nil || p.AltName != nil {
 		t.Fatalf("got %v %v", p, err)
 	}
@@ -1025,35 +1100,35 @@ func TestDelete_UnauthorizedBeforeWivesCheck(t *testing.T) {
 // ─── gender ──────────────────────────────────────────────────────────────────
 
 func TestCreate_GenderDefaultsToMale(t *testing.T) {
-	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1)
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X"}, 1, "user")
 	if err != nil || p.Gender != "m" {
 		t.Fatalf("got %+v %v", p, err)
 	}
 }
 
 func TestCreate_GenderFemaleKept(t *testing.T) {
-	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Gender: "f"}, 1)
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Gender: "f"}, 1, "user")
 	if err != nil || p.Gender != "f" {
 		t.Fatalf("got %+v %v", p, err)
 	}
 }
 
 func TestCreate_WifeIsAlwaysFemale(t *testing.T) {
-	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	p, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1, "user")
 	if err != nil || p.Gender != "f" {
 		t.Fatalf("got %+v %v", p, err)
 	}
 }
 
 func TestCreate_WifeMaleRejected(t *testing.T) {
-	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1), Gender: "m"}, 1)
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1), Gender: "m"}, 1, "user")
 	if err == nil || err.Error() != "wife must be female" {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestCreate_InvalidGender(t *testing.T) {
-	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Gender: "x"}, 1)
+	_, err := NewPersonService(newMockRepo()).Create(&models.CreatePersonParams{Name: "X", Gender: "x"}, 1, "user")
 	if err == nil || err.Error() != "invalid gender" {
 		t.Fatalf("got %v", err)
 	}
@@ -1147,7 +1222,7 @@ func TestUpdate_ExistingFemaleWithWivesNotLockedOut(t *testing.T) {
 func TestCreate_WifeUnderFemaleRejected(t *testing.T) {
 	repo := newMockRepo()
 	repo.persons[1].Gender = "f"
-	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1)
+	_, err := NewPersonService(repo).Create(&models.CreatePersonParams{Name: "W", Kind: "wife", ParentID: intp(1)}, 1, "user")
 	if err == nil || err.Error() != "wife's parent must be male" {
 		t.Fatalf("got %v", err)
 	}
@@ -1159,5 +1234,59 @@ func TestUpdate_WifeUnderFemaleRejected(t *testing.T) {
 	_, err := NewPersonService(repo).Update(2, &models.UpdatePersonParams{Kind: strp("wife"), ParentID: intp(1)}, 1, "admin")
 	if err == nil || err.Error() != "wife's parent must be male" {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdate_InRequestIsPassedThrough(t *testing.T) {
+	repo := newMockRepo()
+	repo.inRequest = map[int]bool{1: true}
+	svc := NewPersonService(repo)
+	name := "Updated"
+	_, err := svc.Update(1, &models.UpdatePersonParams{Name: &name}, 1, "user")
+	if !errors.Is(err, repository.ErrInRequest) {
+		t.Fatalf("want ErrInRequest, got %v", err)
+	}
+	if p, err := svc.Get(1, 1, "user"); err != nil || !p.InRequest {
+		t.Fatalf("Get: in_request = %v (%v), want true", p != nil && p.InRequest, err)
+	}
+}
+
+// request_mine tells whose the open request is, only to those who may edit,
+// and never more than «yours» or «not yours».
+func TestGet_RequestMine(t *testing.T) {
+	// The mock hands out its own records, which Get fills in: a new one each time.
+	repoWith := func(status string, author int) *mockPersonRepo {
+		repo := newMockRepo()
+		repo.persons[1].Status = status
+		repo.inRequest = map[int]bool{1: true}
+		repo.requestAuthor = map[int]int{1: author}
+		repo.editors[[2]int{1, 3}] = true
+		return repo
+	}
+	cases := []struct {
+		name     string
+		author   int
+		user     int
+		role     string
+		in, mine bool
+	}{
+		{"author", 1, 1, "user", true, true},
+		{"editor who is the author", 3, 3, "user", true, true},
+		{"creator who is not the author", 3, 1, "user", true, false},
+		{"staff", 1, 9, "staff", true, false},
+	}
+	for _, c := range cases {
+		p, err := NewPersonService(repoWith("pending", c.author)).Get(1, c.user, c.role)
+		if err != nil || p.InRequest != c.in || p.RequestMine != c.mine {
+			t.Errorf("%s: in_request %v, request_mine %v (%v); want %v, %v", c.name, p != nil && p.InRequest, p != nil && p.RequestMine, err, c.in, c.mine)
+		}
+	}
+	// A stranger does not see a pending record at all, and learns nothing of a
+	// request about a record they see.
+	if _, err := NewPersonService(repoWith("pending", 5)).Get(1, 5, "user"); err == nil {
+		t.Error("stranger: got a pending record")
+	}
+	if p, err := NewPersonService(repoWith("published", 5)).Get(1, 5, "user"); err != nil || p.InRequest || p.RequestMine {
+		t.Errorf("stranger: in_request %v, request_mine %v (%v)", p != nil && p.InRequest, p != nil && p.RequestMine, err)
 	}
 }

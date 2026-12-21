@@ -41,7 +41,7 @@ func TestGender_RepoCreateUpdateRoundTrip(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewPersonRepository(db)
 	p := &models.Person{Name: "D", Access: "public", Status: "published", Kind: "person", Gender: "f"}
-	if err := repo.Create(p); err != nil {
+	if err := repo.Create(p, AllViewer()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repo.GetByID(p.ID)
@@ -57,7 +57,7 @@ func TestGender_RepoCreateUpdateRoundTrip(t *testing.T) {
 		t.Fatalf("update lost gender: %q", got.Gender)
 	}
 	w := &models.Person{Name: "W", ParentID: &p.ID, Access: "public", Status: "published", Kind: "wife"}
-	if err := repo.Create(w); err != nil {
+	if err := repo.Create(w, AllViewer()); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := repo.GetByID(w.ID); got.Gender != "f" {

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -45,6 +46,9 @@ func (h *PersonHandler) GetPerson(c *gin.Context) {
 // personErrStatus maps validation errors from the person service to 400,
 // anything else to 500.
 func personErrStatus(err error) int {
+	if errors.Is(err, services.ErrInRequest) {
+		return http.StatusConflict
+	}
 	switch err.Error() {
 	case "wife must have a parent", "parent cannot be a wife", "wife cannot have wives",
 		"invalid kind", "invalid gender", "wife must be female", "husband must be male", "wife's parent must be male", "alt_name too long", "parent not found",
@@ -71,7 +75,7 @@ func (h *PersonHandler) CreatePerson(c *gin.Context) {
 		Kind:        req.Kind,
 		Gender:      req.Gender,
 		AltName:     req.AltName,
-	}, middleware.GetUserID(c))
+	}, middleware.GetUserID(c), middleware.GetRole(c))
 
 	if err != nil {
 		c.JSON(personErrStatus(err), gin.H{"error": err.Error()})
@@ -142,6 +146,9 @@ func (h *PersonHandler) DeletePerson(c *gin.Context) {
 
 func answerDeleteError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
+	if errors.Is(err, services.ErrInRequest) {
+		status = http.StatusConflict
+	}
 	switch err.Error() {
 	case services.ErrHasWives.Error():
 		status = http.StatusConflict

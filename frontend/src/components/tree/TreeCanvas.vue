@@ -533,6 +533,10 @@ defineExpose({
     const { dx, dy } = revealHeld(held)
     if (dx || dy) animateTo(zoomScale.value, panX.value + dx, panY.value + dy)
   },
+  /** New data is coming, not a new selection: the view stays on the node through it. */
+  hold: (id) => {
+    hold = { id: hold?.id ?? id, panned: true }
+  },
   /** Forget the clicked node: the next layout change fits the view. */
   release,
 })

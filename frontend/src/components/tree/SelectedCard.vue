@@ -1,7 +1,8 @@
 <template>
   <section
+    ref="root"
     class="selected-card"
-    :class="{ 'selected-card--load-error': person && loadError }"
+    :class="{ 'selected-card--load-error': person && loadError, 'selected-card--menu': menuOpen }"
     :aria-busy="loading ? 'true' : undefined"
   >
     <div v-if="loading" class="selected-card__progress" role="progressbar" :aria-label="t('tree.loading')">
@@ -15,6 +16,7 @@
         <h2 class="selected-card__name" :title="person.name">{{ person.name }}</h2>
         <p v-if="isPhone" class="selected-card__sub">
           <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
+          <span v-if="mark" :class="['selected-card__mark', `selected-card__mark--${mark}`]">{{ t(`tree.badge.${mark}`) }}</span>
           {{ sub }}
         </p>
         <div v-if="(canEdit || canDelete || canAdd) && !loading" ref="moreRoot" class="selected-card__more" @keydown.esc="closeMenu(true)">
@@ -37,8 +39,14 @@
                 {{ t('tree.actions.edit') }}
               </router-link>
             </li>
+            <!-- The menu is gone when the panel opens: the focus waits on «⋯». -->
+            <li v-if="canAdd && isPhone">
+              <router-link :to="familyLink" class="selected-card__menu-item" @click="closeMenu(true)">
+                {{ t('tree.editDescendants') }}
+              </router-link>
+            </li>
             <li v-if="canAdd">
-              <router-link :to="`/person/new?parent=${person.id}`" class="selected-card__menu-item">
+              <router-link :to="`${familyLink}?add=1`" class="selected-card__menu-item" @click="closeMenu(true)">
                 {{ t('tree.actions.addChild') }}
               </router-link>
             </li>
@@ -53,6 +61,7 @@
 
       <p v-if="!isPhone" class="selected-card__meta">
         <span v-if="wife" class="selected-card__badge">{{ t('tree.branchMother') }}</span>
+        <span v-if="mark" :class="['selected-card__mark', `selected-card__mark--${mark}`]">{{ t(`tree.badge.${mark}`) }}</span>
         {{ meta }}
       </p>
       <p v-if="!isPhone && counts" class="selected-card__counts">{{ counts }}</p>
@@ -69,7 +78,7 @@
           </router-link>
           <button type="button" class="btn btn-ghost selected-card__share" :aria-label="t('tree.fab.share')" @click="emit('share')">↗</button>
         </template>
-        <router-link v-else-if="canAdd" :to="`/person/${person.id}#children`" class="btn btn-ghost" @click="emit('descendants')">
+        <router-link v-else-if="canAdd" :to="familyLink" class="btn btn-ghost">
           {{ t('tree.editDescendants') }}
         </router-link>
       </div>
@@ -91,6 +100,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isWife } from '../../utils/lineage.js'
+import { visibilityBadge } from '../../utils/permissions.js'
 
 const props = defineProps({
   /** The selected record; a wife (branch mother) gets a badge instead of a generation. */
@@ -105,6 +115,7 @@ const props = defineProps({
   altName: { type: String, default: null },
   canEdit: { type: Boolean, default: false },
   canDelete: { type: Boolean, default: false },
+  /** Any signed-in user: the ways into the family panel. */
   canAdd: { type: Boolean, default: false },
   error: { type: String, default: null },
   /** Selection still loading: shows a thin progress bar and hides «⋯». */
@@ -120,8 +131,15 @@ const menuId = `selected-card-menu-${useId()}`
 const menuOpen = ref(false)
 const moreRoot = ref(null)
 const moreBtn = ref(null)
+const root = ref(null)
+
+/** «⋯», or without it the first button of the card. */
+defineExpose({ focus: () => (moreBtn.value ?? root.value?.querySelector('.selected-card__actions a'))?.focus() })
 
 const wife = computed(() => isWife(props.person))
+/** «на проверке» / «отклонено» / «личное», as on the pill. */
+const mark = computed(() => visibilityBadge(props.person))
+const familyLink = computed(() => `/tree/${props.person.id}/family`)
 
 const alt = computed(() => props.altName?.trim() || null)
 const childrenText = computed(() => (props.childCount != null ? t('tree.childrenN', props.childCount) : ''))
@@ -207,6 +225,11 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
+}
+
+/* An open menu goes over the FAB (30): on the phone it opens upwards, next to it. */
+.selected-card--menu {
+  z-index: 35;
 }
 
 .selected-card__progress {
@@ -302,6 +325,7 @@ onBeforeUnmount(() => {
   color: var(--text);
   font: 500 14px var(--font);
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 .selected-card__menu-item:hover {
@@ -312,6 +336,20 @@ onBeforeUnmount(() => {
 .selected-card__menu-item--danger:hover {
   color: var(--danger);
 }
+
+.selected-card__mark {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.selected-card__mark--pending { color: var(--warn); }
+.selected-card__mark--rejected { color: var(--danger); }
+.selected-card__mark--private { color: var(--text-2); }
 
 .selected-card__meta {
   margin-top: 8px;
@@ -416,6 +454,20 @@ onBeforeUnmount(() => {
     width: auto;
     flex: 1;
     min-height: 44px;
+  }
+  /* the sheet is low: the menu opens upwards, with targets of 44px */
+  .selected-card__more-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .selected-card__menu {
+    top: auto;
+    bottom: 48px;
+  }
+  .selected-card__menu-item {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
   }
   .selected-card__actions .selected-card__share {
     flex: 0 0 46px;

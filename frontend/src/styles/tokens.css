@@ -53,6 +53,22 @@
   --warn-text: #a15c12;
   --warn-bg: #fffaf2;
   --field-border: #d4dedb;
+  /* family panel boards S4*: daughter switch, marks of new, changed and deleted people */
+  --daughter: #96592a;
+  --daughter-contrast: #ffffff;
+  --mark-add-bg: #eef8f2;
+  --mark-add-line: #bfe3cd;
+  --mark-add-badge: #dcf1e4;
+  --mark-add-text: #1a6b3c;
+  --mark-edit-bg: #fdf4e7;
+  --mark-edit-line: #f0d6ae;
+  --mark-edit-badge: #f8e6c8;
+  --mark-edit-text: #8a4b0c;
+  --mark-delete-bg: #fbeeee;
+  --mark-delete-line: #efc9c5;
+  --mark-delete-badge: #f6dcd9;
+  --mark-delete-text: #a02f24;
+  --mark-plain-badge: #e3eae8;
   --scrim: rgba(18, 32, 30, 0.4);
   --shadow-modal: 0 20px 48px rgba(18, 32, 30, 0.2);
 
@@ -101,6 +117,21 @@
   --warn-text: #e0a84a;
   --warn-bg: #241d12;
   --field-border: #344744;
+  --daughter: #d39a68;
+  --daughter-contrast: #231204;
+  --mark-add-bg: #12261c;
+  --mark-add-line: #24503a;
+  --mark-add-badge: #1c3d2b;
+  --mark-add-text: #8fd6ac;
+  --mark-edit-bg: #241d12;
+  --mark-edit-line: #4d3b1d;
+  --mark-edit-badge: #3a2d17;
+  --mark-edit-text: #e0a84a;
+  --mark-delete-bg: #2a1715;
+  --mark-delete-line: #5a2c27;
+  --mark-delete-badge: #43211d;
+  --mark-delete-text: #f29b90;
+  --mark-plain-badge: #263634;
   --scrim: rgba(0, 0, 0, 0.6);
   --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.55);
 

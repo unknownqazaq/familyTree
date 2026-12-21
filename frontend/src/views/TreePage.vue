@@ -31,6 +31,7 @@
 
     <SelectedCard
       v-if="cardVisible"
+      ref="cardRef"
       :person="person"
       :generation="generation"
       :child-count="selectedChildCount"
@@ -59,8 +60,21 @@
     />
 
     <div class="tree-page__toast-region" role="status" aria-live="polite">
-      <p v-if="toast" class="tree-page__toast">{{ toast }}</p>
+      <p v-if="toast" class="tree-page__toast">
+        <RequestsHint v-if="toast.keypath" :keypath="toast.keypath" />
+        <template v-else>{{ toast }}</template>
+      </p>
     </div>
+
+    <FamilyPanel
+      v-if="familyId != null && draftOf(route) !== closedDraft"
+      :key="draftOf(route)"
+      ref="familyPanel"
+      :person-id="familyId"
+      @close="closeFamily()"
+      @saved="onFamilySaved"
+      @changed="refreshFamilies($event.parentIds)"
+    />
 
     <ConfirmDialog
       :open="confirmOpen"
@@ -69,10 +83,14 @@
       :confirm-label="deleteReviewed ? t('tree.deleteRequest') : t('tree.actions.delete')"
       danger
       :busy="deleting"
+      :confirmable="!deleteLocked"
       @confirm="confirmDelete"
       @cancel="confirmOpen = false"
     >
-      <p v-if="deleteError" class="error-msg" role="alert">{{ deleteError }}</p>
+      <p v-if="deleteLocked" class="error-msg" role="alert">
+        <RequestLock :person="deleteTarget" :parent="lockParent" :husband="lockHusband" @go="confirmOpen = false" />
+      </p>
+      <p v-else-if="deleteError" class="error-msg" role="alert">{{ deleteError }}</p>
     </ConfirmDialog>
   </div>
 </template>
@@ -81,6 +99,7 @@
 /**
  * Full-screen tree: the route id is the selected person, `openIds` the open
  * branches; the visible tree is a pure function of both (utils/treeAccordion.js).
+ * On /tree/:id/family the family panel is open over it.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NavigationFailureType, isNavigationFailure, useRoute, useRouter } from 'vue-router'
@@ -100,6 +119,9 @@ import TreeCanvas from '../components/tree/TreeCanvas.vue'
 import SelectedCard from '../components/tree/SelectedCard.vue'
 import TreeFab from '../components/tree/TreeFab.vue'
 import TreeLegend from '../components/tree/TreeLegend.vue'
+import FamilyPanel from '../components/family/FamilyPanel.vue'
+import RequestsHint from '../components/requests/RequestsHint.vue'
+import RequestLock from '../components/requests/RequestLock.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 
 const PHONE_QUERY = '(max-width: 640px)'
@@ -109,7 +131,7 @@ const NARROW_VIEWPORT = 600
 const TOAST_MS = 2000
 /** Two sentences to read. */
 const LONG_TOAST_MS = 7000
-const TREE_ROUTES = new Set(['tree', 'tree-person'])
+const TREE_ROUTES = new Set(['tree', 'tree-person', 'tree-family'])
 
 const treeStore = useTreeStore()
 const authStore = useAuthStore()
@@ -182,6 +204,7 @@ async function select(id) {
   notFound.value = !loaded
   focusLoading.value = false
   showAllAncestors.value = false
+  nextTick(() => focusCardIfLost(true))
   if (!loaded) {
     showRoots(seq)
     return
@@ -260,8 +283,12 @@ async function retry() {
     if (stopped()) return
     lostBranches = failed
   }
+  if (staleParents.length) {
+    await refreshFamilies(staleParents)
+    if (stopped()) return
+  }
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
-  if (lostBranches.length && !stopped()) childrenFailed.value = true
+  if ((lostBranches.length || staleParents.length) && !stopped()) childrenFailed.value = true
 }
 
 /**
@@ -282,6 +309,7 @@ async function reloadAfterReset() {
   showAllAncestors.value = false
   openIds.value = new Set()
   lostBranches = []
+  staleParents = []
   if (!(await loadRoots()) || mine !== resetSeq) return
   ready.value = true
   if (TREE_ROUTES.has(route.name)) await select(parseId(route.params.id))
@@ -478,6 +506,10 @@ watch(
 const confirmOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
+/** Refused: the person has joined an open request. */
+const deleteLocked = ref(false)
+const lockParent = computed(() => personById.value.get(deleteTarget.value?.parent_id) ?? null)
+const lockHusband = computed(() => (isWife(lockParent.value) ? personById.value.get(lockParent.value.parent_id) ?? null : null))
 const deleteTarget = ref(null)
 const deleteReviewed = computed(() => deleteNeedsReview(deleteTarget.value, authStore.user))
 
@@ -485,6 +517,7 @@ function askDelete() {
   if (!person.value) return
   deleteTarget.value = person.value
   deleteError.value = ''
+  deleteLocked.value = false
   confirmOpen.value = true
 }
 
@@ -493,11 +526,21 @@ async function confirmDelete() {
   if (!target || deleting.value) return
   deleting.value = true
   deleteError.value = ''
+  deleteLocked.value = false
   let requested
   try {
     requested = await treeStore.deletePerson(target.id)
   } catch (e) {
     const status = e?.response?.status
+    if (status === 409 && e?.response?.data?.error === 'person in request') {
+      // Whose request it is: only the record read anew says so.
+      const { person: fresh } = await treeStore.fetchPersonResult(target.id)
+      if (!alive) return
+      deleteTarget.value = { ...target, ...fresh, in_request: true }
+      deleteLocked.value = true
+      deleting.value = false
+      return
+    }
     deleteError.value = status === 403 ? t('treeMap.forbidden')
       : status === 409 && e?.response?.data?.error === 'person has wives' ? t('errors.hasWives')
       : t('tree.deleteFailed')
@@ -522,12 +565,13 @@ async function confirmDelete() {
 }
 
 // ─── Share toast ─────────────────────────────────────────────────────────────
+/** A text, or { keypath } as in stores/ui.js. */
 const toast = ref('')
 let toastTimer = null
 
-function showToast(text, ms = TOAST_MS) {
+function showToast(content, ms = TOAST_MS) {
   clearTimeout(toastTimer)
-  toast.value = text
+  toast.value = content
   toastTimer = setTimeout(() => {
     toast.value = ''
   }, ms)
@@ -543,6 +587,121 @@ async function onShare() {
   if (result === 'copied') showToast(t('tree.shareCopied'))
   else if (result === 'failed') showToast(t('tree.shareFailed'))
 }
+
+// ─── Family panel ────────────────────────────────────────────────────────────
+const familyPanel = ref(null)
+const familyId = computed(() => (route.name === 'tree-family' ? parseId(route.params.id) : null))
+/** Each family and each `?from` have a draft, and a panel, of their own. */
+const draftOf = (to) => `${parseId(to.params.id)}-${to.query.from ?? ''}`
+/**
+ * Saved or given up: its panel is not shown any more, whatever becomes of the
+ * navigation that follows (the page it leads to may fail to load). The next
+ * navigation that ends at the panel opens a new one.
+ */
+const closedDraft = ref(null)
+/** The page before this one, where the history does not say it (it does in browsers). */
+let openedFrom = null
+/** Pages that closing the panel does not lead back to. */
+const NOT_BACK = new Set(['tree-family', 'login', 'register'])
+
+/** Back to where the panel was opened; `toTree`: only if that is the tree. */
+function closeFamily(toTree = false) {
+  closedDraft.value = draftOf(route)
+  const back = router.options.history.state?.back ?? openedFrom
+  const name = back == null ? null : router.resolve(back).name
+  if (name != null && !NOT_BACK.has(name) && (!toTree || TREE_ROUTES.has(name))) router.back()
+  else router.replace({ name: 'tree-person', params: { id: route.params.id } })
+}
+
+/**
+ * The panel is gone and the button that opened it may be too (another person
+ * was selected meanwhile): the card takes the focus, once its person is there.
+ */
+const cardRef = ref(null)
+let refocusCard = false
+const panelShown = computed(() => familyId.value != null && draftOf(route) !== closedDraft.value)
+watch(panelShown, (shown, was) => {
+  if (!was || shown) return
+  refocusCard = true
+  nextTick(() => focusCardIfLost(false))
+})
+/** `settled`: a selection has just loaded, nothing else is coming. */
+function focusCardIfLost(settled) {
+  if (!refocusCard || !alive) return
+  const el = document.activeElement
+  const isLost = !el || el === document.body || !el.isConnected
+  if (isLost && !focusLoading.value) cardRef.value?.focus()
+  if (settled || !isLost) refocusCard = false
+}
+
+/** Their children could not be read after a save: the next «Retry» asks again. */
+let staleParents = []
+
+async function refreshFamilies(parentIds) {
+  const mine = resetSeq
+  canvasRef.value?.hold(focusId.value)
+  staleParents = []
+  try {
+    await treeStore.refreshChildren(parentIds)
+  } catch {
+    if (!alive || mine !== resetSeq) return
+    staleParents = parentIds
+    childrenFailed.value = true
+  }
+}
+
+async function onFamilySaved({ requestId, parentIds, waits = true }) {
+  const content = requestId != null && waits ? { keypath: 'family.sent' } : t('family.saved')
+  // Somebody on the way out goes on to where they were going.
+  if (heldFor) closedDraft.value = draftOf(route)
+  else closeFamily(true)
+  if (heldFor && !TREE_ROUTES.has(heldFor.name)) ui.showToast(content, LONG_TOAST_MS)
+  else showToast(content, LONG_TOAST_MS)
+  await refreshFamilies(parentIds)
+  const shown = person.value
+  if (!alive || !shown) return
+  const now = personById.value.get(shown.id)
+  if (now) {
+    person.value = now
+    treeStore.loadDescendantCount(now.id)
+    return
+  }
+  person.value = null
+  if (parseId(route.params.id) === shown.id) router.replace(afterDeleteRoute(shown))
+}
+
+/** Where the author wants to go while the edits are being sent. */
+let heldFor = null
+
+/** The author has stayed after all. The router has dropped what was held: true, or it would step back for it. */
+function dropHeld() {
+  heldFor = null
+  familyPanel.value?.dropHeld()
+}
+
+/** Any way out of the panel, the browser's «Back» too, asks about unsent edits. */
+const stopBeforeEach = router.beforeEach((to, from) => {
+  const panel = familyPanel.value
+  if (!panel) return true
+  if (to.name === 'tree-family' && draftOf(to) === draftOf(from)) {
+    dropHeld()
+    return true
+  }
+  // The session has ended under the author's hands: the panel says so and keeps the edits.
+  if (to.name === 'login' && !authStore.isAuthenticated) return !panel.hasEdits()
+  if (!panel.isSending()) return panel.confirmLeave()
+  heldFor = to
+  return panel.confirmLeave().finally(() => {
+    if (heldFor === to) heldFor = null
+  })
+})
+const stopFamilyOrigin = router.afterEach((to, from, failure) => {
+  if (!failure && to.name === 'tree-family') openedFrom = from.name ? from.fullPath : null
+  // The same address again asks no guard.
+  const isSameAddress = isNavigationFailure(failure, NavigationFailureType.duplicated)
+  if (isSameAddress) dropHeld()
+  if (!failure || isSameAddress) closedDraft.value = null
+})
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
 // Ignore param changes while this page is leaving (e.g. to /person/:id).
@@ -583,6 +742,8 @@ onBeforeUnmount(() => {
   alive = false
   focusSeq++
   stopAfterEach()
+  stopBeforeEach()
+  stopFamilyOrigin()
   phoneQuery?.removeEventListener?.('change', onPhoneQueryChange)
   window.removeEventListener('resize', onResize)
   cancelAnimationFrame(resizeFrame)

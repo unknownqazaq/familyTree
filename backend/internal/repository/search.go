@@ -71,6 +71,29 @@ func searchCandidatesSQL(v Viewer, n, limit int) string {
 		ORDER BY m.name, m.id LIMIT %[6]d`, vm, vp, vg, fatherMatchSQL("p"), fatherMatchSQL("g"), limit, under("3"), under("4"))
 }
 
+// ancestryCTE opens a query with the ancestry of every row of seed (a SELECT
+// over persons) as info: rid, npersons, complete, father_id, path. It walks
+// upward only through records a that match visible, so nothing above a hidden
+// ancestor shows and complete is false then.
+func ancestryCTE(seed, visible string) string {
+	return fmt.Sprintf(`WITH RECURSIVE chain AS (
+		SELECT m.id AS rid, m.id AS id, m.parent_id, m.name, m.alt_name, m.kind, 0 AS depth
+		FROM (%[2]s) m
+		UNION ALL
+		SELECT c.rid, a.id, a.parent_id, a.name, a.alt_name, a.kind, c.depth + 1
+		FROM chain c JOIN persons a ON a.id = c.parent_id
+		WHERE %[1]s AND c.depth < 200
+	), info AS (
+		SELECT rid,
+			COUNT(*) FILTER (WHERE kind = 'person') AS npersons,
+			COALESCE(BOOL_OR(parent_id IS NULL), false) AS complete,
+			(ARRAY_AGG(id ORDER BY depth) FILTER (WHERE depth >= 1 AND kind = 'person'))[1] AS father_id,
+			COALESCE(JSON_AGG(JSON_BUILD_OBJECT('id', id, 'name', name, 'alt_name', alt_name) ORDER BY depth DESC)
+				FILTER (WHERE depth >= 1 AND kind = 'person' AND parent_id IS NOT NULL), '[]'::json) AS path
+		FROM chain GROUP BY rid
+	)`, visible, seed)
+}
+
 // SearchV2 finds persons visible to v. All ancestor information (father,
 // generation, path) comes from one recursive query that walks upward only
 // through records visible to v, so a hidden ancestor's name never appears and
@@ -95,30 +118,15 @@ func (r *PersonRepository) SearchV2(p SearchParams, v Viewer) ([]models.SearchRe
 		father = likeContains(p.Father)
 	}
 	cand := func(n, limit int) string { return searchCandidatesSQL(v, n, limit) }
-	q := fmt.Sprintf(`WITH RECURSIVE chain AS (
-		SELECT m.id AS rid, m.id AS id, m.parent_id, m.name, m.alt_name, m.kind, 0 AS depth
-		FROM (%[2]s) m
-		UNION ALL
-		SELECT c.rid, a.id, a.parent_id, a.name, a.alt_name, a.kind, c.depth + 1
-		FROM chain c JOIN persons a ON a.id = c.parent_id
-		WHERE %[1]s AND c.depth < 200
-	), info AS (
-		SELECT rid,
-			COUNT(*) FILTER (WHERE kind = 'person') AS npersons,
-			COALESCE(BOOL_OR(parent_id IS NULL), false) AS complete,
-			(ARRAY_AGG(id ORDER BY depth) FILTER (WHERE depth >= 1 AND kind = 'person'))[1] AS father_id,
-			COALESCE(JSON_AGG(JSON_BUILD_OBJECT('id', id, 'name', name, 'alt_name', alt_name) ORDER BY depth DESC)
-				FILTER (WHERE depth >= 1 AND kind = 'person' AND parent_id IS NOT NULL), '[]'::json) AS path
-		FROM chain GROUP BY rid
-	)
+	q := ancestryCTE(cand(6, maxSearchCandidates), va) + fmt.Sprintf(`
 	SELECT m.*, f.id AS father_id, f.name AS father_name, f.alt_name AS father_alt,
 		CASE WHEN i.complete AND m.kind = 'person' THEN i.npersons::int END AS generation, i.path AS path
 	FROM info i
 	JOIN persons m ON m.id = i.rid
 	LEFT JOIN persons f ON f.id = i.father_id
-	WHERE ($2::text IS NULL OR %[3]s)
+	WHERE ($2::text IS NULL OR %s)
 	ORDER BY generation NULLS LAST, m.name, m.id
-	LIMIT $5`, va, cand(6, maxSearchCandidates), fatherMatchSQL("f"))
+	LIMIT $5`, fatherMatchSQL("f"))
 	args := []any{likeContains(p.Q), father, p.ZhuzID, p.RuID, limit}
 	if uses {
 		args = append(args, v.UserID)
