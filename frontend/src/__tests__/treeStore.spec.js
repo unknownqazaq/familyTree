@@ -7,6 +7,7 @@ import api from '../api'
 import { useTreeStore } from '../stores/tree'
 import { computeVisibleNodes } from '../utils/treeAccordion'
 import { buildChildrenByParentId } from '../utils/treeUtils'
+import { withAncestors } from './helpers/ancestors'
 
 let store
 beforeEach(() => {
@@ -42,12 +43,12 @@ describe('removePersonFromStore (backend ON DELETE SET NULL)', () => {
 })
 
 describe('loadAncestorChain status', () => {
-  const byId = (map) => (url) => {
+  const byId = (map) => withAncestors((url) => {
     const id = Number(url.split('/').pop())
     const v = map[id]
     if (v instanceof Error || (v && v.response)) return Promise.reject(v)
     return Promise.resolve({ data: v })
-  }
+  })
 
   it("loadAncestorChain returns 'root' when the chain reaches a root", async () => {
     api.get.mockImplementation(byId({
@@ -55,6 +56,37 @@ describe('loadAncestorChain status', () => {
     }))
     expect(await store.loadAncestorChain(3)).toBe('root')
     expect(store.persons.map((p) => p.id).sort()).toEqual([1, 2, 3])
+  })
+
+  it('a whole chain comes in one request, not one per generation', async () => {
+    const map = {}
+    for (let id = 1; id <= 12; id++) map[id] = { id, parent_id: id > 1 ? id - 1 : null }
+    api.get.mockImplementation(byId(map))
+    expect(await store.loadAncestorChain(12)).toBe('root')
+    expect(api.get.mock.calls.map(([u]) => u)).toEqual(['/persons/12/ancestors'])
+    expect(store.persons).toHaveLength(12)
+  })
+
+  it.each([[403, 'hidden'], [404, 'hidden'], [500, 'error']])(
+    'a chain the server ends with %i is %s, and that ancestor is asked about once',
+    async (status, result) => {
+      api.get.mockResolvedValue({ data: { persons: [{ id: 3, parent_id: 2 }], stop: { id: 2, status } } })
+      expect(await store.loadAncestorChain(3)).toBe(result)
+      expect(api.get).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("the person itself refused with 403 is 'hidden', as with 404", async () => {
+    api.get.mockRejectedValue(Object.assign(new Error('denied'), { response: { status: 403 } }))
+    expect(await store.loadAncestorChain(3)).toBe('hidden')
+  })
+
+  it('stops at a record already in the store and keeps the cached one', async () => {
+    store.persons = [{ id: 2, parent_id: 1, name: 'cached' }, { id: 1, parent_id: null }]
+    api.get.mockResolvedValue({ data: { persons: [{ id: 3, parent_id: 2 }, { id: 2, parent_id: 1, name: 'fresh' }, { id: 1, parent_id: null }], stop: null } })
+    expect(await store.loadAncestorChain(3)).toBe('root')
+    expect(store.persons.map((p) => p.id).sort()).toEqual([1, 2, 3])
+    expect(store.persons.find((p) => p.id === 2).name).toBe('cached')
   })
 
   it("returns 'hidden' on a 404 in the middle", async () => {
@@ -90,7 +122,7 @@ describe('loadAncestorChain status', () => {
     map[2] = { id: 2, parent_id: 1 }
     api.get.mockClear()
     expect(await store.loadAncestorChain(4)).toBe('root')
-    expect(api.get.mock.calls.map(([u]) => u)).toEqual(['/persons/2', '/persons/1'])
+    expect(api.get.mock.calls.map(([u]) => u)).toEqual(['/persons/2/ancestors'])
     expect(store.persons.map((p) => p.id).sort()).toEqual([1, 2, 3, 4])
   })
 
@@ -99,7 +131,7 @@ describe('loadAncestorChain status', () => {
     expect(await store.loadAncestorChain(3)).toBe('hidden')
     api.get.mockClear()
     expect(await store.loadAncestorChain(5)).toBe('hidden')
-    expect(api.get.mock.calls.map(([u]) => u)).toEqual(['/persons/5'])
+    expect(api.get.mock.calls.map(([u]) => u)).toEqual(['/persons/5/ancestors'])
   })
 
   it('a chain that stays cut by errors does not loop', async () => {

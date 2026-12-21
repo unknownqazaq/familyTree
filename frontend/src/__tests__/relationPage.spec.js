@@ -17,6 +17,7 @@ import RelationPage from '../views/RelationPage.vue'
 import PersonPicker from '../components/search/PersonPicker.vue'
 import { useAuthStore } from '../stores/auth'
 import { safeRemoveItem } from '../utils/storage'
+import { withAncestors } from './helpers/ancestors'
 
 const Blank = { template: '<div />' }
 const P = (id, name, parent_id) => ({
@@ -59,7 +60,7 @@ const notFound = () => Object.assign(new Error('404'), { response: { status: 404
 const networkError = () => Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })
 
 function mockApi() {
-  api.get.mockImplementation(async (url) => {
+  api.get.mockImplementation(withAncestors(async (url) => {
     if (overrides.has(url)) return overrides.get(url)()
     const m = url.match(/^\/persons\/(\d+)$/)
     if (m) {
@@ -68,7 +69,7 @@ function mockApi() {
       return { data: { ...p } }
     }
     throw notFound()
-  })
+  }))
 }
 
 /** Hold every request to `url` until the returned function is called. */
@@ -328,9 +329,9 @@ describe('RelationPage actions', () => {
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ a: '1012', b: '610' })
     expect(headline().text()).toBe('Сақаба(Шаңия) и Дауыл — родственники через Байғазы')
-    // The selected record is not fetched again just for its name.
+    // The selected record is not fetched again just for its name: its line is one request.
     const after = urls().slice(before)
-    expect(after.filter((u) => u === '/persons/610')).toHaveLength(1)
+    expect(after.filter((u) => u.startsWith('/persons/610'))).toEqual(['/persons/610/ancestors'])
   })
 
   it('reset clears the query', async () => {

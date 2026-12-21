@@ -224,6 +224,9 @@ export const useTreeStore = defineStore('tree', () => {
   // Per user: reset() clears it.
   const chainEndStatus = new Map()
 
+  /** GET /persons/:id refuses a record that is gone (404) or not for this caller (403). */
+  const hiddenStatus = (status) => status === 404 || status === 403
+
   /** Walk parent_id through the store: 'root', or how the chain was cut. */
   function chainStatusFromStore(personId) {
     const byId = new Map(persons.value.map((p) => [p.id, p]))
@@ -257,32 +260,43 @@ export const useTreeStore = defineStore('tree', () => {
   /**
    * Fetch upwards from startId until an id already in the store, a failure,
    * or an ancestor known to be hidden. Fetched records are added to the store.
+   * One request (GET /persons/:id/ancestors) brings the whole chain: one per
+   * generation took seconds on a phone for a person deep in the tree. Where
+   * the server's chain ends early, `stop` carries the status GET /persons/:id
+   * would have given for that ancestor: 404 (gone) and 403 (not for this
+   * caller) are 'hidden', anything else an error to retry. Resolves to the id
+   * the server reported, so the caller does not ask about it again.
    */
   async function fetchChainFrom(startId, personId) {
     const mine = epoch.value
-    const existingIds = new Set(persons.value.map((p) => p.id))
-    const toAdd = []
-    let currentId = startId
-
-    while (currentId != null && !existingIds.has(currentId)) {
-      if (currentId !== personId && chainEndStatus.get(currentId) === 'hidden') break
-      try {
-        const { data } = await api.get(`/persons/${currentId}`)
-        if (stale(mine)) return
-        if (!data) {
-          chainEndStatus.set(currentId, 'error')
-          break
-        }
-        chainEndStatus.delete(currentId)
-        toAdd.push(data)
-        existingIds.add(data.id)
-        currentId = data.parent_id
-      } catch (e) {
-        if (stale(mine)) return
-        chainEndStatus.set(currentId, e?.response?.status === 404 ? 'hidden' : 'error')
-        break
-      }
+    let data
+    try {
+      ;({ data } = await api.get(`/persons/${startId}/ancestors`))
+    } catch (e) {
+      if (stale(mine)) return
+      chainEndStatus.set(startId, hiddenStatus(e?.response?.status) ? 'hidden' : 'error')
+      return startId
     }
+    if (stale(mine)) return
+
+    const existingIds = new Set(persons.value.map((p) => p.id))
+    const knownHidden = (id) => id !== personId && chainEndStatus.get(id) === 'hidden'
+    const toAdd = []
+    let next = startId
+    for (const p of Array.isArray(data?.persons) ? data.persons : []) {
+      if (next == null || existingIds.has(next) || knownHidden(next)) break
+      if (p?.id !== next) break // not the chain asked for: what is missing stays missing
+      chainEndStatus.delete(next)
+      toAdd.push(p)
+      existingIds.add(p.id)
+      next = p.parent_id
+    }
+    if (next != null && !existingIds.has(next) && !knownHidden(next)) {
+      const stop = data?.stop
+      if (stop?.id === next) chainEndStatus.set(next, hiddenStatus(stop.status) ? 'hidden' : 'error')
+      else if (toAdd.length === 0) chainEndStatus.set(next, 'error')
+    }
+    const answered = data?.stop?.id ?? null
 
     if (toAdd.length > 0) {
       // Re-check after awaits: a concurrent load may have added some of them.
@@ -290,6 +304,7 @@ export const useTreeStore = defineStore('tree', () => {
       const fresh = toAdd.filter((p) => !current.has(p.id))
       if (fresh.length > 0) persons.value = [...persons.value, ...fresh]
     }
+    return answered
   }
 
   /**
@@ -309,7 +324,8 @@ export const useTreeStore = defineStore('tree', () => {
       if (missing == null || attempted.has(missing)) break
       if (missing !== personId && chainEndStatus.get(missing) === 'hidden') break
       attempted.add(missing)
-      await fetchChainFrom(missing, personId)
+      const answered = await fetchChainFrom(missing, personId)
+      if (answered != null) attempted.add(answered)
     }
     return chainStatusFromStore(personId)
   }

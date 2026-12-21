@@ -11,6 +11,7 @@ import api from '../api'
 import { useTreeStore } from '../stores/tree'
 import { useAuthStore } from '../stores/auth'
 import { safeRemoveItem } from '../utils/storage'
+import { withAncestors } from './helpers/ancestors'
 
 const P = (id, parent_id) => ({ id, name: `N${id}`, parent_id, has_children: true })
 // 1 → 2 (private for the signed-in user) → 3
@@ -38,7 +39,7 @@ beforeEach(() => {
   api.get.mockReset()
   api.post.mockReset()
   api.delete.mockReset()
-  api.get.mockImplementation(async (url) => {
+  api.get.mockImplementation(withAncestors(async (url) => {
     if (overrides.has(url)) return overrides.get(url)()
     if (url === '/auth/me') return { data: { id: 7, role: 'user' } }
     let m = url.match(/^\/persons\/(\d+)\/children$/)
@@ -52,7 +53,7 @@ beforeEach(() => {
     if (url === '/tree/roots') return { data: [...db.values()].filter((p) => p.parent_id == null) }
     if (url.startsWith('/persons/search')) return { data: [{ ...db.get(1) }] }
     throw notFound()
-  })
+  }))
   api.post.mockResolvedValue({ data: { access_token: 'a', refresh_token: 'r' } })
   api.delete.mockResolvedValue({})
   store = useTreeStore()
@@ -82,11 +83,11 @@ describe('tree store reset()', () => {
   it('forgets a hidden (404) ancestor, so it is requested again', async () => {
     db.delete(2)
     expect(await store.loadAncestorChain(3)).toBe('hidden')
-    expect(calls('/persons/2')).toBe(1)
+    expect(calls('/persons/3/ancestors')).toBe(1)
     store.reset()
     db.set(2, P(2, 1))
     expect(await store.loadAncestorChain(3)).toBe('root')
-    expect(calls('/persons/2')).toBe(2)
+    expect(calls('/persons/3/ancestors')).toBe(2)
   })
 
   it('a chain load in flight during the reset does not add its records afterwards', async () => {
@@ -148,7 +149,7 @@ describe('tree store follows the signed-in user', () => {
     await auth.login('u@x.kz', 'pw')
     expect(store.persons).toEqual([])
     expect(await store.loadAncestorChain(3)).toBe('root')
-    expect(calls('/persons/2')).toBe(2)
+    expect(calls('/persons/3/ancestors')).toBe(2)
   })
 
   it('deleting the account resets the store', async () => {

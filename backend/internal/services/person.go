@@ -114,6 +114,46 @@ func (s *PersonService) Get(id, userID int, role string) (*models.Person, error)
 	return person, nil
 }
 
+// maxAncestors bounds one response of Ancestors, far more generations than a
+// shejire has; a longer chain is continued by asking from the last parent. A
+// loop in the parent links ends the walk on its own (seen).
+const maxAncestors = 1000
+
+// AncestorStop is where a chain of ancestors broke off: the first ancestor the
+// caller may not get, with the error Get gave for it.
+type AncestorStop struct {
+	ID  int
+	Err error
+}
+
+// Ancestors returns the person and then each parent in turn, as Get gives
+// them (the same access rule, the same fields), so a client needs one request
+// instead of one per generation. The person itself failing is the error, as
+// in Get. An ancestor that fails ends the chain: it is reported in stop and
+// nothing above it is returned, as the client would have stopped there too.
+func (s *PersonService) Ancestors(id, userID int, role string) (chain []*models.Person, stop *AncestorStop, err error) {
+	person, err := s.Get(id, userID, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	chain = []*models.Person{person}
+	seen := map[int]bool{person.ID: true}
+	for parent := person.ParentID; parent != nil && len(chain) < maxAncestors; {
+		pid := *parent
+		if seen[pid] {
+			break
+		}
+		seen[pid] = true
+		p, err := s.Get(pid, userID, role)
+		if err != nil {
+			return chain, &AncestorStop{ID: pid, Err: err}, nil
+		}
+		chain = append(chain, p)
+		parent = p.ParentID
+	}
+	return chain, nil, nil
+}
+
 // sees: everyone sees a public published person; others only their creator,
 // editors and staff.
 func (s *PersonService) sees(person *models.Person, userID int, role string) bool {
